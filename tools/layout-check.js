@@ -25,7 +25,7 @@ const SCREENS = [
   ['msx-song', 'demo=1&msx=1&screen=song'], ['msx-songs', 'demo=1&msx=1&screen=songs'],
   ['song-sans', 'demo=1&screen=song&lf=sans'], ['scripture-sans', 'demo=1&phase=during&lf=sans'], ['church-dark', 'demo=1&theme=church&accent=1a237e'],
   ['tour', 'demo=1&tour=1'], ['msx-settings', 'demo=1&msx=1&screen=settings'], ['week-nogap', 'demo=1&ex=week&nogap=1'], ['cover-week-nogap', 'demo=1&cover=week&nogap=1'], ['before-nogap', 'demo=1&phase=before&nogap=1'], ['tour-msx', 'demo=1&tour=1&msx=1'],
-  ['song', 'demo=1&screen=song'], ['song-v2', 'demo=1&screen=song&i=1'], ['song-46', 'demo=1&screen=song&song=46'],
+  ['song', 'demo=1&screen=song'], ['song-v2', 'demo=1&screen=song&i=1'], ['song-46', 'demo=1&screen=song&song=s46'], ['song-23', 'demo=1&screen=song&song=s23&i=1'],
   ['celebrate', 'demo=1&slide=celebrate'], ['events', 'demo=1&slide=events'], ['prayers', 'demo=1&slide=prayers'], ['alert', 'demo=1&alert=1'], ['alert-ain', 'demo=1&alert=ain'], ['alert-stale', 'demo=1&alert=stale'], ['alert-yellow', 'demo=1&alert=yellow'], ['alert-na', 'demo=1&alert=unavailable'], ['alert-red', 'demo=1&alert=red'], ['alert-end', 'demo=1&alert=end'],
   ['settings', 'demo=1&screen=settings'], ['songs', 'demo=1&screen=songs'], ['songs-typed', 'demo=1&screen=songs&typed=46'], ['songs-other', 'demo=1&screen=songs&typed=9'], ['sleep', 'demo=1&sleep=1'], ['big', 'demo=1&big=1'],
 ];

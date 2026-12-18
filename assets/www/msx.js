@@ -81,11 +81,24 @@
     this.handleData = function (d) { if (d && typeof d.message === "string") onMessage(d.message); };
     this.handleRequest = function (id, d, cb) { cb(null); };
   }
-  var s = document.createElement("script");
-  s.src = "//msx.benzac.de/js/tvx-plugin.min.js";
-  s.onload = function () {
-    if (!window.TVXPluginTools || !window.TVXVideoPlugin) return;
-    TVXPluginTools.onReady(function () { TVXVideoPlugin.setupPlayer(new Player()); TVXVideoPlugin.init(); });
-  };
-  document.head.appendChild(s);
+  // the MSX plugin library comes from msx.benzac.de; a TV that starts before its Wi-Fi is up (or a slow answer) would
+  // otherwise be left with no remote at all, so a failed load is tried again: 5 s, 15 s, 30 s, then every minute
+  var tries = 0, started = false;
+  function load() {
+    var s = document.createElement("script");
+    s.src = "//msx.benzac.de/js/tvx-plugin.min.js?r=" + tries;
+    s.onload = function () {
+      if (started || !window.TVXPluginTools || !window.TVXVideoPlugin) return;
+      started = true;
+      TVXPluginTools.onReady(function () { TVXVideoPlugin.setupPlayer(new Player()); TVXVideoPlugin.init(); });
+    };
+    s.onerror = function () {
+      if (s.parentNode) s.parentNode.removeChild(s);
+      var wait = [5000, 15000, 30000][tries] || 60000; tries++;
+      (window.__msxLog = window.__msxLog || []).push([Date.now(), "plugin load failed, retry in " + wait]);
+      setTimeout(load, wait);
+    };
+    document.head.appendChild(s);
+  }
+  load();
 })();

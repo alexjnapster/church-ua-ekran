@@ -1950,7 +1950,7 @@
   function renderWelcome() {
     setH($("foot"), '<div class="dots"></div><div class="hint"><span class="key">OK</span>Почати</div>');
     setMain('<div class="hello"><div class="hello-mark">' + ICON_CROSS + '</div><div class="eyebrow">Church UA Екран</div><div class="h1">Екран для вашої церкви</div>' +
-      '<div class="hello-row"><div><b>Розклад і оголошення</b><span>з Church UA, самі собою</span></div><div><b>Збірник і Писання</b><span>великим шрифтом, навіть без інтернету</span></div><div><b>Пульт з телефону</b><span>для ведучого пісні</span></div></div>' +
+      '<div class="hello-row"><div><b>Розклад і оголошення</b><span>з Church UA, самі собою</span></div><div><b>Збірник і Писання</b><span>великим шрифтом, навіть без інтернету</span></div>' + (MSX ? "<div><b>Пульт телевізора</b><span>цифри для пісні, кольорові для куплетів</span></div>" : "<div><b>Пульт з телефону</b><span>для ведучого пісні</span></div>") + "</div>" +
       '<div class="btns"><button class="btn pri f" data-act="welcomed">Почати</button><button class="btn f" data-act="demo">Подивитися приклад</button></div></div>', "hello");
     clearTimeout(timers.hello); timers.hello = setTimeout(function () { if (!S.prefs.welcomed && S.phase !== "active") act("welcomed"); }, 45000);
   }
@@ -2327,7 +2327,7 @@
     var st = S.demo ? "Демо-режим" : S.phase === "active" ? (S.offline ? "Офлайн (збережені дані)" : "Під'єднано") : S.phase === "revoked" ? "Від'єднано в Church UA" : "Очікує під'єднання";
     var syncTxt = sc.sync === "run" ? "Завантаження… " + Math.round(100 * (sc.progress || 0)) + "%" : sc.sync === "badkey" ? '<span class="val-bad">Ключ не підходить</span>' : sc.sync === "fail" ? '<span class="val-bad">Помилка мережі</span>' : nSongs ? '<span class="val-ok">' + nSongs + " пісень офлайн</span>" : "—";
     var col1 = '<div class="card glass"><h4>Екран</h4><div class="kv"><span>Стан</span><b>' + esc(st) + '</b></div><div class="kv"><span>Церква</span><b>' + esc(f ? f.congregation.name : "—") + '</b></div><div class="kv"><span>Назва екрана</span><b>' + esc(f ? f.screen.name : "—") + '</b></div><div class="kv"><span>Дані оновлено</span><b>' + (S.feedAt ? hhmm(S.feedAt) : "—") + "</b></div></div>" +
-      '<div class="card glass"><h4>Дії</h4><button class="row f" data-act="unpair"><span>Під\'єднати заново<small>Новий код для Church UA → Додати екран</small></span></button><button class="row f" data-act="online"><span>Офіційний вигляд Church UA<small>churches.tools/tv з цим самим екраном</small></span></button><button class="row f" data-act="tour"><span>Підказки пульта<small>Які кнопки що роблять</small></span></button><button class="row f" data-act="code"><span>Презентація чи вікторина за кодом<small>Відкрити сторінку введення коду</small></span></button><button class="row f" data-act="toggle" data-arg="demo"><span>Демо-режим<small>Показати приклад без під\'єднання</small></span><div class="tog' + (S.demo ? " on" : "") + '"></div></button></div>';
+      '<div class="card glass"><h4>Дії</h4><button class="row f" data-act="unpair"><span>Під\'єднати заново<small>Новий код для Church UA → Додати екран</small></span></button>' + (MSX ? "" : '<button class="row f" data-act="online"><span>Офіційний вигляд Church UA<small>churches.tools/tv з цим самим екраном</small></span></button>') + '<button class="row f" data-act="tour"><span>Підказки пульта<small>Які кнопки що роблять</small></span></button><button class="row f" data-act="code"><span>Презентація чи вікторина за кодом<small>Відкрити сторінку введення коду</small></span></button><button class="row f" data-act="toggle" data-arg="demo"><span>Демо-режим<small>Показати приклад без під\'єднання</small></span><div class="tog' + (S.demo ? " on" : "") + '"></div></button></div>';
     var col2 = '<div class="card glass"><h4>Збірник</h4><div class="kv"><span>Пісні</span><b>' + syncTxt + '</b></div>' + (S.phase === "active" && (S.token || S.demo) ? '<div style="margin-top:18px;font-size:24px;color:var(--mute)">Пісні приходять з Church UA самі й зберігаються на екрані</div>' : '<div style="margin-top:18px;font-size:24px;color:var(--mute)">Екран ще не під\'єднано. Можна ввести ключ збірника з Church UA</div><input id="keyinp" class="inp f" type="password" autocomplete="off" spellcheck="false" placeholder="Ключ збірника" value="' + esc(songsKey()) + '"><button class="row f" data-act="savekey" style="margin-top:10px"><span>Зберегти ключ і завантажити пісні</span></button>') + '<button class="row f" data-act="sync"><span>Оновити пісні зараз</span></button></div>' +
       (NATIVE ? '<div class="card glass"><h4>Пристрій</h4><button class="row f" data-act="toggle" data-arg="autostart"><span>Запуск при ввімкненні<small>Після вимкнення світла екран повернеться сам</small></span><div class="tog' + (dv.autostart !== false ? " on" : "") + '"></div></button><button class="row f" data-act="toggle" data-arg="home"><span>Режим кіоску (головний екран)<small>Кнопка «Додому» відкриває цей застосунок</small></span><div class="tog' + (dv.home ? " on" : "") + '"></div></button>' + secondRow() + '<button class="row f" data-act="syssettings"><span>Налаштування Android</span></button><button class="row f" data-act="exit"><span>Вийти із застосунку</span></button>' +
       '<div class="menu-f" style="margin:18px 0 0">Church UA Екран ' + esc(dv.version || "web") + (dv.model ? " · " + esc(dv.model) + " · Android " + esc(dv.android) : "") + "</div></div>" : webDeviceCard());
@@ -2354,7 +2354,7 @@
       togRow("big", "Великий шрифт і контраст", "Для старших братів і сестер", !!S.prefs.big) +
       cycRow("overscan", "Поля екрана", "Якщо краї обрізані на цьому телевізорі", (S.prefs.overscan || 0) + "%") +
       cycRow("bible", "Переклад Біблії", "Для Писання на екрані" + (trs ? "" : " · список з'явиться з інтернетом"), trName()) +
-      '<button class="row f" data-act="go" data-arg="remote"><span>Пульт з телефону<small>Код для телефону ведучого пісні</small></span><b class="val">›</b></button></div>';
+      '' + (MSX ? "" : '<button class="row f" data-act="go" data-arg="remote"><span>Пульт з телефону<small>Код для телефону ведучого пісні</small></span><b class="val">›</b></button>') + "</div>";
     var di = col1.indexOf('<div class="card glass"><h4>Дії</h4>');
     col2 += col1.slice(di); col1 = col1b + col1.slice(0, di);
     var keep = focusedKey();
@@ -2410,11 +2410,11 @@
     if (S.menu) return;
     S.menu = true; renderCover();
     var hasPoll = S.feed && (activePoll(S.feed, now()) || (S.live && S.live.kind === "poll"));
-    var items = ["hall", "order", "songs", "week", "events", "give"].concat(hasPoll ? ["poll"] : []).concat(["remote", "online", "settings"]);
+    var items = ["hall", "order", "songs", "week", "events", "give"].concat(hasPoll ? ["poll"] : []).concat(MSX ? ["settings"] : ["remote", "online", "settings"]); // in MSX: no phone remote server, and leaving the page would close the plugin
     var m = $("menu");
     m.innerHTML = '<div class="menu-h">' + logoHtml() + "<div><b>" + esc(churchName()) + "</b><span>Church UA Екран</span></div></div>" +
       items.map(function (k) { return '<button class="mi f' + (S.screen === k ? " cur" : "") + '" data-act="' + (k === "online" ? "online" : "go") + '" data-arg="' + k + '">' + icon(k) + (k === "online" ? "Church UA онлайн" : SCREENS[k]) + "</button>"; }).join("") +
-      '<div class="sp"></div><div class="menu-f">◀ BACK — закрити меню</div>';
+      '<div class="sp"></div><div class="menu-f">' + (MSX ? '<span class="key ky" style="margin:0 10px 0 0">\u25CF</span>жовта — закрити меню' : "◀ BACK — закрити меню") + "</div>";
     m.hidden = false;
     var scrim = document.createElement("div"); scrim.className = "scrim"; scrim.id = "scrim"; scrim.setAttribute("data-act", "closemenu");
     $("stage").insertBefore(scrim, m);

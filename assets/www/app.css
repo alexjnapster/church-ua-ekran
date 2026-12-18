@@ -731,7 +731,7 @@ body.docked .foot, body.docked .pips, body.docked .song-c { opacity: 0; transiti
 .evc .cv.c-si { background: repeating-radial-gradient(circle at 50% 120%, rgba(255,170,170,.12) 0 2px, transparent 2px 34px), radial-gradient(80% 90% at 50% 0%, rgba(255,150,160,.32), transparent 65%), linear-gradient(160deg, #3a1e2e, #141428); }
 .evc .cv.c-x { background: radial-gradient(120% 120% at 20% 10%, rgba(124,156,255,.55), rgba(91,63,209,.25) 45%, rgba(var(--goldRgb),.18)); }
 /* 1.1.8 next-section hint on lyrics */
-.song-nx { position: absolute; bottom: 4px; left: 0; font-size: 22px; font-weight: 600; letter-spacing: .04em; color: rgba(var(--goldRgb),.62); animation: nxIn .6s .5s both; }
+.song-nx { position: absolute; bottom: 4px; left: 12px; font-size: 22px; font-weight: 600; letter-spacing: .04em; color: rgba(var(--goldRgb),.62); animation: nxIn .6s .5s both; }
 @keyframes nxIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 body.docked .song-nx { opacity: 0; }
 /* 1.1.8 songs first in the dock; the hall song capsule stays faintly visible when the room is quiet */

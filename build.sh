@@ -17,6 +17,8 @@ node --test tools/alert-state.test.js >/dev/null || { node --test tools/alert-st
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/layout-check.js assets/www ${LAYOUT_SHOTS:+--shots "$LAYOUT_SHOTS" --all-shots} || { echo "layout check failed: fix before release"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/offline-check.js assets/www || { echo "week-offline check failed"; exit 1; }; fi
 # the internet dropping and returning (and Church UA answering 500) for 3 hours: back online every time, no piling timers
+# the Samsung/LG remote inside Media Station X: OK, digits, colour keys and arrows land where they should
+if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/msx-keys-check.js assets/www || { echo "MSX keys check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/net-flap-check.js assets/www || { echo "network flap check failed"; exit 1; }; fi
 rm -rf out && mkdir -p out/classes out/gen
 # older TV and WebView engines without CSS variables get plain copies (tools/css-fallback.js) in the packaged copy
