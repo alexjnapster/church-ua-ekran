@@ -57,6 +57,9 @@
   function fromRow(a, prev, src, now, fallbackPlace) {
     var since = Date.parse(a.since || "");
     var keep = prev && prev.on && (sameSignal(prev, a) || (src === "public" && prev.src === "public"));
+    // KIOSK-ALERTS-HELD-03: an alert that began after the held one was last confirmed is a NEW alert with its own start
+    // (a held alert from Monday must never lend «з 10:03» to today's alert)
+    if (keep && isFinite(since) && prev.at && since > prev.at && (prev.unavailable || prev.awaiting || since - prev.at > 15 * 60000)) keep = false;
     return {
       on: true, level: "red", src: src, type: KIND[a.type] ? a.type : "air_raid", uid: a.uid || null, oblastUid: a.oblast_uid || (keep && prev.oblastUid) || null,
       title: a.title || null, lvl: a.level || "oblast", raion: a.level === "hromada" || a.level === "city" ? (a.raion || null) : null,

@@ -21,7 +21,7 @@ const SCREENS = [
   ['quiz', 'demo=1&ex=quiz'], ['question', 'demo=1&ex=question'], ['reveal', 'demo=1&ex=reveal'], ['top', 'demo=1&ex=top'],
   ['poll', 'demo=1&live=poll'], ['poll-members', 'demo=1&live=poll&pollmem=1'],
   ['live', 'demo=1&ex=live'], ['soon', 'demo=1&ex=soon'], ['lobby', 'demo=1&ex=lobby'],
-  ['cover-word', 'demo=1&cover=word'], ['cover-prayer', 'demo=1&cover=prayer'], ['cover-church', 'demo=1&cover=church'], ['cover-supper', 'demo=1&cover=supper'], ['cover-week', 'demo=1&cover=week'], ['cover-give', 'demo=1&cover=give'],
+  ['cover-word', 'demo=1&cover=word'], ['cover-prayer', 'demo=1&cover=prayer'], ['cover-church', 'demo=1&cover=church'], ['cover-supper', 'demo=1&cover=supper'], ['cover-week', 'demo=1&cover=week'], ['cover-give', 'demo=1&cover=give'], ['cover-give-month', 'demo=1&cover=give&giv=1'], ['cover-give-link', 'demo=1&cover=give&givlink=1'], ['week-give-month', 'demo=1&cover=week&giv=1'], ['week-give-link', 'demo=1&cover=week&givlink=1'],
   ['msx-song', 'demo=1&msx=1&screen=song'], ['msx-songs', 'demo=1&msx=1&screen=songs'],
   ['song-sans', 'demo=1&screen=song&lf=sans'], ['scripture-sans', 'demo=1&phase=during&lf=sans'], ['church-dark', 'demo=1&theme=church&accent=1a237e'],
   ['tour', 'demo=1&tour=1'], ['msx-settings', 'demo=1&msx=1&screen=settings'], ['week-nogap', 'demo=1&ex=week&nogap=1'], ['cover-week-nogap', 'demo=1&cover=week&nogap=1'], ['before-nogap', 'demo=1&phase=before&nogap=1'], ['tour-msx', 'demo=1&tour=1&msx=1'],

@@ -51,3 +51,11 @@ test("a pre-1.2.13 save older than 15 min is not brought back", () => {
   assert.equal(A.restore(legacy, T + 79 * 3600000).on, false);
   assert.equal(A.restore(legacy, T + 60000).on, true);
 });
+// KIOSK-ALERTS-HELD-03: a new alert never borrows the start of a held one
+test("a new alert after a held one takes its own start", () => {
+  const mon = T - 3 * 86400000;
+  const heldPub = { on: true, src: "public", type: "air_raid", since: mon, at: mon, known: true, unavailable: true };
+  assert.equal(A.next(heldPub, { kind: "public", on: true, since: T }, T + 60000, P).since, T);
+  const live = A.next({ on: false }, { kind: "public", on: true, since: T }, T + 1000, P);
+  assert.equal(A.next(live, { kind: "public", on: true, since: T + 120000 }, T + 300000, P).since, T); // same alert continues
+});

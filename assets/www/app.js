@@ -319,7 +319,7 @@
 
   function pollLive() {
     clearTimeout(timers.live);
-    if (!timers.extras) { timers.extras = 1; setTimeout(pollExtras, 1500); }
+    if (!timers.extras) { timers.extras = 1; setTimeout(pollExtras, 1500); setTimeout(pollGiving, 6000); }
     rpc("get_screen_live", S.liveRev ? { _rev: S.liveRev } : null).then(function (r) {
       if (S.phase !== "active") return;
       var b = r.ok ? r.body : null, next = LIVE_IDLE_MS;
@@ -371,6 +371,7 @@
     S.live = Q.live ? D.live(Q.live) : null;
     S.extras = D.extras ? D.extras(now(), Q) : null; S.extrasAt = Date.now();
     if (!S.songs.index) { S.songs.index = D.songsIndex; S.songs.all = D.songs; }
+    pollGiving();
     applyLook(); render();
   }
 
@@ -1015,8 +1016,9 @@
     }).join("");
     // an optional giving QR in the free corner of the header (Налаштування → «QR пожертви на розкладі»)
     var gu = S.prefs.weekgive !== false && giveUrl(f), gv = S.prefs.weekgive === "side" || S.prefs.weekgive === "top" ? S.prefs.weekgive : "band";
-    var camp = f.giving && f.giving.campaigns && f.giving.campaigns[0], pct = camp && camp.goal_amount ? clamp(100 * camp.current_amount / camp.goal_amount, 0, 100) : 0;
-    var campHtml = camp ? '<div class="wg-camp"><div class="wg-camp-h">' + esc(camp.title) + "<span>" + money(camp.current_amount) + (camp.goal_amount ? " / " + money(camp.goal_amount) : "") + "</span></div>" + (camp.goal_amount && S.prefs.givebar !== false ? '<div class="bar"><b style="width:' + pct.toFixed(1) + '%"></b></div>' : "") + "</div>" : "";
+    var camp = campsOf(f.giving)[0], pct = camp && camp.goal_amount ? clamp(100 * camp.current_amount / camp.goal_amount, 0, 100) : 0, gm = camp ? monthOf(camp) : null, lm = camp ? null : linkMonth();
+    var campHtml = camp ? '<div class="wg-camp"><div class="wg-camp-h">' + esc(camp.title) + "<span>" + money(camp.current_amount) + (camp.goal_amount ? " / " + money(camp.goal_amount) : "") + "</span></div>" + (camp.goal_amount && S.prefs.givebar !== false ? '<div class="bar"><b style="width:' + pct.toFixed(1) + '%"></b></div>' : "") + (gm != null ? '<div class="wg-month">Зібрано цього місяця <b>' + money(gm) + "</b></div>" : "") + "</div>"
+      : lm != null ? '<div class="wg-camp wg-link"><div class="wg-camp-h">Зібрано цього місяця<span>' + money(lm) + "</span></div></div>" : "";
     var gq = "";
     if (gu && gv === "top") gq = '<div class="wk-give"><div class="qr">' + qrSvg(gu, 132) + '</div><div class="wk-give-t"><b>Пожертва онлайн</b><span>Наведіть камеру телефону</span></div></div>';
     if (gu && gv === "side") gq = '<div class="wg-side glass"><div class="eyebrow">Пожертва</div><div class="wg-h">Підтримати служіння</div><div class="qr">' + qrSvg(gu, 260) + '</div><div class="wg-s">Наведіть камеру телефону</div>' + campHtml + "</div>";
@@ -1046,14 +1048,47 @@
     return '<div class="ann">' + (a.cover_image_url ? '<div class="pic" style="background-image:url(\'' + esc(a.cover_image_url) + '\')"></div>' : "") +
       '<div class="tx"><div class="eyebrow">Оголошення</div><div class="h1" data-fit="96" data-min="56" data-h="380">' + esc(sc(a.title)) + "</div>" + (a.excerpt ? '<div class="lead" style="margin-top:32px">' + esc(a.excerpt) + "</div>" : "") + "</div></div>";
   }
+  // SCREEN-GIVING-MONTH-01 / GIVING-LINK-JAR-01: «Зібрано цього місяця» from Church UA (get_screen_giving, screen token):
+  // the month's sum of a collection with a Monobank jar, or of the jar behind the donation button when no collection has
+  // one. Aggregates only; the jar balance never reaches a screen. Asked every 10 min while the giving tile is on.
+  var MONTH_GEN = ["січня", "лютого", "березня", "квітня", "травня", "червня", "липня", "серпня", "вересня", "жовтня", "листопада", "грудня"];
+  var GIV = null;
+  function campsOf(g) { return S.demo && Q.givlink === "1" ? [] : (g && g.campaigns) || []; }
+  function monthOf(c) {
+    if (!GIV || !c) return null;
+    for (var i = 0; i < GIV.camps.length; i++) if (GIV.camps[i].title === c.title && GIV.camps[i].jar && typeof GIV.camps[i].month_total_uah === "number") return GIV.camps[i].month_total_uah;
+    return null;
+  }
+  function linkMonth() { return GIV && GIV.link != null ? GIV.link : null; }
+  function freshMonth(iso) { var d = new Date(Date.parse(iso || "")), n = new Date(now()); return isFinite(d) && d.getMonth() === n.getMonth() && d.getFullYear() === n.getFullYear(); }
+  function pollGiving() {
+    clearTimeout(timers.giv);
+    if (S.demo) {
+      GIV = Q.giv === "1" || Q.givlink === "1" ? { camps: [{ title: "Генератор для укриття", jar: true, month_total_uah: 8450 }], link: Q.givlink === "1" ? 12350 : null } : null;
+      return;
+    }
+    if (S.phase !== "active" || !S.feed || !S.feed.giving && !giveUrl(S.feed)) { later("giv", pollGiving, 10 * 60000); return; }
+    rpc("get_screen_giving").then(function (r) {
+      var b = r.ok ? r.body : null, g = isObj(b) && b.status === "active" ? b.giving : undefined, next = 10 * 60000;
+      if (g === null) GIV = null; // the giving tile is off for this screen
+      else if (isObj(g)) {
+        var lj = isObj(g.link_jar) && typeof g.link_jar.month_total_uah === "number" && freshMonth(g.link_jar.month_start) ? g.link_jar.month_total_uah : null;
+        var before = JSON.stringify(GIV);
+        GIV = { camps: Array.isArray(g.campaigns) ? g.campaigns.filter(isObj) : [], link: lj };
+        if (JSON.stringify(GIV) !== before) { H.sig = ""; if (S.screen === "hall") renderHall(true); }
+      } else if (r.status === 404) next = 60 * 60000; // this Church UA has no get_screen_giving yet
+      later("giv", pollGiving, next);
+    });
+  }
   function absUrl(u) { if (!u) return null; if (/^https:\/\//.test(u)) return u; if (u.charAt(0) === "/") return ORIGIN + u; return null; }
   function giveUrl(f) { return absUrl(f.giving && f.giving.url) || (f.congregation.slug ? ORIGIN + "/c/" + encodeURIComponent(f.congregation.slug) : null); }
   function giveHtml(g, f) {
     var url = giveUrl(f);
-    var camps = (g.campaigns || []).slice(0, 2).map(function (c) {
-      var pct = c.goal_amount ? clamp(100 * c.current_amount / c.goal_amount, 0, 100) : 0;
-      return '<div class="camp glass"><div class="camp-h">' + esc(c.title) + "<span>" + money(c.current_amount) + (c.goal_amount ? " / " + money(c.goal_amount) : "") + "</span></div>" + (c.goal_amount && S.prefs.givebar !== false ? '<div class="bar"><b style="width:' + pct.toFixed(1) + '%"></b></div>' : "") + (c.end_date ? "<small>До " + esc(c.end_date.split("-").reverse().join(".")) + "</small>" : "") + "</div>";
-    }).join("");
+    var list = campsOf(g), lm = list.length ? null : linkMonth();
+    var camps = list.slice(0, 2).map(function (c) {
+      var pct = c.goal_amount ? clamp(100 * c.current_amount / c.goal_amount, 0, 100) : 0, gm = monthOf(c);
+      return '<div class="camp glass"><div class="camp-h">' + esc(c.title) + "<span>" + money(c.current_amount) + (c.goal_amount ? " / " + money(c.goal_amount) : "") + "</span></div>" + (c.goal_amount && S.prefs.givebar !== false ? '<div class="bar"><b style="width:' + pct.toFixed(1) + '%"></b></div>' : "") + (gm != null ? '<div class="camp-m">Зібрано цього місяця <b>' + money(gm) + "</b></div>" : "") + (c.end_date ? "<small>До " + esc(c.end_date.split("-").reverse().join(".")) + "</small>" : "") + "</div>";
+    }).join("") + (lm != null ? '<div class="camp glass"><div class="camp-h">Зібрано цього місяця<span>' + money(lm) + "</span></div><small>Від 1 " + MONTH_GEN[new Date(now()).getMonth()] + "</small></div>" : "");
     return '<div class="give"><div class="tx"><div class="eyebrow">Пожертва</div><div class="h1">' + esc(g.button_label || "Підтримати служіння") + "</div>" + (g.subtitle ? '<div class="lead" style="margin-top:24px">' + esc(g.subtitle) + "</div>" : "") + camps + "</div>" + (url ? qrBlock(url, 400) : "") + "</div>";
   }
   function initials(b) { return (b.first_name || "?").charAt(0) + (b.last_initial || ""); }

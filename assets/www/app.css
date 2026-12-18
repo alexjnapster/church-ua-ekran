@@ -184,6 +184,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .camp-h span { color: var(--gold2); font-variant-numeric: tabular-nums; font-size: 30px; }
 .bar { height: 16px; border-radius: 8px; background: rgba(255,255,255,.1); margin-top: 20px; overflow: hidden; }
 .bar b { display: block; height: 100%; border-radius: 8px; background: linear-gradient(90deg, var(--gold), var(--gold2)); box-shadow: 0 0 24px rgba(var(--goldRgb),.55); transition: width 1.6s cubic-bezier(.2,.7,.2,1); }
+.camp-m, .wg-month { margin-top: 14px; font-size: 24px; color: var(--mute); }
+.camp-m b, .wg-month b { color: var(--gold2); font-variant-numeric: tabular-nums; margin-left: 8px; }
+.wg-month { margin-top: 10px; font-size: 22px; }
 .camp small { display: block; margin-top: 14px; font-size: 22px; color: var(--faint); }
 
 /* ---------- people (birthdays, celebrations, prayers) ---------- */
@@ -1263,3 +1266,7 @@ body.lf-sans .lyr, body.lf-sans .scr-t, body.lf-sans .verse-t { font-family: var
 .msx-guide b { display: block; font-size: 36px; margin-bottom: 10px; color: var(--gold); }
 .msx-guide span { display: block; margin-top: 8px; color: var(--mute); }
 .msx-guide i { font-style: normal; color: var(--ink); font-weight: 700; }
+/* «Зібрано цього місяця» of the donation-button jar (no collection): the number is the band's headline */
+.wg-link { margin-top: 0; padding-top: 0; align-self: center; text-align: right; }
+.wg-link .wg-camp-h { flex-direction: column; align-items: flex-end; gap: 6px; font-size: 24px; font-weight: 600; color: var(--mute); }
+.wg-link .wg-camp-h span { font-size: 56px; font-weight: 700; color: var(--gold2); font-variant-numeric: tabular-nums; }
