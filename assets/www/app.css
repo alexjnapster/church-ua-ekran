@@ -1270,3 +1270,4 @@ body.lf-sans .lyr, body.lf-sans .scr-t, body.lf-sans .verse-t { font-family: var
 .wg-link { margin-top: 0; padding-top: 0; align-self: center; text-align: right; }
 .wg-link .wg-camp-h { flex-direction: column; align-items: flex-end; gap: 6px; font-size: 24px; font-weight: 600; color: var(--mute); }
 .wg-link .wg-camp-h span { font-size: 56px; font-weight: 700; color: var(--gold2); font-variant-numeric: tabular-nums; }
+.al-diag { display: block; font-size: 18px; line-height: 1.4; overflow-wrap: anywhere; white-space: normal; }

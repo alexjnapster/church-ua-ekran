@@ -1520,6 +1520,12 @@
     // KIOSK-ALERTS-TYPICAL-01: how long an alert usually lasts here (Church UA, median of last week); display only
     S.alTypical = typeof b.typical_min === "number" && b.typical_min >= 1 && b.typical_min <= 720 ? Math.round(b.typical_min) : 0;
     setAlert({ kind: "ain", reliable: b.status === "ok" && b.complete === true, alerts: mine(b.alerts), ended: mine(b.ended) }, c);
+    // KIOSK-ALERTS-DIAG-01: what the last answer said, for Налаштування → Пристрій (display only, no token)
+    var rows = (Array.isArray(b.alerts) ? b.alerts : []).filter(function (a) { return isObj(a) && a.type === "air_raid"; });
+    S.alDiag = { at: Date.now(), src: "Church UA", st: String(b.status) + (b.complete === true ? " · повні" : " · неповні"), n: rows.length,
+      rows: rows.filter(function (a) { return alertHits(a, c); }).concat(rows.filter(function (a) { return a.level === "oblast" && !alertHits(a, c); })).slice(0, 4).map(function (a) {
+        return [a.alert_level || "red", a.level, a.title, a.since ? String(a.since).slice(5, 16).replace("T", " ") : "?", alertHits(a, c) ? "✓" : "–"].join(" ");
+      }), ended: (Array.isArray(b.ended) ? b.ended.length : 0) };
   }
   function pollAlert() {
     clearTimeout(timers.alert);
@@ -1561,7 +1567,8 @@
       if (isObj(row)) {
         var since = Date.parse(String(row.changed || "").replace(" ", "T") + "+02:00");
         setAlert({ kind: "public", on: !!row.alertnow, since: isFinite(since) ? since : null }, c);
-      } else setAlert({ kind: "unavailable" }, c);
+        S.alDiag = { at: Date.now(), src: "публічне", st: row.alertnow ? "тривога" : "тихо", n: row.alertnow ? 1 : 0, rows: [String(row.changed || "?")], ended: 0 };
+      } else { setAlert({ kind: "unavailable" }, c); S.alDiag = { at: Date.now(), src: "публічне", st: "немає даних", n: 0, rows: [], ended: 0 }; }
       later("alert", pollAlert, AL.on ? 30000 : 60000);
     });
   }
@@ -2357,6 +2364,19 @@
   setInterval(function () { var q = (S.screen === "hall" || S.screen === "song") && !S.menu && Date.now() - (S.lastKey || 0) > 15000; if (document.body.classList.contains("quiet") !== q) document.body.classList.toggle("quiet", q); }, 2000);
 
   var ALERT_CREDIT = "<br>Дані про тривоги: alerts.in.ua";
+  // KIOSK-ALERTS-DIAG-01: the last alert answer and the state on screen, so a photo of Settings explains a card
+  function alertDiag() {
+    var d = S.alDiag, a = AL || {};
+    if (S.demo && Q.aldiag === "1") { d = { at: Date.now(), src: "Church UA", st: "ok · повні", n: 3, ended: 1, rows: ["red oblast Дніпропетровська область 12-15 08:03 ✓", "red raion Нікопольський район 12-18 16:15 –", "red hromada Марганецька територіальна громада 12-18 16:15 –"] };
+      a = { on: true, src: "public", since: Date.parse("2026-12-15T08:03:00Z"), awaiting: true }; }
+    var st = a.on ? "тривога з " + (a.since ? new Date(a.since).toISOString().slice(5, 16).replace("T", " ") + "Z" : "?") + " · " + (a.src || "?") + (a.uid ? " · uid " + a.uid : "") + (a.unavailable ? " · не оновлюється" : a.awaiting ? " · чекає відбою" : "") : "тривоги немає";
+    var out = esc("На екрані: " + st);
+    if (d) out += "<br>" + esc("Відповідь " + hhmm(d.at) + ": " + d.src + " · " + d.st + " · рядків " + d.n + (d.ended ? " · відбоїв " + d.ended : "")) +
+      d.rows.map(function (r) { return "<br>· " + esc(r); }).join("");
+    else out += "<br>Відповіді ще не було";
+    // a focusable row, so the list scrolls to it on any screen size
+    return '<button class="row f" data-act="aldiag"><span>Стан тривог<small class="al-diag">' + out + "</small></span></button>";
+  }
   // MSX and a browser have no Android switches: say where the screen runs and how it updates
   function webDeviceCard() {
     var me = window.__msxEnv, where = MSX ? "Media Station X" + (me && me.platform ? " · " + me.platform + (me.year ? " (" + me.year + ")" : "") + (me.msx ? " · MSX " + me.msx : "") : "") : window.cast && window.cast.framework ? "Google Cast" : "Браузер";
@@ -2387,7 +2407,7 @@
       cycRow("city", "Місто", "Погода і тривоги області", S.prefs.city === "off" ? "Вимкнено" : c ? (c[1] || "Церква") + (S.prefs.city ? "" : c[0] === "place" ? " · з адреси церкви" : " (авто)") : "Додайте адресу в Church UA") +
       cycRow("alertRegion", "Область тривог", "Звідки брати повітряні тривоги", S.prefs.alertRegion === "off" ? "Вимкнено" : S.prefs.alertRegion ? S.prefs.alertRegion : (alertCity() ? alertCity()[4] + " · авто" : "Не знайдено")) +
       cycRow("tz", "Часовий пояс", "Годинник і розклад", S.prefs.tz ? TZ_NAMES[S.prefs.tz] || S.prefs.tz : "З профілю церкви") +
-      togRow("alerts", "Повітряна тривога", "Тиха смуга без звуку, лише для вашої області", S.prefs.alerts !== false) +
+      togRow("alerts", "Повітряна тривога", "Тиха смуга без звуку, лише для вашої області", S.prefs.alerts !== false) + alertDiag() +
       togRow("calm", "Тихі моменти", "Під час Спомину і пожертви лише спокійний екран", S.prefs.calm !== false) +
       togRow("autosleep", "Авто-сон між служіннями", "Гасне після служіння, прокидається за годину до наступного", S.prefs.autosleep !== false) +
       cycRow("stream", "Трансляція YouTube", "Коли церква веде трансляцію в Church UA", { video: "Відео на весь екран", badge: "Значок і QR-код", off: "Не показувати" }[streamPref()]) +
@@ -2567,6 +2587,7 @@
     else if (name === "welcomed") { S.prefs.welcomed = true; savePrefs(); renderPair(); }
     else if (name === "pin") { pinKey(arg); }
     else if (name === "newpin") { if (NATIVE && NATIVE.remoteRotate) NATIVE.remoteRotate(); renderRemote(); toast("Новий PIN: старі телефони від'єднано"); }
+    else if (name === "aldiag") { pollAlert(); setTimeout(renderSettings, 1500); }
     else if (name === "syssettings") { if (NATIVE && NATIVE.openSettings) NATIVE.openSettings(); }
     else if (name === "exit") { if (NATIVE && NATIVE.exit) NATIVE.exit(); else toast("Лише в застосунку Android"); }
     else if (name === "toggle") {
