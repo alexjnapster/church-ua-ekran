@@ -2758,5 +2758,12 @@
   var splashGone = false, hideSplash = function () { if (splashGone) return; splashGone = true; splash.classList.add("gone"); setTimeout(function () { if (splash.parentNode) splash.parentNode.removeChild(splash); }, 700); };
   if (!Q.nosplash) { if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { setTimeout(hideSplash, 120); }); setTimeout(hideSplash, 900); }
   if (Q.nosplash && splash.parentNode) splash.parentNode.removeChild(splash);
+  // KIOSK-OFFLINE-START-01: on the web (/ekran: MSX, browsers) a small worker keeps this page, so a TV switched on
+  // during an outage still opens the screen with its saved week. The APK has its files on the device already.
+  if (!NATIVE && Q.sw !== "0" && /\/ekran\/[^\/]*$/.test(location.pathname) && (location.protocol === "https:" || location.hostname === "localhost")) {
+    setTimeout(function () {
+      try { if (navigator.serviceWorker) navigator.serviceWorker.register("sw.js", { scope: "./" }).catch(function () {}); } catch (e) {}
+    }, S.demo ? 1500 : 8000);
+  }
   window.__S = S;
 })();

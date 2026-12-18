@@ -20,6 +20,7 @@ if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/offline-check.js assets/www |
 # the Samsung/LG remote inside Media Station X: OK, digits, colour keys and arrows land where they should
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/msx-keys-check.js assets/www || { echo "MSX keys check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/net-flap-check.js assets/www || { echo "network flap check failed"; exit 1; }; fi
+if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/offline-start-check.js assets/www || { echo "offline start check failed"; exit 1; }; fi
 rm -rf out && mkdir -p out/classes out/gen
 # older TV and WebView engines without CSS variables get plain copies (tools/css-fallback.js) in the packaged copy
 cp -r assets out/assets && node tools/css-fallback.js assets/www/app.css out/assets/www/app.css

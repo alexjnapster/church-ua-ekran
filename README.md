@@ -49,6 +49,8 @@ The same `assets/www` UI runs everywhere. `bash tools/publish-web.sh [church-ua-
 `assets/www/msx.js` is the thin MSX key layer (inert without `?msx=1`). The MSX start files are served by Church UA
 from `public/msx/` (`start.json`, `content.json`, `keys.json`); a copy is kept in `msx/` here for reference.
 On the TV: Media Station X → Settings → Start Parameter → `churches.tools`.
+`assets/www/sw.js` (web only, scope `/ekran/`) keeps the page on the TV, so it opens when the site is down, slow (over 4 s)
+or the internet is gone; network first, so a release is used at once. Checked by `tools/offline-start-check.js`.
 
 ## Release
 Bump `AndroidManifest.xml`, `bash build.sh`, then in the Church UA repo: the APK in `public/kiosk/`, `public/kiosk/manifest.json`
