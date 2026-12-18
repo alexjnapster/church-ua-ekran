@@ -162,7 +162,11 @@
   function restore(saved, now) {
     if (!alertOn(saved)) return { on: false, known: false };
     if (saved.known === undefined && !(saved.at > 0 && (now || Date.now()) - saved.at < 15 * 60000)) return { on: false, known: false };
-    return hold(saved);
+    var h = hold(saved);
+    // KIOSK-ALERTS-HELD-04: a save without a source (apps before 1.2.13, carried on by later ones) was an oblast-wide
+    // alert from the public source: say so, so its own all-clear and a later start are recognised
+    if (!h.src) { h.src = "public"; if (!h.lvl) h.lvl = "oblast"; }
+    return h;
   }
 
   function hhmm(ms) { var d = new Date(ms); return (d.getHours() < 10 ? "0" : "") + d.getHours() + ":" + (d.getMinutes() < 10 ? "0" : "") + d.getMinutes(); }

@@ -1523,7 +1523,7 @@
     // KIOSK-ALERTS-DIAG-01: what the last answer said, for Налаштування → Пристрій (display only, no token)
     var rows = (Array.isArray(b.alerts) ? b.alerts : []).filter(function (a) { return isObj(a) && a.type === "air_raid"; });
     S.alDiag = { at: Date.now(), src: "Church UA", st: String(b.status) + (b.complete === true ? " · повні" : " · неповні"), n: rows.length,
-      rows: rows.filter(function (a) { return alertHits(a, c); }).concat(rows.filter(function (a) { return a.level === "oblast" && !alertHits(a, c); })).slice(0, 4).map(function (a) {
+      rows: rows.filter(function (a) { return alertHits(a, c); }).concat(rows.filter(function (a) { return !alertHits(a, c); })).slice(0, 6).map(function (a) {
         return [a.alert_level || "red", a.level, a.title, a.since ? String(a.since).slice(5, 16).replace("T", " ") : "?", alertHits(a, c) ? "✓" : "–"].join(" ");
       }), ended: (Array.isArray(b.ended) ? b.ended.length : 0) };
   }

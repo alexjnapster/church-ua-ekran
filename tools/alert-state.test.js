@@ -102,3 +102,13 @@ test("every saved shape from 1.2.12–1.2.27 restores without throwing and a lat
     assert.equal(st.since, T - 5 * 60000, JSON.stringify(sv));
   });
 });
+
+test("a save without a source is treated as the public oblast alert and ends on its all-clear", () => {
+  const mon = Date.parse("2026-12-15T08:03:00Z"), end = Date.parse("2026-12-18T16:00:20Z");
+  const saved = { on: true, type: "air_raid", since: mon, at: end - 60000, known: true, awaiting: true };
+  const r = A.restore(saved, end);
+  assert.equal(r.src, "public");
+  assert.equal(A.heldParam(r), "o:" + Math.floor(mon / 1000));
+  assert.equal(A.next(r, { kind: "public", on: false, since: end }, end + 1000, P).on, false);
+  assert.equal(A.next(r, { kind: "public", on: true, since: end - 30000 }, end + 1000, P).since, end - 30000);
+});
