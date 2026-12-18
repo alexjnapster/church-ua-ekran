@@ -17,6 +17,8 @@
  *  «Чекаємо офіційний відбій» (the data does update); «Дані не оновлюються» only when it really does not. An alert
  *  without an alerts.in.ua uid (public source, or saved by an app before 1.2.13) is sent to the server as
  *  `o:<start>`, and ends only on the official end the server finds for it in alerts.in.ua history.
+ *  KIOSK-ALERTS-HELD-04 (18 Dec 2026): such an oblast-wide alert also ends on the public source's own all-clear for
+ *  the same oblast (alertnow false, changed after the alert began), and a later reported start is always a new alert.
  */
 (function (root, factory) {
   if (typeof module === "object" && module && module.exports) module.exports = factory();
@@ -60,6 +62,9 @@
     // KIOSK-ALERTS-HELD-03: an alert that began after the held one was last confirmed is a NEW alert with its own start
     // (a held alert from Monday must never lend «з 10:03» to today's alert)
     if (keep && isFinite(since) && prev.at && since > prev.at && (prev.unavailable || prev.awaiting || since - prev.at > 15 * 60000)) keep = false;
+    // KIOSK-ALERTS-HELD-04: a start reported later than the held one's start is a new alert, whenever it was last
+    // confirmed (the public source re-confirmed Monday's 10:03 all day, so HELD-03 alone kept «з 10:03» at 17:40)
+    if (keep && isFinite(since) && isFinite(prev.since) && prev.since > 0 && since - prev.since > 60000) keep = false;
     return {
       on: true, level: "red", src: src, type: KIND[a.type] ? a.type : "air_raid", uid: a.uid || null, oblastUid: a.oblast_uid || (keep && prev.oblastUid) || null,
       title: a.title || null, lvl: a.level || "oblast", raion: a.level === "hromada" || a.level === "city" ? (a.raion || null) : null,
@@ -121,6 +126,13 @@
 
     if (input.kind === "public") {
       if (input.on) return fromRow({ type: "air_raid", level: "oblast", since: input.since ? new Date(input.since).toISOString() : null }, prev, "public", now, place);
+      // KIOSK-ALERTS-HELD-04: the same oblast-wide signal without a uid (public source, or an app before 1.2.13) ends
+      // when the public source reports the oblast's own all-clear: alertnow false with a change time after the alert
+      // began. Quiet without such a time, or an alert with a uid (hromada / raion level), is never an end.
+      if (alertOn(prev) && !prev.uid && (prev.src === "public" || prev.lvl === "oblast") && isFinite(input.since) && input.since > 0 &&
+          isFinite(prev.since) && input.since > prev.since) {
+        return { on: false, known: true, unavailable: false, warn: null, endedAt: now, endedPlace: prev.place, at: now };
+      }
       // the public source says the oblast is quiet: that is not an official end of a confirmed alert
       if (alertOn(prev)) return hold(prev, true);
       return { on: false, known: true, unavailable: false, warn: null, endedAt: ended, at: now };

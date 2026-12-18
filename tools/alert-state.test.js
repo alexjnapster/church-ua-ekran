@@ -57,5 +57,48 @@ test("a new alert after a held one takes its own start", () => {
   const heldPub = { on: true, src: "public", type: "air_raid", since: mon, at: mon, known: true, unavailable: true };
   assert.equal(A.next(heldPub, { kind: "public", on: true, since: T }, T + 60000, P).since, T);
   const live = A.next({ on: false }, { kind: "public", on: true, since: T }, T + 1000, P);
-  assert.equal(A.next(live, { kind: "public", on: true, since: T + 120000 }, T + 300000, P).since, T); // same alert continues
+  assert.equal(A.next(live, { kind: "public", on: true, since: T }, T + 300000, P).since, T); // same alert continues
+  assert.equal(A.next(live, { kind: "public", on: true, since: T + 30000 }, T + 300000, P).since, T); // clock jitter
+});
+// KIOSK-ALERTS-HELD-04: the TV on 18 Dec (1.2.27): Monday's uid-less alert, re-confirmed by the public source all day,
+// restored after a restart, then tonight's alert, then the oblast all-clear
+test("real held state: Monday's alert, restart, new alert, all-clear", () => {
+  const mon = Date.parse("2026-12-15T08:03:00Z"), a1740 = Date.parse("2026-12-18T15:40:00Z"), end = Date.parse("2026-12-18T16:00:20Z");
+  // saved by 1.2.26: public source, Monday's start, last confirmed a minute before the install
+  const saved = { on: true, level: "red", src: "public", type: "air_raid", uid: null, oblastUid: null, title: null, lvl: "oblast", raion: null,
+    place: P, since: mon, reasons: [], unavailable: false, awaiting: false, warn: null, endedAt: 0, at: a1740 + 18 * 60000, known: true };
+  let st = A.restore(JSON.parse(JSON.stringify(saved)), a1740 + 19 * 60000);
+  assert.equal(st.on, true);
+  st = A.next(st, { kind: "public", on: true, since: a1740 }, a1740 + 19 * 60000, P);
+  assert.equal(st.since, a1740, "tonight's alert shows its own start");
+  assert.match(A.view(st, a1740 + 19 * 60000).lines.find((l) => l.cls === "when").text, /^триває 19 хв/);
+  st = A.next(st, { kind: "public", on: false, since: end }, end + 30000, P);
+  assert.equal(st.on, false, "the oblast all-clear ends it");
+  assert.equal(A.view(st, end + 30000).title, "Відбій тривоги");
+  // the same save, but the all-clear came while the app was off: the first poll ends it
+  const off = A.next(A.restore(JSON.parse(JSON.stringify(saved)), end + 60000), { kind: "public", on: false, since: end }, end + 60000, P);
+  assert.equal(off.on, false);
+});
+test("public quiet never ends a hromada alert or a quiet without a newer change time", () => {
+  const h = run([[ain([row()]), T]]);
+  assert.equal(A.next(h, { kind: "public", on: false, since: T + 600000 }, T + 700000, P).on, true);
+  const pub = A.next({ on: false }, { kind: "public", on: true, since: T }, T, P);
+  assert.equal(A.next(pub, { kind: "public", on: false, since: null }, T + 60000, P).on, true);
+  assert.equal(A.next(pub, { kind: "public", on: false, since: T - 60000 }, T + 60000, P).on, true);
+  assert.equal(A.next(pub, { kind: "unavailable" }, T + 60000, P).on, true);
+});
+test("every saved shape from 1.2.12–1.2.27 restores without throwing and a later start is a new alert", () => {
+  const old = T - 79 * 3600000;
+  const shapes = [
+    { on: true, src: "ain", type: "air_raid", since: old, at: old },                                  // 1.2.12 (no known)
+    { on: true, src: "public", type: "air_raid", since: old, at: old },
+    { on: true, src: "public", type: "air_raid", since: old, at: T - 60000, known: true },              // 1.2.25/26
+    { on: true, src: "public", type: "air_raid", since: old, at: T - 60000, known: true, awaiting: true }, // 1.2.27
+    { on: true, src: "ain", type: "air_raid", uid: "9001", since: old, at: T - 60000, known: true, lvl: "hromada" },
+  ];
+  shapes.forEach((sv) => {
+    const r = A.restore(sv, T);
+    const st = A.next(r, { kind: "public", on: true, since: T - 5 * 60000 }, T, P);
+    assert.equal(st.since, T - 5 * 60000, JSON.stringify(sv));
+  });
 });
