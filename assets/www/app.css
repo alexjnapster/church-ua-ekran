@@ -1162,7 +1162,7 @@ body.s-presfull .main { left: 80px; right: 80px; }
 .kv b.two { white-space: normal; line-height: 1.15; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; text-wrap: balance; }
 .vol-n { line-height: 1; margin: 6px 0 10px; }
 /* 1.2.7: long celebration names never leave their card */
-.chm > div { min-width: 0; flex: 1; }
+.chm > div:not(.cav) { min-width: 0; flex: 1; }
 .chm > div > b, .cl-x > b { overflow: hidden; }
 .chm > div > b.two, .cl-x > b.two { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.12; }
 /* 1.2.8 song picker: big, calm rows readable from the back; «Почати» opens today's first song */
@@ -1230,7 +1230,7 @@ body.s-calm .slide.on .cov > .h1, body.s-calm .cov .halo, body.s-calm .slide.on 
 .alert.t-yellow .al-ln { color: rgba(255,248,214,.9); }
 .alert .al-ln.when { opacity: .86; font-variant-numeric: tabular-nums; }
 .alert .al-ln.src { font-size: 18px; font-weight: 600; letter-spacing: .02em; opacity: .62; }
-.alert .al-ln small.src { margin-left: 16px; font-size: 16px; font-weight: 600; letter-spacing: .02em; opacity: .62; }
+.alert .al-ln small.src { margin-left: 16px; font-size: 18px; font-weight: 600; letter-spacing: .02em; opacity: .62; }
 
 /* lyric font: «Простий» swaps the serif for the interface face in songs, Scripture and the verse */
 body.lf-sans .lyr, body.lf-sans .scr-t, body.lf-sans .verse-t { font-family: var(--ui); font-weight: 600; font-style: normal; letter-spacing: -.01em; }
