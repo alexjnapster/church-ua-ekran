@@ -476,6 +476,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .dim-t { font-size: 150px; font-weight: 200; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
 .dim-n { font-size: 26px; font-weight: 600; margin-top: 6px; }
 body.dim .alert, body.dim .toast { opacity: .5; }
+/* asleep: the cover is opaque black, so the hall and the moving background under it stop entirely (no paint, no animation) */
+body.dim #main, body.dim .bg { display: none; }
 
 /* ---------- settings values, remote ---------- */
 .row .val { font-size: 26px; font-weight: 700; color: var(--gold2); white-space: nowrap; margin-left: 24px; }
@@ -959,8 +961,10 @@ body.s-calm .fx, body.lite .fx .sp:nth-child(2n) { display: none; }
 .cav.k-baptism { background: linear-gradient(145deg, rgba(124,196,255,.55), rgba(124,196,255,.12)); border-color: rgba(159,211,255,.6); }
 .cav.k-wedding { background: linear-gradient(145deg, rgba(240,166,200,.55), rgba(240,166,200,.12)); border-color: rgba(246,189,214,.6); }
 .cav b { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: center/cover no-repeat; }
-.cav.big { width: 420px; height: 420px; font-size: 150px; font-weight: 300; border-width: 4px; box-shadow: 0 0 0 18px rgba(var(--goldRgb),.08), 0 0 120px rgba(var(--goldRgb),.35); animation: celGlow 4s ease-in-out infinite; }
-@keyframes celGlow { 0%, 100% { box-shadow: 0 0 0 18px rgba(var(--goldRgb),.08), 0 0 90px rgba(var(--goldRgb),.25); } 50% { box-shadow: 0 0 0 28px rgba(var(--goldRgb),.12), 0 0 160px rgba(var(--goldRgb),.45); } }
+.cav.big { width: 420px; height: 420px; font-size: 150px; font-weight: 300; border-width: 4px; box-shadow: 0 0 0 18px rgba(var(--goldRgb),.08), 0 0 120px rgba(var(--goldRgb),.35); }
+.ch-l { position: relative; }
+.ch-l:before { content: ""; position: absolute; left: 0; top: 0; right: 0; bottom: 0; border-radius: 50%; pointer-events: none; box-shadow: 0 0 0 28px rgba(var(--goldRgb),.12), 0 0 160px rgba(var(--goldRgb),.45); opacity: 0; animation: celGlow 4s ease-in-out infinite; will-change: opacity; }
+@keyframes celGlow { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
 .cav.sm { width: 72px; height: 72px; font-size: 28px; margin-right: 22px; }
 .cel-hero { display: flex; align-items: center; }
 .ch-l { flex: none; margin: 0 96px 0 40px; }
@@ -1109,6 +1113,7 @@ body.s-song .clock-t .cln, body.s-calm .clock-t .cln, body.s-live .clock-t .cln 
 body.fx-low .bg .orb { animation: none !important; }
 body.fx-low .bg { transition: none; }
 body.fx-low .cel:after, body.fx-low .cav.big b { animation: none !important; }
+body.fx-low .ch-l:before { animation: none; opacity: .5; }
 body.fx-low .fx .sp:nth-child(2n) { display: none; }
 
 /* 1.2.2 compositor-only loops: glows and rings fade a ready layer instead of repainting every frame */

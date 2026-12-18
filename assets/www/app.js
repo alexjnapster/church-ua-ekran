@@ -640,9 +640,9 @@
   function renderUrgent() {
     var u = S.feed && S.feed.urgent, el = $("urgent");
     var on = u && u.text && (!u.until || Date.parse(u.until) > now()) && S.screen === "hall" && !(S.live && S.live.kind === "song");
-    if (!on) { el.hidden = true; return; }
-    el.className = "urgent" + (u.level === "info" ? " info" : "");
-    el.innerHTML = "<i>" + (u.level === "info" ? "До уваги" : "Терміново") + "</i>" + esc(u.text);
+    if (!on) { if (!el.hidden) el.hidden = true; return; }
+    var uc = "urgent" + (u.level === "info" ? " info" : ""); if (el.className !== uc) el.className = uc;
+    setH(el, "<i>" + (u.level === "info" ? "До уваги" : "Терміново") + "</i>" + esc(u.text));
     el.hidden = false;
   }
   function renderCover() {
@@ -651,28 +651,28 @@
     setDim(!!asleep);
     if (asleep) {
       // deep night (22:00–06:00): nothing on screen at all; by day: a drifting clock and the next gathering
-      var hm = minOfDay(t); if (hm >= 22 * 60 || hm < 6 * 60) { el.innerHTML = ""; el.style.background = "#000"; el.classList.remove("waking"); el.hidden = false; document.body.classList.add("calm"); S.wasAsleep = true; return; }
+      var hm = minOfDay(t); if (hm >= 22 * 60 || hm < 6 * 60) { setH(el, ""); el.style.background = "#000"; el.classList.remove("waking"); el.hidden = false; if (!document.body.classList.contains("calm")) document.body.classList.add("calm"); S.wasAsleep = true; return; }
       S.wasAsleep = true;
       var mi = Math.floor(t / 60000), nx = nextServiceText(f, t);
-      el.innerHTML = '<div class="dimc" style="transform:translate(' + ((mi * 37) % 120 - 60) + "px," + ((mi * 53) % 80 - 40) + 'px)"><div class="dim-t">' + hhmm(t) + '</div><div class="dim-n">' + esc(churchName()) + (nx ? " · " + esc(nx) : "") + "</div></div>";
-      el.style.background = "#000"; el.hidden = false; document.body.classList.add("calm"); return;
+      setH(el, '<div class="dimc" style="transform:translate(' + ((mi * 37) % 120 - 60) + "px," + ((mi * 53) % 80 - 40) + 'px)"><div class="dim-t">' + hhmm(t) + '</div><div class="dim-n">' + esc(churchName()) + (nx ? " · " + esc(nx) : "") + "</div></div>");
+      el.style.background = "#000"; el.hidden = false; if (!document.body.classList.contains("calm")) document.body.classList.add("calm"); return;
     }
     var black = f && S.screen === "hall" && !S.menu && !S.dock && (S.cover === "dark" || f.screen.black || nightSleep(f, t) || (S.live && S.live.mode === "blackout"));
     var logo = f && S.screen === "hall" && !S.menu && S.live && S.live.mode === "logo";
     if (!black && !logo) {
       // morning wake: the black lifts slowly with a warm light instead of snapping on
       if (S.wasAsleep && !el.hidden) {
-        S.wasAsleep = false; el.innerHTML = '<div class="wake-g">' + esc(greeting(t)) + "</div>"; el.classList.add("waking");
+        S.wasAsleep = false; setH(el, '<div class="wake-g">' + esc(greeting(t)) + "</div>"); el.classList.add("waking");
         setTimeout(function () { if (el.classList.contains("waking")) { el.hidden = true; el.classList.remove("waking"); } }, 4200);
-        document.body.classList.remove("calm"); return;
+        if (document.body.classList.contains("calm")) document.body.classList.remove("calm"); return;
       }
       S.wasAsleep = false;
       if (!el.classList.contains("waking")) el.hidden = true;
-      document.body.classList.remove("calm"); return;
+      if (document.body.classList.contains("calm")) document.body.classList.remove("calm"); return;
     }
     el.classList.remove("waking");
-    document.body.classList.add("calm");
-    el.innerHTML = logo ? logoHtml("logo-big") : (nightSleep(f, t) ? '<div class="zz">' + esc(churchName()) + " · нічний режим до " + esc(f.screen.night_sleep.to) + "</div>" : "");
+    if (!document.body.classList.contains("calm")) document.body.classList.add("calm");
+    setH(el, logo ? logoHtml("logo-big") : (nightSleep(f, t) ? '<div class="zz">' + esc(churchName()) + " · нічний режим до " + esc(f.screen.night_sleep.to) + "</div>" : ""));
     el.style.background = logo ? "radial-gradient(1200px 800px at 50% 50%, #141b33, #000 70%)" : "#000";
     el.hidden = false;
   }
@@ -1536,9 +1536,9 @@
     // alert-state.js and its decisions are untouched; «Офіційний відбій» keeps its meaning without the name)
     if (v && v.source) v.source = String(v.source).replace(/(Дані:\s*)?alerts\.in\.ua/g, "").replace(/[\s·]+$/, "").trim();
     var show = !!v && S.phase === "active" && S.screen === "hall" && !document.body.classList.contains("calm") && !S.menu;
-    if (!show) { el.hidden = true; return; }
+    if (!show) { if (!el.hidden) el.hidden = true; return; }
     var compact = S.screen === "song" || (S.screen === "hall" && (S.cover || (S.live && S.live.mode === "live" && S.live.kind !== "other")));
-    el.className = "alert t-" + v.tone + (compact ? " compact" : "");
+    var ac = "alert t-" + v.tone + (compact ? " compact" : ""); if (el.className !== ac) el.className = ac;
     var head = '<div class="al-row"><i></i><b>' + esc(v.title) + "</b>" + (v.place || v.since ? '<span>' + esc(shortPlace(v.place)) + (v.since ? " · з " + v.since : "") + "</span>" : "") + (v.source && !compact && !v.lines.length ? "<em>" + esc(v.source) + "</em>" : "") + "</div>";
     // the shelter line stays even in the compact form; the other lines only on the full pill
     // on a card with lines the source rides on the time line (or goes last), so the head row never runs past the card
@@ -1547,7 +1547,7 @@
       return '<div class="al-ln ' + l.cls + '">' + esc(l.text) + (srcIn && l.cls === "when" ? '<small class="src">' + esc(v.source) + "</small>" : "") + "</div>";
     }).join("");
     if (srcIn && !hasWhen) lines += '<div class="al-ln src">' + esc(v.source) + "</div>";
-    el.innerHTML = head + lines;
+    setH(el, head + lines);
     el.hidden = false;
   }
 
@@ -1725,7 +1725,7 @@
   }
   function autoAsleep(f, t) {
     if (Q.sleep === "1") return true;
-    if (S.demo) return false;
+    if (S.demo && Q.demosleep !== "1") return false; // demosleep=1: the soak check runs real day/night sleep
     if (S.prefs.autosleep === false || !f || S.screen !== "hall" || S.cover || S.live || (S.wakeUntil && Date.now() < S.wakeUntil)) return false;
     if (phaseInfo(f, t).phase !== "weekday") return false;
     var occ = occurrences(f, t);
@@ -1733,7 +1733,9 @@
     return true;
   }
   function wake() { S.wakeUntil = Date.now() + 15 * 60000; if (document.body.classList.contains("dim")) { renderCover(); renderHall(true); } }
-  function setDim(on) { if (S.dimOn === on) return; S.dimOn = on; document.body.classList.toggle("dim", on); try { if (NATIVE && NATIVE.setDim) NATIVE.setDim(on); } catch (e) { /* old app */ } }
+  function setDim(on) { if (S.dimOn === on) return; var was = S.dimOn; S.dimOn = on; document.body.classList.toggle("dim", on);
+    // waking: the hall was display:none, build the current slide again so its text is fitted to the real box
+    if (was && !on) setTimeout(function () { if (!S.dimOn && S.screen === "hall" && S.feed) renderHall(true); }, 0); try { if (NATIVE && NATIVE.setDim) NATIVE.setDim(on); } catch (e) { /* old app */ } }
 
   // ------------------------------------------------------------------ screens in step: the deck follows the wall clock
   // Every screen of a church gets the same feed, so with the same tiles they build the same deck; placing it on
@@ -2310,7 +2312,7 @@
     var b = S.screen !== "hall" || !!S.menu || !!S.quick || !!S.live || /^(final|during|supper|offering)$/.test(ph) || document.body.classList.contains("s-pres") || document.body.classList.contains("s-presfull");
     try { KioskNative.setBusy(b); } catch (e) {}
   }, 20000);
-  setInterval(function () { document.body.classList.toggle("quiet", (S.screen === "hall" || S.screen === "song") && !S.menu && Date.now() - (S.lastKey || 0) > 15000); }, 2000);
+  setInterval(function () { var q = (S.screen === "hall" || S.screen === "song") && !S.menu && Date.now() - (S.lastKey || 0) > 15000; if (document.body.classList.contains("quiet") !== q) document.body.classList.toggle("quiet", q); }, 2000);
 
   var ALERT_CREDIT = "<br>Дані про тривоги: alerts.in.ua";
   // MSX and a browser have no Android switches: say where the screen runs and how it updates
@@ -2700,7 +2702,8 @@
     var t = now();
     if (S.screen === "hall" && S.phase === "active" && S.feed && !S.menu) {
       tickCountdown();
-      if (!(S.live && S.live.mode === "live" && S.live.kind !== "other")) {
+      // asleep: the hall is hidden under the black cover (display:none), so nothing is built or measured there
+      if (!S.dimOn && !(S.live && S.live.mode === "live" && S.live.kind !== "other")) {
         var deckSig = H.sig; renderHall(false);
         // the slides wait while the «Пісня №» capsule or its number pad is in use
         if ((S.capFocus || S.quick) && t >= H.until - 1000) H.until = t + 1500;
