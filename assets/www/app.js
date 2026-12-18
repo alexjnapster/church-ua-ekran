@@ -2311,7 +2311,7 @@
 
   // MSX and a browser have no Android switches: say where the screen runs and how it updates
   function webDeviceCard() {
-    var where = MSX ? "Media Station X" : window.cast && window.cast.framework ? "Google Cast" : "Браузер";
+    var me = window.__msxEnv, where = MSX ? "Media Station X" + (me && me.platform ? " · " + me.platform + (me.year ? " (" + me.year + ")" : "") + (me.msx ? " · MSX " + me.msx : "") : "") : window.cast && window.cast.framework ? "Google Cast" : "Браузер";
     return '<div class="card glass"><h4>Пристрій</h4><div class="kv"><span>Де працює</span><b>' + where + '</b></div>' +
       '<div class="kv"><span>Оновлення</span><b>Саме, з churches.tools</b></div>' +
       (MSX ? '<div style="margin-top:18px;font-size:24px;color:var(--mute)">Вийти в Media Station X: кнопка BACK. Запуск при ввімкненні телевізора налаштовують у самому MSX</div>' : "") +

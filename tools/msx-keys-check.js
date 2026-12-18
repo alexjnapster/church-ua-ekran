@@ -48,6 +48,18 @@ const path = require('path');
   await p.waitForTimeout(800);
   const end = await ui();
   if (end.menu || end.quick) fail.push('after 160 mixed presses yellow does not get back out: ' + JSON.stringify(end));
+  // a Samsung of 2015–2016 (old MSX without the key layer): a guide after 12 s, gone with the first key; never elsewhere
+  await p.goto(base + '&msxua=old'); await p.waitForTimeout(13000);
+  if (!(await p.$('.msx-guide'))) fail.push('no remote guide on an old Samsung');
+  await send('OK'); if (await p.$('.msx-guide')) fail.push('the guide stays after a key press');
+  await p.evaluate(() => localStorage.removeItem('cuk.msxGuide'));
+  await p.goto(base); await p.waitForTimeout(13000);
+  if (await p.$('.msx-guide')) fail.push('remote guide shown on a TV that has the key layer');
+  const ctx2 = await b.newContext({ userAgent: 'Mozilla/5.0 (SMART-TV; LINUX; Tizen 5.0) AppleWebKit/537.36 (KHTML, like Gecko) Version/5.0 TV Safari/537.36' });
+  const p2 = await ctx2.newPage(); await p2.route('**/*', r => r.request().url().startsWith('file:') ? r.continue() : r.abort());
+  await p2.goto(base); await p2.waitForTimeout(1500);
+  const env = await p2.evaluate(() => window.__msxEnv);
+  if (env.year !== 2019 || env.oldRemote) fail.push('Tizen 5.0 read as ' + JSON.stringify(env));
   if (errs.length) fail.push('errors ' + errs.slice(0, 3).join(' | '));
   await b.close();
   if (fail.length) { console.log('msx-keys-check: ' + fail.join('; ')); process.exit(1); }
