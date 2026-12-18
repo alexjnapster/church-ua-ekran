@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Church UA Екран</title>
+<base href="/ekran/">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="stage" class="stage">
+  <div class="bg" aria-hidden="true">
+    <div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div><div class="orb o4"></div>
+    <div id="wxfx" class="wxfx"></div>
+    <div class="grain"></div>
+  </div>
+  <header id="top" class="top"></header>
+  <main id="main" class="main"></main>
+  <footer id="foot" class="foot"></footer>
+  <div id="urgent" class="urgent" hidden></div>
+  <div id="alert" class="alert" hidden></div>
+  <div id="cover" class="cover" hidden></div>
+  <nav id="menu" class="menu" hidden></nav>
+  <div id="dock" class="dock" hidden></div>
+  <div id="quick" class="quick" hidden></div>
+  <div id="toast" class="toast" hidden></div>
+  <button id="fab" class="fab" type="button" aria-label="Меню" hidden><span></span><span></span><span></span></button>
+</div>
+<script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
+<script src="qrcode.js"></script>
+<script src="books.js"></script>
+<script src="demo.js"></script>
+<script src="alert-state.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

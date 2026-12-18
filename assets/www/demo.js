@@ -1,0 +1,163 @@
+/* Demo data: what a paired church sees, so a manager can try the app before pairing (and for screenshots).
+   Song words here are written for this demo (Psalm paraphrases), not taken from a hymnal. */
+window.DEMO = (function () {
+  // ?long=1 makes every name and title much longer, so the layout check can prove nothing clips or overlaps
+  var LONG = /[?&]long=1/.test(location.search), KEYS = { title: 1, name: 1, location: 1, subtitle: 1, room: 1, last_name: 1, prompt: 1, body: 1 };
+  function grow(o) {
+    if (!o || typeof o !== "object") return o;
+    for (var k in o) {
+      var v = o[k];
+      if (typeof v === "string" && KEYS[k] && v.length < 160) o[k] = v + (k === "body" ? "\nЩе один довгий пункт, щоб перевірити перенесення рядків" : k === "name" || k === "last_name" ? "-Найдовшепрізвищенко" : " та ще дуже довга назва для перевірки");
+      else if (v && typeof v === "object") grow(v);
+    }
+    return o;
+  }
+  function stress(fn) { return function () { var r = fn.apply(this, arguments); return LONG ? grow(r) : r; }; }
+  function iso(ms) { return new Date(ms).toISOString(); }
+  function at(t, days, h, m) { var d = new Date(t + days * 86400000); d.setHours(h, m || 0, 0, 0); return d.getTime(); }
+  function feed(t, phase) {
+    var start = phase === "final" ? t + 4 * 60000 + 21000 : phase === "before" ? t + 12 * 60000 + 34000 : phase === "during" ? t - 27 * 60000 : phase === "supper" ? t - 55 * 60000 : phase === "offering" ? t - 69 * 60000 : phase === "after" ? t - 100 * 60000 : at(t, (7 - new Date(t).getDay()) % 7 || 7, 10, 0);
+    return {
+      v: 1, generated_at: iso(t),
+      screen: { name: "Головний зал", room: "Головний зал · вул. Січеславська, 12", tiles: ["order_of_service", "next_week", "events", "announcements", "urgent", "verse", "giving", "birthdays", "prayers", "newcomer"], black: false, tv_size_in: 65, farthest_row_m: 14, night_sleep: { enabled: true, from: "23:00", to: "06:00" }, look: null },
+      congregation: { name: "Церква Христова · Дніпро", slug: "dnipro", logo_url: null, accent_color: (/[?&]accent=([0-9a-f]{6})/i.exec(location.search) || [0, "7c9cff"])[1].replace(/^/, "#"), language: "uk", timezone: "Europe/Kyiv" },
+      order_of_service: {
+        title: "Недільне служіння", starts_at: iso(start), is_live: phase === "during" || phase === "supper" || phase === "offering", communion: true,
+        items: [
+          { kind: "welcome", title: "Привітання", subtitle: "Брат Олександр", reference: null, duration_seconds: 300 },
+          { kind: "song", title: "Господь — мій Пастир", subtitle: "Пісня № 23", reference: null, duration_seconds: 420 },
+          { kind: "prayer", title: "Молитва", subtitle: null, reference: null, duration_seconds: 300 },
+          { kind: "scripture", title: "Читання Писання", subtitle: null, reference: "Ісаї 41:10", duration_seconds: 300 },
+          { kind: "sermon", title: "Не бійся, бо Я з тобою", subtitle: "Проповідь · брат Віктор", reference: "Ісаї 41:10", duration_seconds: 1800 },
+          { kind: "communion", title: "Вечеря Господня", subtitle: null, reference: "1 Коринтян 11:23–26", duration_seconds: 900 },
+          { kind: "offering", title: "Пожертва", subtitle: null, reference: null, duration_seconds: 300 },
+          { kind: "song", title: "Світло над містом", subtitle: "Пісня № 112", reference: null, duration_seconds: 360 },
+          { kind: "announcement", title: "Оголошення", subtitle: null, reference: null, duration_seconds: 300 },
+          { kind: "benediction", title: "Заключна молитва", subtitle: null, reference: null, duration_seconds: 120 }
+        ]
+      },
+      next_week: {
+        from: iso(t), to: iso(t + 7 * 86400000),
+        services: [
+          { weekday: 0, start_time: "10:00:00", end_time: "12:00:00", title: "Недільне служіння", kind: "service", language: "uk" },
+          { weekday: 0, start_time: "17:00:00", end_time: null, title: "Молодіжна зустріч", kind: "youth", language: "uk" },
+          { weekday: 3, start_time: "18:30:00", end_time: null, title: "Вивчення Біблії", kind: "study", language: "uk" },
+          { weekday: 5, start_time: "19:00:00", end_time: null, title: "Молитовне служіння", kind: "prayer", language: "uk" }
+        ],
+        events: [{ title: "Вечір співу", starts_at: iso(at(t, 4, 18, 0)), ends_at: null, location: "Головний зал", category: "singing", cover_image_url: null }]
+      },
+      events: [
+        { title: "Вечір співу", starts_at: iso(at(t, 4, 18, 0)), ends_at: null, location: "Головний зал", category: "singing", cover_image_url: null },
+        { title: "Сімейний вечір з чаєм", starts_at: iso(at(t, 6, 16, 30)), ends_at: null, location: "Їдальня, 1 поверх", category: "family", cover_image_url: null },
+        { title: "Молодіжний табір «Світло»", starts_at: iso(at(t, 11, 9, 0)), ends_at: null, location: "Новомосковськ", category: "camp", cover_image_url: null }
+      ],
+      announcements: [
+        { title: "Збираємо теплі речі для переселенців", excerpt: "Ковдри, шкарпетки, термоси — приносьте до кімнати 3 до кінця місяця. Дякуємо за вашу щедрість!", published_at: iso(t - 86400000), cover_image_url: null }
+      ],
+      urgent: null,
+      birthdays: [
+        { first_name: "Марія", last_initial: "К", day: 14, month: 12, days_until: 0, is_today: true },
+        { first_name: "Андрій", last_initial: "П", day: 16, month: 12, days_until: 2, is_today: false },
+        { first_name: "Олена", last_initial: "С", day: 19, month: 12, days_until: 5, is_today: false }
+      ],
+      prayers: [
+        { key: "p1", title: "За наших захисників", body: "Молимося за силу, захист і повернення додому кожного з наших братів." },
+        { key: "p2", title: "За родину Ковальчуків", body: "Про одужання бабусі Галини після операції." }
+      ],
+      verse: { reference: "Псалом 23:1", text: "Господь — то мій Пастир, тому в недостатку не буду", source: "manager" },
+      giving: {
+        subtitle: "Ваша пожертва допомагає служінню, гуманітарній допомозі та ремонту залу.", button_label: "Підтримати служіння", url: "/c/dnipro",
+        campaigns: [
+          { title: "Генератор для укриття", goal_amount: 60000, current_amount: 41250, end_date: "2026-12-31" },
+          { title: "Подарунки для дітей на Новий рік", goal_amount: 25000, current_amount: 21800, end_date: "2026-12-24" }
+        ]
+      },
+      newcomer: { address: "вул. Січеславська, 12", city: "Дніпро", what_to_bring: "Біблію, якщо маєте", expect: "Пісні, молитва, проповідь — близько 1,5 год", parking: "Безкоштовна у дворі", children: "Дитяча кімната під час проповіді", dress: "Як вам зручно" },
+      items: [{ key: "i1", kind: "volunteer", payload: { title: "Помічники на вечір співу", needed: 4 }, ends_at: iso(t + 5 * 86400000) }],
+      polls: null
+    };
+  }
+  var LYR = "Куплет 1\nГосподь — мій Пастир, я не буду\nні в чому мати недостач,\nНа пасовиськах Він мене\nведе до тихої води.\n\nПриспів\nІ навіть в долині смертній\nне злякаюся я зла,\nБо Ти зі мною, мій Боже,\nТвоя рука мене веде.\n\nКуплет 2\nДуші моїй дає спокій,\nпровадить стежкою правди,\nЗаради імені Свого\nне залишає ні на мить.\n\nКуплет 3\nДобро і милість будуть йти\nза мною всі мої дні,\nІ в домі Господа я жити\nбуду довгі-довгі дні.";
+  function live(kind) {
+    if (kind === "song") return { rev: "d1", kind: "song", mode: "live", title: "Господь — мій Пастир", reference: null, lyrics: LYR, sub_index: 1, verse_plan: null, body: null, poll: null };
+    if (kind === "scripture") return { rev: "d2", kind: "scripture", mode: "live", title: null, reference: "Ісаї 41:10", lyrics: null, sub_index: 0, verse_plan: null, body: null, poll: null };
+    if (kind === "poll") return { rev: "d3", kind: "poll", mode: "live", title: null, reference: null, lyrics: null, sub_index: 0, verse_plan: null, body: null,
+      poll: { kind: "poll", status: "open", audience: /pollmem=1/.test(location.search) ? "members" : "anyone", title: "Яку тему обрати для молодіжного табору?", code: "K7M2QX", ends_at: new Date(Date.now() + 300000).toISOString(), total: 47, options: [{ label: "Віра в часи випробувань", count: 21 }, { label: "Дружба і служіння", count: 14 }, { label: "Молитва, що змінює", count: 12 }], questions: [] } };
+    if (kind === "silence") return { rev: "d4", kind: "silence", mode: "live", title: "Хвилина тиші", reference: null, lyrics: null, sub_index: 0, verse_plan: null, body: null, poll: null };
+    if (kind === "logo") return { rev: "d5", kind: "slide", mode: "logo", title: null, reference: null, lyrics: null, sub_index: 0, verse_plan: null, body: null, poll: null };
+    return null;
+  }
+  function S(id, title, secs, author) { return { id: id, title: title, author: author || null, credit_line: author ? null : "Демо-текст", key: null, language: "uk", rights_state: "public_domain", lyrics_allowed: true, sections: secs, sung_order: [] }; }
+  var songs = {
+    s23: S("s23", "Господь — мій Пастир", [
+      { label: "Куплет 1", is_chorus: false, lines: ["Господь — мій Пастир, я не буду", "ні в чому мати недостач,", "На пасовиськах Він мене", "веде до тихої води."] },
+      { label: "Приспів", is_chorus: true, lines: ["І навіть в долині смертній", "не злякаюся я зла,", "Бо Ти зі мною, мій Боже,", "Твоя рука мене веде."] },
+      { label: "Куплет 2", is_chorus: false, lines: ["Душі моїй дає спокій,", "провадить стежкою правди,", "Заради імені Свого", "не залишає ні на мить."] },
+      { label: "Куплет 3", is_chorus: false, lines: ["Добро і милість будуть йти", "за мною всі мої дні,", "І в домі Господа я жити", "буду довгі-довгі дні."] }
+    ]),
+    s112: S("s112", "Світло над містом", [
+      { label: "Куплет 1", is_chorus: false, lines: ["Коли над містом ніч і тиша,", "коли не видно ліхтарів,", "Твоє ім'я — як світло в вікнах,", "що серце знову обігрів."] },
+      { label: "Приспів", is_chorus: true, lines: ["Ти — світло світу, Ти — надія,", "Ти — хліб, що втомлених живить,", "В Тобі спочине кожна мрія,", "з Тобою можна все пройти."] },
+      { label: "Куплет 2", is_chorus: false, lines: ["Коли тривога будить ночі", "і вже не вистачає сил,", "Ти поруч — і спокійні очі,", "і мир, що Ти нам залишив."] }
+    ]),
+    s46: S("s46", "Бог — притулок наш", [
+      { label: "Куплет 1", is_chorus: false, lines: ["Бог — притулок наш і сила,", "в бідах поміч Він швидка,", "Не боїмось, хоч би й земля", "здригнулась аж до дна."] },
+      { label: "Приспів", is_chorus: true, lines: ["Зупиніться й знайте:", "Він — наш Бог навік,", "Господь Саваот із нами,", "наш притулок, наш захист."] }
+    ]),
+    s100: S("s100", "Співайте Господу", [
+      { label: "Куплет 1", is_chorus: false, lines: ["Співайте Господу, вся земле,", "служіть із радістю Йому,", "Ідіть до Нього з співом щирим,", "хваліть святе ім'я Його."] },
+      { label: "Куплет 2", is_chorus: false, lines: ["Бо добрий Він, і милість вічна,", "і вірність з роду і до роду,", "Він нас створив, Його ми люди,", "і вівці пасовиська Його."] }
+    ])
+  };
+  var list = [["s1", 1, "Свят, свят, свят"], ["s7", 7, "Великий Бог"], ["s23", 23, "Господь — мій Пастир"], ["s46", 46, "Бог — притулок наш"], ["s58", 58, "Хвала Тобі, Христе"], ["s77", 77, "Як добре дякувати Богу"], ["s100", 100, "Співайте Господу"], ["s103", 103, "Благослови, душе, Господа"], ["s112", 112, "Світло над містом"], ["s121", 121, "Звідки прийде поміч"], ["s145", 145, "Буду славити Тебе"], ["s150", 150, "Хай усе, що дихає"]];
+  list.forEach(function (x) { if (!songs[x[0]]) songs[x[0]] = S(x[0], x[2], [{ label: "Куплет 1", is_chorus: false, lines: ["Демо-пісня " + x[1] + ".", "Справжні тексти з'являться", "після під'єднання ключа", "пісенника Church UA."] }]); });
+  var today = new Date(); var tk = today.getFullYear() + "-" + ("0" + (today.getMonth() + 1)).slice(-2) + "-" + ("0" + today.getDate()).slice(-2);
+  return {
+    feed: stress(feed), live: live, songs: songs,
+    songsIndex: {
+      songbooks: [
+        { id: "b1", title: "Пісні Христові", source: "global", is_published: true, number_mode: "rank", songs: list.map(function (x) { return { id: x[0], number: x[1], title: x[2] }; }) },
+        { id: "b2", title: "Молодіжний збірник", source: "own", is_published: true, number_mode: "explicit", songs: [{ id: "s112", number: 1, title: "Світло над містом" }, { id: "s46", number: 2, title: "Бог — притулок наш" }] }
+      ],
+      sets: [{ id: "set1", title: "Неділя", scheduled_date: tk, items: [{ song_id: "s23", position: 0, key: "G", verse_plan: null }, { song_id: "s112", position: 1, key: "D", verse_plan: null }, { song_id: "s100", position: 2, key: "C", verse_plan: [1, 2] }] }, { id: "set2", title: "Причастя", scheduled_date: null, items: [{ song_id: "s46", position: 0, key: "", verse_plan: null }, { song_id: "s23", position: 1, key: "", verse_plan: null }] }]
+    },
+    // Church UA → get_screen_extras, for the demo: ex=quiz|question|reveal|top|pres|live|soon|lobby
+    extras: stress(function (t, Q) {
+      var ex = Q.ex || "", d = new Date(t), iso = function (ms) { return new Date(ms).toISOString(); };
+      function cel(k, off, first, ln, w) { var x = new Date(t + off * 86400000); return { kind: k, first_name: first, last_name: ln, last_initial: ln.charAt(0), photo: null, with_name: w || null, day: x.getDate(), month: x.getMonth() + 1, days_until: off, is_today: off === 0 }; }
+      var out = { v: 1, generated_at: iso(t), stream: null, presentation: null, quiz: null,
+        place: { address: "вул. Січеславська, 12, м. Дніпро", region: "Дніпропетровська область", lat: 48.4647, lng: 35.0462 }, celebrations: (Q.ex === "week" ? [] : [cel("birthday", 0, "Олена", "Коваленко")]).concat([cel("baptism", 2, "Андрій", "Мельник"), cel("wedding", 4, "Сергій", "Петренко", "Ірина"), cel("birthday", 6, "Марія", "Савчук")]) };
+      if (ex === "live" || ex === "lobby") out.stream = { video_id: "M7lc1UVf-VE", title: "Недільне служіння", status: ex === "live" ? "live" : "completed", starts_at: iso(t - 1800000) };
+      if (ex === "soon") out.stream = { video_id: "M7lc1UVf-VE", title: "Недільне служіння", status: "upcoming", starts_at: iso(t + 40 * 60000) };
+      if (ex === "pres") out.presentation = { id: "p1", title: "Проповідь · Добрий Пастир", index: 1, count: 6, slides: [
+        { title: "Він веде мене", body: "Пастир знає кожну вівцю на ім'я\nВін іде попереду, а не жене ззаду\nЙого голос ми впізнаємо в Писанні", image_url: null }, { title: "Іван 10:14", body: "", image_url: null }] };
+      if (ex === "quiz" || ex === "question" || ex === "reveal" || ex === "top" || ex === "end") {
+        var st = ex === "quiz" ? "lobby" : ex === "top" ? "leaderboard" : ex;
+        out.quiz = { id: "q1", title: "Притчі Ісуса", pin: "482915", state: st, audience: "anyone", index: 2, count: 8, players: 23, answered: st === "question" ? 17 : 23, right: st === "question" ? null : 15, seconds: 20, started_at: iso(t - 6000),
+          hot: st === "leaderboard" ? { name: "Тимофій", streak: 4 } : null,
+          question: { prompt: "Скільки овець лишив пастир, щоб шукати одну загублену?", verse_ref: "Луки 15:4", choices: ["Десять", "Дев'яносто дев'ять", "Сорок", "Сто"], correct: st === "question" ? null : [1] },
+          top: [{ name: "Тимофій", score: 2840, streak: 4 }, { name: "Ганна", score: 2610, streak: 1 }, { name: "Давид", score: 2300, streak: 3 }, { name: "Ольга", score: 1980, streak: 0 }, { name: "Петро", score: 1720, streak: 2 }] };
+        if (ex === "end") out.quiz.state = "ended";
+      }
+      return out;
+    }),
+    // the church's reading plan (Church UA → screen-reading), for the demo
+    reading: function (today) {
+      return { at: Date.now(), reading: { group: "Читаємо Євангеліє разом", plan: "Євангеліє від Івана", days_total: 21, days: [{ date: today, day: 3, title: null, refs: [{ label: "Івана 3:16–21", book: "JHN", chapter: 3, from: 16, to: 21 }] }] } };
+    },
+    // a few verses in the Ohienko text, as Church UA bundles them for its offline verse of the day
+    bible: function (r) {
+      var V = {
+        "JHN:3:16": "Так бо Бог полюбив світ, що дав Сина Свого Однородженого, щоб кожен, хто вірує в Нього, не згинув, але мав життя вічне.",
+        "MAT:11:28": "Прийдіть до Мене, усі струджені та обтяжені, і Я вас заспокою!",
+        "PRO:3:5": "Надійся на Господа всім своїм серцем, а на розум свій не покладайся!",
+        "PHP:4:6": "Ні про що не турбуйтесь, а в усьому нехай виявляються Богові ваші бажання молитвою й проханням з подякою.",
+        "1JN:4:19": "Ми любимо Його, бо Він перше нас полюбив.",
+        "ISA:41:10": "Не бійся, з тобою бо Я, і не озирайсь, бо Я Бог твій! Зміцню Я тебе, і тобі поможу, і правицею правди Своєї тебе Я підтримаю."
+      };
+      var out = [];
+      for (var v = r.from; v <= (r.to || r.from); v++) { var t = V[r.book + ":" + r.chapter + ":" + v]; if (t) out.push([v, t]); }
+      return out.length ? out : null;
+    }
+  };
+})();

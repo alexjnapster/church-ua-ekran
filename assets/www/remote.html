@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#07090f">
+<title>Пульт · Church UA Екран</title>
+<style>
+@font-face { font-family: "Manrope"; font-weight: 200 800; src: url("fonts/manrope-cyrillic-wght-normal.woff2") format("woff2"); unicode-range: U+0400-045F, U+0490-0491, U+2116; }
+@font-face { font-family: "Manrope"; font-weight: 200 800; src: url("fonts/manrope-latin-wght-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+2000-206F; }
+@font-face { font-family: "Lora"; font-weight: 400 700; src: url("fonts/lora-cyrillic-wght-normal.woff2") format("woff2"); unicode-range: U+0400-045F, U+0490-0491, U+2116; }
+@font-face { font-family: "Lora"; font-weight: 400 700; src: url("fonts/lora-latin-wght-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+2000-206F; }
+:root { --ink: #f5f1e8; --mute: rgba(245,241,232,.6); --line: rgba(255,255,255,.1); --gold: #e8c27a; --gold2: #f7e2ae; --goldInk: #2a1d05; --warn: #ffb36b; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: #07090f; color: var(--ink); font-family: Manrope, system-ui, sans-serif; }
+body { min-height: 100vh; background: radial-gradient(900px 600px at 10% -10%, #1a2350 0%, transparent 60%), radial-gradient(700px 500px at 110% 110%, #3a2a10 0%, transparent 55%), #07090f; }
+button, input { font: inherit; color: inherit; }
+button { border: 0; background: none; cursor: pointer; }
+.wrap { max-width: 560px; margin: 0 auto; padding: max(18px, env(safe-area-inset-top)) 18px 40px; }
+header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+header b { font-size: 18px; font-weight: 800; }
+header span { display: block; font-size: 13px; color: var(--mute); margin-top: 2px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: #7fe0b5; box-shadow: 0 0 12px #7fe0b5; }
+.dot.off { background: var(--warn); box-shadow: 0 0 12px var(--warn); }
+.card { background: linear-gradient(160deg, rgba(255,255,255,.07), rgba(255,255,255,.025)); border: 1px solid var(--line); border-radius: 24px; padding: 18px; margin-bottom: 14px; }
+.eb { font-size: 11px; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; color: var(--gold); }
+.now { font-family: Lora, Georgia, serif; font-size: 19px; line-height: 1.45; white-space: pre-line; margin-top: 10px; }
+.nx { font-family: Lora, Georgia, serif; font-size: 15px; line-height: 1.45; white-space: pre-line; color: var(--mute); margin-top: 8px; }
+.ttl { font-size: 17px; font-weight: 750; margin-top: 6px; }
+.row { display: flex; gap: 10px; }
+.big { flex: 1; height: 92px; border-radius: 26px; background: rgba(255,255,255,.07); border: 1px solid var(--line); font-size: 30px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.big.pri { background: linear-gradient(180deg, var(--gold2), var(--gold)); color: var(--goldInk); border-color: transparent; flex: 1.6; }
+.big:active { transform: scale(.97); }
+.pips { display: flex; gap: 6px; margin-top: 14px; flex-wrap: wrap; }
+.pip { min-width: 34px; height: 34px; border-radius: 12px; background: rgba(255,255,255,.07); font-size: 13px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+.pip.on { background: var(--gold); color: var(--goldInk); }
+.pip.ch { color: var(--gold2); }
+.note { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; padding: 12px 14px; border-radius: 18px; background: rgba(232,194,122,.08); border: 1px solid rgba(232,194,122,.25); }
+.note b { font-size: 22px; color: var(--gold2); }
+.note span { font-size: 13px; color: var(--mute); display: block; }
+.pitch { height: 44px; padding: 0 18px; border-radius: 22px; background: var(--gold); color: var(--goldInk); font-weight: 800; font-size: 15px; }
+.inp { display: flex; gap: 8px; margin-top: 10px; }
+.inp input { flex: 1; min-width: 0; height: 52px; border-radius: 16px; background: rgba(0,0,0,.3); border: 1px solid var(--line); padding: 0 14px; font-size: 18px; outline: none; }
+.inp input:focus { border-color: var(--gold); }
+.inp button { height: 52px; padding: 0 18px; border-radius: 16px; background: rgba(255,255,255,.1); font-weight: 750; }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.chip { height: 44px; padding: 0 16px; border-radius: 22px; background: rgba(255,255,255,.07); border: 1px solid var(--line); font-weight: 700; font-size: 14px; }
+.chip.cur { background: rgba(232,194,122,.16); border-color: var(--gold); color: var(--gold2); }
+.set { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.set button { display: flex; align-items: center; text-align: left; padding: 10px 12px; border-radius: 14px; background: rgba(255,255,255,.05); }
+.set i { font-style: normal; width: 44px; color: var(--gold); font-weight: 800; }
+.set em { margin-left: auto; font-style: normal; color: var(--mute); font-size: 13px; }
+.msg { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); padding: 12px 18px; border-radius: 999px; background: #1a2036; border: 1px solid var(--line); font-size: 14px; font-weight: 700; opacity: 0; transition: opacity .3s; pointer-events: none; }
+.msg.on { opacity: 1; }
+.pin { text-align: center; padding-top: 18vh; }
+.pin input { width: 220px; height: 64px; text-align: center; font-size: 30px; letter-spacing: .3em; border-radius: 18px; background: rgba(0,0,0,.3); border: 1px solid var(--line); outline: none; }
+.muted { color: var(--mute); font-size: 13px; }
+/* word search results */
+.found { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.found .muted { font-size: 14px; margin-bottom: 2px; }
+.found button { display: flex; align-items: flex-start; gap: 12px; text-align: left; padding: 12px 14px; border-radius: 16px; background: rgba(255,255,255,.06); border: 1px solid var(--line); }
+.found button i { font-style: normal; min-width: 36px; color: var(--gold); font-variant-numeric: tabular-nums; }
+.found button span { display: flex; flex-direction: column; gap: 2px; }
+.found button small { font-size: 13px; color: rgba(255,255,255,.55); }
+/* song leader view: a confidence monitor */
+body.leader { overflow: hidden; }
+.ld { position: fixed; inset: 0; display: flex; flex-direction: column; padding: 4vh 5vw; }
+.ld-h { display: flex; justify-content: space-between; align-items: baseline; color: var(--mute); font-size: 2.2vh; font-weight: 700; }
+.ld-h b { color: var(--ink); font-size: 2.8vh; }
+.ld-k { color: var(--gold2); font-size: 3vh; font-weight: 800; }
+.ld-l { margin-top: 3vh; font-size: 1.8vh; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; color: var(--gold); }
+.ld-now { font-family: Lora, Georgia, serif; font-size: 6.2vh; line-height: 1.32; white-space: pre-line; margin-top: 1.5vh; flex: 1.4; overflow: hidden; }
+.ld-sep { height: 1px; background: var(--line); margin: 2vh 0; }
+.ld-nx { font-family: Lora, Georgia, serif; font-size: 3.4vh; line-height: 1.35; white-space: pre-line; color: rgba(245,241,232,.5); flex: 1; overflow: hidden; }
+.ld-nx:before { content: attr(data-l); display: block; font-family: Manrope, sans-serif; font-size: 1.6vh; letter-spacing: .2em; text-transform: uppercase; color: rgba(232,194,122,.7); font-weight: 800; margin-bottom: 1vh; }
+.ld-empty { margin: auto; text-align: center; color: var(--mute); font-size: 3vh; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="msg" class="msg"></div>
+<script>
+(function () {
+  "use strict";
+  var LEADER = /\/leader/.test(location.pathname) || /[?&]view=leader/.test(location.search);
+  var K = (location.search.match(/[?&]k=(\d{6})/) || [])[1] || localStorage.getItem("cuk.pin") || "";
+  if (K) localStorage.setItem("cuk.pin", K);
+  var app = document.getElementById("app"), ST = null, busy = false, fails = 0, lastDraw = "";
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function msg(t) { var m = document.getElementById("msg"); m.textContent = t; m.className = "msg on"; clearTimeout(msg.t); msg.t = setTimeout(function () { m.className = "msg"; }, 2200); }
+  // on the TV's own second display the page talks to the hall page directly, with no network and no PIN
+  var LOCAL = window.KioskLocal || null;
+  if (LOCAL) { K = "local"; LEADER = true; }
+  function api(path, body) {
+    if (LOCAL) return new Promise(function (ok, no) { try { ok(JSON.parse((body ? LOCAL.cmd(JSON.stringify(body)) : LOCAL.state()) || "{}")); } catch (e) { no(e); } });
+    return fetch(path + "?k=" + encodeURIComponent(K), body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store" })
+      .then(function (r) { if (r.status === 403) { K = ""; localStorage.removeItem("cuk.pin"); throw new Error("pin"); } if (r.status === 429) throw new Error("locked"); return r.json(); });
+  }
+  function poll() {
+    if (!K) { drawPin(); return; }
+    api("/api/state").then(function (s) { fails = 0; ST = s; draw(); }).catch(function (e) { fails++; if (e.message === "pin") drawPin(); else draw(); })
+      .then(function () { setTimeout(poll, LEADER ? 700 : 1200); });
+  }
+  function send(c) {
+    if (busy) return; busy = true;
+    if (navigator.vibrate) navigator.vibrate(12);
+    api("/api/cmd", c).then(function (s) { ST = s; draw(); }).catch(function () { msg("Екран не відповідає"); }).then(function () { busy = false; });
+  }
+  function drawPin() {
+    app.innerHTML = '<div class="wrap pin"><div class="eb">Church UA Екран</div><h2 style="margin:14px 0 6px">Введіть PIN з екрана</h2><div class="muted">Налаштування → Пульт з телефону</div><div style="margin-top:28px"><input id="pin" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></div></div>';
+    var i = document.getElementById("pin"); i.focus();
+    i.oninput = function () { if (/^\d{6}$/.test(i.value)) { K = i.value; localStorage.setItem("cuk.pin", K); poll(); } };
+  }
+  // a pitch pipe for a cappella singing: the tonic of the song's key, soft and short
+  var FREQ = { C: 261.63, D: 293.66, E: 329.63, F: 349.23, G: 392.0, A: 440.0, B: 493.88 };
+  function pitch(k) {
+    if (!k) return;
+    var f = FREQ[k.tonic] * (k.acc === "♯" ? Math.pow(2, 1 / 12) : k.acc === "♭" ? Math.pow(2, -1 / 12) : 1);
+    if (f > 415) f /= 2;
+    try {
+      var C = window.AudioContext || window.webkitAudioContext, ac = pitch.ac || (pitch.ac = new C()), t = ac.currentTime;
+      var o = ac.createOscillator(), o2 = ac.createOscillator(), g = ac.createGain();
+      o.type = "triangle"; o.frequency.value = f; o2.type = "sine"; o2.frequency.value = f * 2;
+      var g2 = ac.createGain(); g2.gain.value = 0.18;
+      o.connect(g); o2.connect(g2); g2.connect(g); g.connect(ac.destination);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.08); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.2);
+      o.start(t); o2.start(t); o.stop(t + 2.3); o2.stop(t + 2.3);
+    } catch (e) { msg("Звук недоступний"); }
+  }
+  window.__pitch = function () { if (ST && ST.song) pitch(ST.song.key); };
+  function lines(s) { return s && s.lines ? esc(s.lines.join("\n")) : ""; }
+  function foundHtml() { return ST && ST.found && ST.found.q ? '<div class="found"><div class="muted">' + (ST.found.list.length ? "Знайдено за «" + esc(ST.found.q) + "»" : "Нічого не знайдено за «" + esc(ST.found.q) + "»") + "</div>" + ST.found.list.map(function (x) { return '<button data-c=\'' + esc(JSON.stringify({ cmd: "song", id: x.id })) + "'><i>" + esc(x.no == null ? "♪" : x.no) + "</i><span>" + esc(x.title) + (x.line ? "<small>" + esc(x.line) + "</small>" : "") + "<small>" + esc(x.book || "") + "</small></span></button>"; }).join("") + "</div>" : ""; }
+  // live suggestions under the thumb: the list updates while typing, the rest of the page stays still
+  var findT = 0, findQ = "";
+  function liveFind(v) {
+    clearTimeout(findT); v = v.trim();
+    if (!v || v === findQ) return;
+    findT = setTimeout(function () { findQ = v; api("/api/cmd", { cmd: "find", q: v }).then(function (s) { ST = s; var f = document.getElementById("found"); if (f) f.innerHTML = foundHtml(); }).catch(function () {}); }, 220);
+  }
+  function draw() {
+    if (!ST) { app.innerHTML = '<div class="wrap"><div class="ld-empty" style="padding-top:30vh">Під\'єднуємося до екрана…</div></div>'; return; }
+    var sig = JSON.stringify(ST) + fails; if (sig === lastDraw) return; lastDraw = sig;
+    if (LEADER) return drawLeader();
+    var s = ST.song, off = fails > 2;
+    var h = '<div class="wrap"><header><div><b>' + esc(ST.church) + "</b><span>" + esc(off ? "Немає зв'язку з екраном" : "Пульт · " + (ST.role === "foyer" ? "Фойє" : ST.role === "kids" ? "Дитяча" : "Зал") + " · " + ST.time) + '</span></div><div class="dot' + (off ? " off" : "") + '"></div></header>';
+    if (ST.alert) h += '<div class="card" style="border-color:rgba(255,179,107,.4)"><span class="eb" style="color:var(--warn)">Повітряна тривога</span> <span class="muted">' + esc(ST.alert) + "</span></div>";
+    if (s) {
+      var pips = ""; for (var i = 0; i < s.n; i++) pips += '<button class="pip' + (i === s.i ? " on" : "") + '" data-c=\'{"cmd":"stanza","i":' + i + "}'>" + (i + 1) + "</button>";
+      h += '<div class="card"><div class="eb">' + (s.no != null ? "№ " + esc(s.no) + " · " : "") + (ST.controlled ? "Наживо з Church UA" : "Пісня на екрані") + '</div><div class="ttl">' + esc(s.title) + "</div>" +
+        (s.cur ? '<div class="now">' + (s.cur.label ? "<b>" + esc(s.cur.label) + "</b>\n" : "") + lines(s.cur) + "</div>" : "") +
+        (s.next ? '<div class="nx">Далі: ' + esc(s.next.label || "") + "\n" + lines(s.next).split("\n").slice(0, 2).join("\n") + "</div>" : '<div class="nx">Останній куплет</div>') +
+        (s.key ? '<div class="note"><div><b>' + esc(s.key.key) + '</b><span>Тональність: ' + esc(s.key.note) + '</span></div><button class="pitch" onclick="__pitch()">▶ Тон</button></div>' : "") +
+        (ST.controlled ? "" : '<div class="pips">' + pips + "</div>") + "</div>";
+    } else if (ST.scripture) {
+      h += '<div class="card"><div class="eb">Писання на екрані</div><div class="ttl">' + esc(ST.scripture.ref) + '</div><div class="muted" style="margin-top:6px">Сторінка ' + (ST.scripture.page + 1) + " із " + ST.scripture.pages + "</div></div>";
+    }
+    if (ST.pres) h += '<div class="card"><div class="eb">Слайди проповіді</div><div class="chips"><button class="chip' + (ST.pres.full ? " cur" : "") + '" data-c=\'{"cmd":"presfull"}\'>' + (ST.pres.full ? "На весь екран ✓" : "На весь екран") + '</button></div></div>';
+    if (ST.video) h += '<div class="card"><div class="eb">Відео на екрані</div><div class="chips"><button class="chip' + (ST.video.sound ? " cur" : "") + '" data-c=\'{"cmd":"sound"}\'>' + (ST.video.sound ? "🔊 Звук увімкнено" : "🔇 Увімкнути звук") + "</button></div></div>";
+    h += '<div class="row" style="margin-bottom:14px"><button class="big" data-c=\'{"cmd":"prev"}\'>‹</button><button class="big pri" data-c=\'{"cmd":"next"}\'>›</button></div>';
+    h += '<div class="card"><div class="eb">Пісня за номером або словами</div><div class="inp"><input id="no" maxlength="40" placeholder="№ або слова пісні" autocomplete="off" enterkeyhint="search"><button id="go">Показати</button></div>';
+    if (ST.set && ST.set.length) h += '<div class="set">' + ST.set.map(function (x) { return '<button data-c=\'' + esc(JSON.stringify({ cmd: "song", id: x.id })) + "'><i>" + esc(x.no == null ? "♪" : x.no) + "</i>" + esc(x.title) + (x.key ? "<em>" + esc(x.key) + "</em>" : "") + "</button>"; }).join("") + "</div>";
+    h += '<div id="found">' + foundHtml() + "</div>";
+    h += "</div>";
+    h += '<div class="card"><div class="eb">Писання</div><div class="inp"><input id="ref" placeholder="Івана 3:16–18" autocomplete="off"><button id="show">Показати</button></div>' + (ST.sermon ? '<div class="chips"><button class="chip" data-c=\'' + esc(JSON.stringify({ cmd: "scripture", ref: ST.sermon })) + "'>Текст проповіді: " + esc(ST.sermon) + "</button></div>" : "") + "</div>";
+    h += '<div class="card"><div class="eb">Обкладинки</div><div class="chips">' + (ST.covers || []).map(function (c) { return '<button class="chip' + (ST.cover === c[0] ? " cur" : "") + '" data-c=\'{"cmd":"cover","c":"' + c[0] + '"}\'>' + esc(c[1]) + "</button>"; }).join("") + "</div>" +
+      '<div class="chips"><button class="chip" data-c=\'{"cmd":"size","d":-1}\'>A−</button><button class="chip" data-c=\'{"cmd":"size","d":1}\'>A+</button><button class="chip" data-c=\'{"cmd":"hall"}\'>До залу</button><a class="chip" style="display:inline-flex;align-items:center;text-decoration:none" href="/leader?k=' + esc(K) + '">Екран ведучого</a></div></div>';
+    h += '<div class="muted" style="text-align:center;margin-top:18px">Church UA Екран · працює в мережі Wi-Fi церкви</div></div>';
+    var keepNo = document.getElementById("no"), keepRef = document.getElementById("ref"), a = document.activeElement && document.activeElement.id;
+    var vNo = keepNo ? keepNo.value : "", vRef = keepRef ? keepRef.value : "";
+    if (a === "no" || a === "ref") { lastDraw = ""; var fd = document.getElementById("found"); if (fd) fd.innerHTML = foundHtml(); return; } // do not redraw under a thumb that is typing
+    app.innerHTML = h;
+    document.getElementById("no").value = vNo; document.getElementById("ref").value = vRef;
+    var goNo = function () { var el = document.getElementById("no"), v = el.value.trim(); if (!v) return; el.blur(); if (/^\d{1,4}$/.test(v)) send({ cmd: "song", no: v }); else { send({ cmd: "find", q: v }); setTimeout(function () { lastDraw = ""; }, 400); } };
+    document.getElementById("go").onclick = goNo;
+    document.getElementById("no").onkeydown = function (e) { if (e.key === "Enter") goNo(); };
+    document.getElementById("no").oninput = function (e) { liveFind(e.target.value); };
+    document.getElementById("show").onclick = function () { var v = document.getElementById("ref").value.trim(); if (v) send({ cmd: "scripture", ref: v }); };
+  }
+  function drawLeader() {
+    var s = ST.song;
+    if (!s) { app.innerHTML = '<div class="ld"><div class="ld-h"><b>' + esc(ST.church) + "</b><span>" + esc(ST.time) + '</span></div><div class="ld-empty">Коли на екрані буде пісня, тут з\'явиться поточний і наступний куплет</div></div>'; return; }
+    app.innerHTML = '<div class="ld"><div class="ld-h"><span><b>' + (s.no != null ? "№ " + esc(s.no) + " · " : "") + esc(s.title) + "</b> &nbsp; " + (s.i + 1) + " / " + s.n + "</span>" + (s.key ? '<span class="ld-k" onclick="__pitch()">' + esc(s.key.key) + " · " + esc(s.key.note) + "</span>" : "<span>" + esc(ST.time) + "</span>") + "</div>" +
+      '<div class="ld-l">' + esc(s.cur && s.cur.label || "Зараз") + '</div><div class="ld-now">' + lines(s.cur) + '</div><div class="ld-sep"></div><div class="ld-nx" data-l="' + esc(s.next ? "Далі · " + (s.next.label || "") : "Кінець пісні") + '">' + lines(s.next) + "</div></div>";
+  }
+  if (LEADER) document.body.className = "leader";
+  document.addEventListener("click", function (e) {
+    var el = e.target; while (el && el !== document && !el.getAttribute("data-c")) el = el.parentNode;
+    if (el && el !== document) { e.preventDefault(); try { send(JSON.parse(el.getAttribute("data-c"))); } catch (x) { /* bad button */ } }
+  });
+  document.addEventListener("keydown", function (e) { if (e.target.tagName === "INPUT" && e.key === "Enter") { var b = e.target.id === "no" ? "go" : "show"; document.getElementById(b).click(); } });
+  if (LEADER && document.documentElement.requestFullscreen) document.addEventListener("click", function () { document.documentElement.requestFullscreen().catch(function () {}); }, { once: true });
+  draw(); poll();
+})();
+</script>
+</body>
+</html>

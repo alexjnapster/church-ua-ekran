@@ -1,0 +1,189 @@
+{
+ "type": "pages",
+ "headline": " ",
+ "transparent": 1,
+ "pages": [
+  {
+   "items": [
+    {
+     "title": "",
+     "layout": "5,2,1,1",
+     "offset": "0,5,0,0",
+     "id": "ok",
+     "focus": true,
+     "action": "player:commit:message:OK"
+    },
+    {
+     "title": "",
+     "layout": "6,2,1,1",
+     "offset": "0,5,0,0",
+     "id": "dir_right",
+     "action": "player:commit:message:OK",
+     "selection": {
+      "action": "player:commit:message:DIR_RIGHT"
+     }
+    },
+    {
+     "title": "",
+     "layout": "4,2,1,1",
+     "offset": "0,5,0,0",
+     "id": "dir_left",
+     "action": "player:commit:message:OK",
+     "selection": {
+      "action": "player:commit:message:DIR_LEFT"
+     }
+    },
+    {
+     "title": "",
+     "layout": "5,1,1,1",
+     "offset": "0,5,0,0",
+     "id": "dir_up",
+     "action": "player:commit:message:OK",
+     "selection": {
+      "action": "player:commit:message:DIR_UP"
+     }
+    },
+    {
+     "title": "",
+     "layout": "5,3,1,1",
+     "offset": "0,5,0,0",
+     "id": "dir_down",
+     "action": "player:commit:message:OK",
+     "selection": {
+      "action": "player:commit:message:DIR_DOWN"
+     }
+    },
+    {
+     "title": "",
+     "layout": "0,5,1,1",
+     "offset": "0,5,0,0",
+     "key": "0",
+     "action": "player:commit:message:KEY_0",
+     "selection": {
+      "action": "player:commit:message:REFOCUS"
+     }
+    },
+    {
+     "title": "",
+     "layout": "1,5,1,1",
+     "offset": "0,5,0,0",
+     "key": "1",
+     "action": "player:commit:message:KEY_1",
+     "selection": {
+      "action": "player:commit:message:REFOCUS"
+     }
+    },
+    {
+     "title": "",
+     "layout": "2,5,1,1",
+     "offset": "0,5,0,0",
+     "key": "2",
+     "action": "player:commit:message:KEY_2",
+     "selection": {
+      "action": "player:commit:message:REFOCUS"
+     }
+    },
+    {
+     "title": "",
+     "layout": "3,5,1,1",
+     "offset": "0,5,0,0",
+     "key": "3",
+     "action": "player:commit:message:KEY_3",
+     "selection": {
+      "action": "player:commit:message:REFOCUS"
+     }
+    },
+    {
+     "title": "",
+     "layout": "4,5,1,1",
+     "offset": "0,5,0,0",
+     "key": "4",
+     "action": "player:commit:message:KEY_4",
+     "selection": {
+      "action": "player:commit:message:REFOCUS"
+     }
+    },
+    {
+     "title": "",
+     "layout": "5,5,1,1",
+     "offset": "0,5,0,0",
+     "key": "5",
+     "action": "player:commit:message:KEY_5",
+     "selection": {
+      "action": "player:commit:message:REFOCUS"
+     }
+    },
+    {
+     "title": "",
+     "layout": "6,5,1,1",
+     "offset": "0,5,0,0",
+     "key": "6",
+     "action": "player:commit:message:KEY_6",
+     "selection": {
+      "action": "player:commit:message:REFOCUS"
+     }
+    },
+    {
+     "title": "",
+     "layout": "7,5,1,1",
+     "offset": "0,5,0,0",
+     "key": "7",
+     "action": "player:commit:message:KEY_7",
+     "selection": {
+      "action": "player:commit:message:REFOCUS"
+     }
+    },
+    {
+     "title": "",
+     "layout": "8,5,1,1",
+     "offset": "0,5,0,0",
+     "key": "8",
+     "action": "player:commit:message:KEY_8",
+     "selection": {
+      "action": "player:commit:message:REFOCUS"
+     }
+    },
+    {
+     "title": "",
+     "layout": "9,5,1,1",
+     "offset": "0,5,0,0",
+     "key": "9",
+     "action": "player:commit:message:KEY_9",
+     "selection": {
+      "action": "player:commit:message:REFOCUS"
+     }
+    },
+    {
+     "title": "",
+     "layout": "10,5,1,1",
+     "offset": "0,5,0,0",
+     "key": "red",
+     "action": "player:commit:message:KEY_RED",
+     "selection": {
+      "action": "player:commit:message:REFOCUS"
+     }
+    },
+    {
+     "title": "",
+     "layout": "11,5,1,1",
+     "offset": "0,5,0,0",
+     "key": "green",
+     "action": "player:commit:message:KEY_GREEN",
+     "selection": {
+      "action": "player:commit:message:REFOCUS"
+     }
+    },
+    {
+     "title": "",
+     "layout": "0,0,1,1",
+     "offset": "0,5,0,0",
+     "key": "yellow",
+     "action": "player:commit:message:KEY_YELLOW",
+     "selection": {
+      "action": "player:commit:message:REFOCUS"
+     }
+    }
+   ]
+  }
+ ]
+}

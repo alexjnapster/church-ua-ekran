@@ -1,0 +1,9 @@
+out/
+keystore/
+*.jks
+*.keystore
+kspass
+*.apk
+.env
+node_modules/
+.DS_Store

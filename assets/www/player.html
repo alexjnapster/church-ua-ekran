@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Church UA Екран · відео</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #p { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+</style>
+</head>
+<body>
+<div id="p"></div>
+<script>
+// YouTube for the TV app. The app opens this page from an https address it serves itself, because YouTube
+// refuses to play inside a page that has no web address (file://). Query: v=<video> or list=<playlist>, mute=1.
+// It tells the app what happens with postMessage {src:"ekran-player", ev, ...} and takes {cmd:"mute"|"unmute"|"next"}.
+(function () {
+  var q = {}; location.search.slice(1).split("&").forEach(function (kv) { var p = kv.split("="); if (p[0]) q[p[0]] = decodeURIComponent(p[1] || ""); });
+  var ok = /^[A-Za-z0-9_-]{6,64}$/;
+  var v = ok.test(q.v || "") ? q.v : null, list = ok.test(q.list || "") ? q.list : null;
+  function say(ev, extra) { var m = { src: "ekran-player", ev: ev }; for (var k in extra || {}) m[k] = extra[k]; try { parent.postMessage(m, "*"); } catch (e) { /* no parent */ } }
+  if (!v && !list) { say("error", { code: "bad-id" }); return; }
+  var player = null;
+  window.onYouTubeIframeAPIReady = function () {
+    var vars = { autoplay: 1, controls: 0, rel: 0, playsinline: 1, modestbranding: 1, iv_load_policy: 3, disablekb: 1, fs: 0, mute: q.mute === "0" ? 0 : 1 };
+    if (list) { vars.listType = "playlist"; vars.list = list; vars.loop = 1; }
+    player = new YT.Player("p", {
+      host: "https://www.youtube-nocookie.com", videoId: v || undefined, playerVars: vars,
+      events: {
+        onReady: function (e) { if (vars.mute) e.target.mute(); e.target.playVideo(); say("ready"); },
+        onStateChange: function (e) {
+          say("state", { s: e.data });
+          if (e.data === 1) { var d = e.target.getVideoData && e.target.getVideoData(); if (d && d.title) say("title", { t: d.title }); }
+          // a playlist plays round and round
+          if (e.data === 0 && list) { try { e.target.playVideoAt(0); } catch (x) { /* old player */ } }
+        },
+        onError: function (e) { say("error", { code: e.data }); if (list) setTimeout(function () { try { player.nextVideo(); } catch (x) { /* ignore */ } }, 1500); }
+      }
+    });
+  };
+  window.addEventListener("message", function (e) {
+    var c = e.data; if (!player || !c || typeof c.cmd !== "string") return;
+    try {
+      if (c.cmd === "mute") player.mute(); else if (c.cmd === "unmute") { player.unMute(); player.setVolume(c.volume || 80); }
+      else if (c.cmd === "next") player.nextVideo(); else if (c.cmd === "prev") player.previousVideo();
+    } catch (x) { /* not ready */ }
+  });
+  var s = document.createElement("script"); s.src = "https://www.youtube.com/iframe_api"; s.onerror = function () { say("error", { code: "offline" }); };
+  document.head.appendChild(s);
+})();
+</script>
+</body>
+</html>

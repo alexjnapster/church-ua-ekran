@@ -1,0 +1,39 @@
+#!/bin/bash
+# Builds church-ua-ekran.apk with only Ubuntu packages (aapt, dalvik-exchange, zipalign, apksigner,
+# android-sdk-platform-23) or the Android SDK on a Mac: set SDK_JAR/AAPT/DX/ZIPALIGN/APKSIGNER to override.
+#   bash build.sh            -> out/church-ua-ekran.apk
+# Signing key: $KEYSTORE (default keystore/church-ua-ekran.jks next to this script). Keep it: every update of
+# the app must be signed with the same key, or Android refuses to install it over the old one.
+set -euo pipefail
+cd "$(dirname "$0")"
+SDK_JAR="${SDK_JAR:-/usr/lib/android-sdk/platforms/android-23/android.jar}"
+AAPT="${AAPT:-aapt}"; DX="${DX:-dalvik-exchange}"; ZIPALIGN="${ZIPALIGN:-zipalign}"; APKSIGNER="${APKSIGNER:-apksigner}"
+KEYSTORE="${KEYSTORE:-keystore/church-ua-ekran.jks}"; # the keystore password comes from $KSPASS or keystore/kspass (both kept out of git, like the keystore itself)
+KSPASS="${KSPASS:-$(cat keystore/kspass 2>/dev/null || true)}"; [[ -n "$KSPASS" ]] || { echo "set KSPASS or keystore/kspass"; exit 1; }
+# every build first proves the screens: nothing outside the TV safe area, clipped, cut with «…» or overlapping
+# (tools/layout-check.js, 33 screens x 5 TV sizes x normal/long texts). SKIP_LAYOUT=1 only for a shell-only rebuild.
+# alert safety rules (KIOSK-ALERTS-SAFETY): the state machine must pass its transition tests on every build
+node --test tools/alert-state.test.js >/dev/null || { node --test tools/alert-state.test.js | grep -E "not ok|Error" ; echo "alert-state tests failed"; exit 1; }
+if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/layout-check.js assets/www ${LAYOUT_SHOTS:+--shots "$LAYOUT_SHOTS" --all-shots} || { echo "layout check failed: fix before release"; exit 1; }; fi
+if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/offline-check.js assets/www || { echo "week-offline check failed"; exit 1; }; fi
+# the internet dropping and returning (and Church UA answering 500) for 3 hours: back online every time, no piling timers
+if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/net-flap-check.js assets/www || { echo "network flap check failed"; exit 1; }; fi
+rm -rf out && mkdir -p out/classes out/gen
+# older TV and WebView engines without CSS variables get plain copies (tools/css-fallback.js) in the packaged copy
+cp -r assets out/assets && node tools/css-fallback.js assets/www/app.css out/assets/www/app.css
+"$AAPT" package -f -m -0 arsc -0 woff2 -M AndroidManifest.xml -S res -A out/assets -I "$SDK_JAR" -J out/gen -F out/unsigned.apk
+mkdir -p out/stubs && javac -nowarn -source 8 -target 8 -bootclasspath "$SDK_JAR" -d out/stubs $(find stubs -name '*.java') 2>&1 | grep -vE "warning|Picked up" || true
+javac -nowarn -source 8 -target 8 -bootclasspath "$SDK_JAR" -classpath "$SDK_JAR:out/stubs" -d out/classes $(find src out/gen -name '*.java') 2>&1 | grep -vE "warning|Picked up" || true
+[[ -f out/classes/ua/church/kiosk/MainActivity.class ]] || { echo "javac failed"; exit 1; }
+"$DX" --dex --min-sdk-version=21 --output=out/classes.dex out/classes
+(cd out && zip -q -0 unsigned.apk classes.dex)
+"$ZIPALIGN" -f -p 4 out/unsigned.apk out/aligned.apk
+if [[ ! -f "$KEYSTORE" ]]; then
+  mkdir -p "$(dirname "$KEYSTORE")"
+  keytool -genkeypair -keystore "$KEYSTORE" -storepass "$KSPASS" -keypass "$KSPASS" -alias ekran \
+    -keyalg RSA -keysize 3072 -validity 12000 -dname "CN=Church UA Ekran, O=Church UA, C=UA" >/dev/null 2>&1
+fi
+"$APKSIGNER" sign --ks "$KEYSTORE" --ks-pass pass:"$KSPASS" --key-pass pass:"$KSPASS" --ks-key-alias ekran \
+  --min-sdk-version 21 --out out/church-ua-ekran.apk out/aligned.apk
+"$APKSIGNER" verify --verbose out/church-ua-ekran.apk | head -5
+ls -la out/church-ua-ekran.apk

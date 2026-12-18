@@ -1,0 +1,174 @@
+/*
+ * KIOSK-ALERTS-SAFETY — what the hall screen may say about alerts, as a pure state machine (ES5, no DOM).
+ * Loaded by index.html before app.js (window.AlertState) and by the vitest suite (module.exports).
+ *
+ * Rules (KIOSK-ALERTS-SAFETY, 15 Dec 2026):
+ *  1. A yellow level (alerts.in.ua `alert_level: "yellow"`, «попередня загроза») is never shown as a declared
+ *     alert: it is a separate, quieter warning without the shelter line. Only red (or a row without a level,
+ *     which is how a declared alert has always been reported) is an alert.
+ *  2. A declared alert always carries the shelter instruction, with or without a reason. When a reason
+ *     (threat) disappears only its line goes; the alert stays.
+ *  3. A declared alert leaves the screen only on an explicit official end (`finished_at`) of the same place
+ *     and the same signal; then the screen says «Відбій тривоги». A missing row, an empty answer (fresh or
+ *     not), a neighbouring raion, partial / stale / unavailable data, a restart or a change of source is never
+ *     an end: the last confirmed alert stays, marked «Дані не оновлюються».
+ *  4. When there is no trustworthy state and no alert, the screen says «Дані про тривоги недоступні».
+ */
+(function (root, factory) {
+  if (typeof module === "object" && module && module.exports) module.exports = factory();
+  else root.AlertState = factory();
+})(this, function () {
+  "use strict";
+
+  var KIND = { air_raid: "Повітряна тривога", artillery_shelling: "Загроза артобстрілу", urban_fights: "Загроза вуличних боїв", chemical: "Хімічна загроза", nuclear: "Радіаційна загроза" };
+  var THREAT = {
+    ballistic_missiles: "Балістичні ракети", cruise_missiles: "Крилаті ракети", unspecified_missiles: "Ракети",
+    drones: "Ударні дрони", guided_aerial_bombs: "Керовані авіабомби", tactic_aircraft_activity: "Тактична авіація",
+    strategic_aircraft_activity: "Стратегічна авіація", mig31k_departure: "Зліт МіГ-31К", air_defense: "Працює ППО"
+  };
+  var SHELTER = "Пройдіть до найближчого укриття";
+  var ENDED_MS = 90000;        // «Відбій» stays on screen this long
+  var RANK = { hromada: 0, city: 0, raion: 1, oblast: 2 };
+
+  function isObj(x) { return !!x && typeof x === "object" && !Array.isArray(x); }
+  function arr(x) { return Array.isArray(x) ? x : []; }
+  function isRed(a) { return a.alert_level == null || a.alert_level === "red"; }
+  // the same place and the same signal: `st` is a screen state (location level in `lvl`), `row` a server row
+  function sameSignal(st, row) {
+    if (!st || !row || st.type !== row.type) return false;
+    if (st.uid && row.uid) return String(st.uid) === String(row.uid);
+    return !st.uid && !row.uid && st.lvl === row.level && String(st.title || "") === String(row.title || "");
+  }
+  function pick(list) {
+    // the closest place first (a hromada before its oblast), an air-raid alert before other threats
+    return list.slice().sort(function (a, b) {
+      return (a.type === "air_raid" ? 0 : 1) - (b.type === "air_raid" ? 0 : 1) || (RANK[a.level] || 0) - (RANK[b.level] || 0);
+    })[0] || null;
+  }
+  function reasons(a) {
+    var out = [];
+    arr(a && a.reasons).forEach(function (r) { var t = THREAT[r] || null; if (t && out.indexOf(t) < 0) out.push(t); });
+    return out.slice(0, 3);
+  }
+  function fromRow(a, prev, src, now, fallbackPlace) {
+    var since = Date.parse(a.since || "");
+    var keep = prev && prev.on && (sameSignal(prev, a) || (src === "public" && prev.src === "public"));
+    return {
+      on: true, level: "red", src: src, type: KIND[a.type] ? a.type : "air_raid", uid: a.uid || null, oblastUid: a.oblast_uid || (keep && prev.oblastUid) || null,
+      title: a.title || null, lvl: a.level || "oblast", raion: a.level === "hromada" || a.level === "city" ? (a.raion || null) : null,
+      place: a.level && a.level !== "oblast" ? a.title : fallbackPlace,
+      since: keep && prev.since ? prev.since : isFinite(since) ? since : now,
+      reasons: reasons(a), unavailable: false, warn: null, endedAt: 0, at: now, known: true
+    };
+  }
+  function warnOf(list, fallbackPlace) {
+    var w = pick(list); if (!w) return null;
+    var since = Date.parse(w.since || "");
+    return { type: KIND[w.type] ? w.type : "air_raid", place: w.level && w.level !== "oblast" ? w.title : fallbackPlace, reasons: reasons(w),
+      raion: w.level === "hromada" || w.level === "city" ? (w.raion || null) : null, since: isFinite(since) ? since : 0 };
+  }
+  // the last confirmed alert, unchanged, marked as not updated (`at` stays the time it was last confirmed)
+  function hold(prev) {
+    var s = {}; for (var k in prev) s[k] = prev[k];
+    s.unavailable = true; s.known = true; s.endedAt = 0;
+    return s;
+  }
+  function alertOn(st) { return isObj(st) && st.on && st.level !== "yellow"; }
+
+  /*
+   * next(prev, input, now, place) → the new state. `input` is one of
+   *   { kind: "ain", reliable: true|false, alerts: [...], ended: [...] }   (rows for this screen's place; `alerts`
+   *                                                                        holds red and yellow rows)
+   *   { kind: "public", on: true|false, since: ms|null }                   (oblast-only fallback source)
+   *   { kind: "unavailable" }                                              (no answer that can be trusted)
+   * `place` is the oblast name used when a row is oblast-wide.
+   */
+  function next(prev, input, now, place) {
+    prev = isObj(prev) ? prev : { on: false };
+    if (!isObj(input)) input = { kind: "unavailable" };
+    var ended = prev.endedAt && now - prev.endedAt < ENDED_MS ? prev.endedAt : 0;
+
+    if (input.kind === "ain") {
+      var rows = arr(input.alerts).concat(arr(input.warnings)).filter(function (a) { return isObj(a) && KIND[a.type] && !a.finished_at; });
+      var reds = rows.filter(isRed), yellows = rows.filter(function (a) { return a.alert_level === "yellow"; });
+      if (reds.length) {
+        // the alert already on screen, if it is still reported, else the closest one
+        var same = alertOn(prev) ? reds.filter(function (a) { return sameSignal(prev, a); })[0] : null;
+        var s = fromRow(same || pick(reds), prev, "ain", now, place);
+        s.unavailable = !input.reliable;
+        return s;
+      }
+      if (alertOn(prev)) {
+        // «Відбій» only for the explicit official end of this very place and signal
+        var official = input.reliable && arr(input.ended).some(function (e) { return isObj(e) && e.finished_at && sameSignal(prev, e); });
+        if (!official) return hold(prev);
+        return { on: false, known: true, unavailable: false, warn: warnOf(yellows, place), endedAt: now, endedPlace: prev.place, at: now };
+      }
+      return { on: false, known: true, unavailable: !input.reliable, warn: warnOf(yellows, place), endedAt: ended,
+        endedPlace: prev.endedPlace || null, at: now };
+    }
+
+    if (input.kind === "public") {
+      if (input.on) return fromRow({ type: "air_raid", level: "oblast", since: input.since ? new Date(input.since).toISOString() : null }, prev, "public", now, place);
+      // the public source says the oblast is quiet: that is not an official end of a confirmed alert
+      if (alertOn(prev)) return hold(prev);
+      return { on: false, known: true, unavailable: false, warn: null, endedAt: ended, at: now };
+    }
+
+    // unavailable
+    if (alertOn(prev)) return hold(prev);
+    return { on: false, known: true, unavailable: true, warn: null, endedAt: ended, at: now };
+  }
+
+  /** held=uid:oblast_uid for the server's official-end lookup (alerts.in.ua history), or "" */
+  function heldParam(st) { return alertOn(st) && st.src === "ain" && st.uid && st.oblastUid ? st.uid + ":" + st.oblastUid : ""; }
+
+  /** The state saved before a restart: a confirmed alert is shown again, marked not updated; nothing else carries over. */
+  function restore(saved) {
+    return alertOn(saved) ? hold(saved) : { on: false, known: false };
+  }
+
+  function hhmm(ms) { var d = new Date(ms); return (d.getHours() < 10 ? "0" : "") + d.getHours() + ":" + (d.getMinutes() < 10 ? "0" : "") + d.getMinutes(); }
+
+  /*
+   * view(state, now) → what to draw, or null. { tone: "red" | "yellow" | "ok" | "grey", title, place, since,
+   * source, lines: [{ cls, text }] }. The shelter line is always first for a declared alert.
+   */
+  // «25 хв», «1 год 05 хв» since the alert began (alerts.in.ua started_at)
+  function lasting(since, now) {
+    if (!since || !isFinite(since) || now < since) return "";
+    var m = Math.floor((now - since) / 60000); if (m < 1) return "щойно";
+    var h = Math.floor(m / 60); m = m % 60;
+    return h ? h + " год " + (m < 10 ? "0" : "") + m + " хв" : m + " хв";
+  }
+  function raionShort(r) { return r ? String(r).replace(/ район$/, " р-н") : ""; }
+  function view(st, now) {
+    if (!isObj(st)) return null;
+    if (st.on && st.level !== "yellow") {
+      var lines = [{ cls: "shelter", text: SHELTER }];
+      if (st.reasons && st.reasons.length) lines.push({ cls: "why", text: "Причина: " + st.reasons.join(", ") });
+      var dur = lasting(st.since, now);
+      if (dur || st.raion) lines.push({ cls: "when", text: [raionShort(st.raion), dur ? "триває " + dur : ""].filter(Boolean).join(" · ") });
+      if (st.unavailable) lines.push({ cls: "stale", text: "Дані не оновлюються · сигнал не скасовано" });
+      return { tone: "red", title: KIND[st.type] || KIND.air_raid, place: st.place || "", since: st.since ? hhmm(st.since) : "",
+        source: st.src === "ain" ? "Дані: alerts.in.ua" : "", lines: lines };
+    }
+    if (st.endedAt && now - st.endedAt < ENDED_MS) {
+      return { tone: "ok", title: "Відбій тривоги", place: st.endedPlace || "", since: "", source: "Офіційний відбій · alerts.in.ua", lines: [] };
+    }
+    if (st.warn) {
+      var wr = st.warn.reasons && st.warn.reasons.length ? " · " + st.warn.reasons.join(", ") : "";
+      var wl = [{ cls: "why", text: "Попередня загроза, тривогу не оголошено" + wr }];
+      var wd = lasting(st.warn.since, now);
+      if (wd || st.warn.raion) wl.push({ cls: "when", text: [raionShort(st.warn.raion), wd ? "триває " + wd : ""].filter(Boolean).join(" · ") });
+      if (st.unavailable) wl.push({ cls: "stale", text: "Дані не оновлюються" });
+      return { tone: "yellow", title: "Попередження · жовтий рівень", place: st.warn.place || "", since: st.warn.since ? hhmm(st.warn.since) : "", source: "Дані: alerts.in.ua", lines: wl };
+    }
+    if (st.unavailable) {
+      return { tone: "grey", title: "Дані про тривоги недоступні", place: "Стежте за офіційними сповіщеннями", since: "", source: "", lines: [] };
+    }
+    return null;
+  }
+
+  return { next: next, restore: restore, view: view, heldParam: heldParam, KIND: KIND, THREAT: THREAT, SHELTER: SHELTER, ENDED_MS: ENDED_MS };
+});

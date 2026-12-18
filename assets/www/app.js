@@ -1,0 +1,2762 @@
+/* Church UA Екран — the kiosk app. Talks to Church UA with the same anonymous hall-screen calls as churches.tools/tv
+   (create_pair_code → touch_screen → get_screen_feed / get_screen_live), so a screen is added in Church UA →
+   «Екрани» → «Додати екран» with the code this app shows. Everything it has seen is kept on the device and shown
+   offline. ES2017 only: old TV boxes run Chrome 60-era WebViews. */
+(function () {
+  "use strict";
+  if (window.__kioskTooOld) return;
+
+  // ------------------------------------------------------------------ config
+  var ORIGIN = "https://churches.tools";
+  var SUPA_URL = "https://gjiadsltclozsvtffaay.supabase.co";
+  var SUPA_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdqaWFkc2x0Y2xvenN2dGZmYWF5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg2NjYzNjQsImV4cCI6MjA5NDI0MjM2NH0.WeLdGs0ZxojCZ27Ghu4_qvo6LyWbT35uBowU4KJj9jg";
+  var PAIR_POLL_MS = 5000;
+  var FEED_POLL_MS = 60000;
+  var LIVE_FAST_MS = 2000, LIVE_FLAGGED_MS = 10000, LIVE_IDLE_MS = 30000, LIVE_STALE_MS = 60000;
+  var RETRY_MS = [5000, 10000, 20000, 40000, 60000, 120000, 300000];
+  var LEAD_BEFORE_MS = 30 * 60000, AFTER_MS = 60 * 60000, DEFAULT_SERVICE_MS = 90 * 60000, MIN_SERVICE_MS = 30 * 60000;
+  var SLIDE_MS = { welcome: 14000, week: 16000, events: 15000, ann: 13000, give: 15000, birthdays: 12000, prayers: 14000, newcomer: 14000, item: 15000, poll: 20000, verse: 15000, reading: 15000, guest: 16000, glance: 14000, celebrate: 14000, stream: 16000, closing: 18000 };
+
+  var Q = (function () { var o = {}; location.search.replace(/[?&]([^=&]+)=?([^&]*)/g, function (_, k, v) { o[k] = decodeURIComponent(v); }); return o; })();
+  var NATIVE = window.KioskNative || null;
+  var TIME_SHIFT = Q.at ? Date.parse(Q.at) - Date.now() : 0;
+  function now() { return Date.now() + TIME_SHIFT; }
+
+  // ------------------------------------------------------------------ small helpers
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function isObj(v) { return v && typeof v === "object" && !Array.isArray(v); }
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  function plural(n, one, few, many) { var a = Math.abs(n) % 100, b = a % 10; if (a > 10 && a < 20) return many; if (b > 1 && b < 5) return few; if (b === 1) return one; return many; }
+  function money(n) { return Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " ₴"; }
+
+  var store = {
+    get: function (k) {
+      try { var v = NATIVE && NATIVE.load ? NATIVE.load(k) : localStorage.getItem("cuk." + k); return v == null ? null : JSON.parse(v); } catch (e) { return null; }
+    },
+    set: function (k, v) {
+      var s = v == null ? null : JSON.stringify(v);
+      try { if (NATIVE && NATIVE.save) { NATIVE.save(k, s); return; } } catch (e) { /* fall through */ }
+      try { if (s == null) localStorage.removeItem("cuk." + k); else localStorage.setItem("cuk." + k, s); } catch (e) { /* quota */ }
+    }
+  };
+
+  // time in the congregation's zone
+  // the church's time zone from Church UA; a screen can be set to another one in its settings («Часовий пояс»)
+  function tz() { return (S.prefs && S.prefs.tz) || (S.feed && S.feed.congregation && S.feed.congregation.timezone) || "Europe/Kyiv"; }
+  var fmtCache = {};
+  function fmt(locale, opts) {
+    var key = locale + JSON.stringify(opts) + tz();
+    if (!fmtCache[key]) {
+      var o = {}; for (var k in opts) o[k] = opts[k];
+      o.timeZone = tz();
+      try { fmtCache[key] = new Intl.DateTimeFormat(locale, o); } catch (e) { delete o.timeZone; fmtCache[key] = new Intl.DateTimeFormat(locale, o); }
+    }
+    return fmtCache[key];
+  }
+  function hhmm(ms) { var p = fmt("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(ms)); return p.replace(/^24/, "00"); }
+  function dayKey(ms) { return fmt("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms)); }
+  function wdIdx(ms) { return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(fmt("en-US", { weekday: "short" }).format(new Date(ms))); }
+  function dayNum(ms) { return parseInt(fmt("en-GB", { day: "numeric" }).format(new Date(ms)), 10); }
+  function monthShort(ms) { return fmt("uk-UA", { month: "short" }).format(new Date(ms)).replace(/\.$/, ""); }
+  function longDate(ms) { return fmt("uk-UA", { weekday: "long", day: "numeric", month: "long" }).format(new Date(ms)); }
+  function minOfDay(ms) { var t = hhmm(ms).split(":"); return +t[0] * 60 + +t[1]; }
+  // WEEK OFFLINE: a saved feed may be days old. Each minute, drop events that are over and recount birthdays and
+  // other celebrations from their day and month, so a screen without internet for a week still tells the truth.
+  function daysUntilDM(day, month, t) {
+    var k = dayKey(t).split("-"), y = +k[0], today = Date.UTC(y, +k[1] - 1, +k[2]), d = Date.UTC(y, month - 1, day);
+    if (d < today) d = Date.UTC(y + 1, month - 1, day);
+    return Math.round((d - today) / 86400000);
+  }
+  function freshenList(list, t, keepDays) {
+    if (!Array.isArray(list)) return { list: list, ch: false };
+    var ch = false, out = [];
+    list.forEach(function (c) {
+      if (!isObj(c)) return;
+      if (c.starts_at) {
+        var a = Date.parse(c.starts_at), b = Date.parse(c.ends_at), end = isFinite(b) && b > a ? b : a + 3 * 3600000;
+        if (isFinite(a) && end <= t) { ch = true; return; }
+      } else if (c.day && c.month) {
+        var du = daysUntilDM(+c.day, +c.month, t);
+        if (du > keepDays) { ch = true; return; }
+        if (c.days_until !== du || c.is_today !== (du === 0)) { c.days_until = du; c.is_today = du === 0; ch = true; }
+      }
+      out.push(c);
+    });
+    return { list: out, ch: ch };
+  }
+  function freshen(t) {
+    var ch = false, f = S.feed, r;
+    if (S.demo) return false;
+    if (isObj(f)) {
+      r = freshenList(f.events, t, 0); f.events = r.list; ch = ch || r.ch;
+      r = freshenList(f.birthdays, t, 7); f.birthdays = r.list; ch = ch || r.ch;
+      if (isObj(f.next_week)) { r = freshenList(f.next_week.events, t, 0); f.next_week.events = r.list; ch = ch || r.ch; }
+    }
+    if (isObj(S.extras)) { r = freshenList(S.extras.celebrations, t, 7); S.extras.celebrations = r.list; ch = ch || r.ch; }
+    return ch;
+  }
+  function savedWhen(at, t) { if (dayKey(at) === dayKey(t)) return "від " + hhmm(at); var k = dayKey(at).split("-"); return k[2] + "." + k[1] + " о " + hhmm(at); }
+  var MONTHS_GEN = ["січня", "лютого", "березня", "квітня", "травня", "червня", "липня", "серпня", "вересня", "жовтня", "листопада", "грудня"];
+  var WD_SHORT = ["Нд", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
+  var WD_LONG = ["Неділя", "Понеділок", "Вівторок", "Середа", "Четвер", "П'ятниця", "Субота"];
+  function trimTime(t) { var m = /^(\d{1,2}):(\d{2})/.exec(t || ""); return m ? pad2(+m[1]) + ":" + m[2] : ""; }
+
+  // ------------------------------------------------------------------ network
+  var httpSeq = 0, httpWait = {};
+  window.__nativeHttp = function (id, status, text) {
+    var cb = httpWait[id]; delete httpWait[id];
+    if (cb) cb({ status: status, text: text });
+  };
+  function http(method, url, headers, body) {
+    if (NATIVE && NATIVE.http) {
+      return new Promise(function (resolve) {
+        var id = "h" + (++httpSeq);
+        var timer = setTimeout(function () { if (httpWait[id]) { delete httpWait[id]; resolve({ status: 0, text: "" }); } }, 30000);
+        httpWait[id] = function (r) { clearTimeout(timer); resolve(r); };
+        NATIVE.http(id, method, url, JSON.stringify(headers || {}), body || "");
+      });
+    }
+    if (typeof fetch !== "function") return xhr(method, url, headers, body);
+    var ctl = typeof AbortController === "function" ? new AbortController() : null;
+    var t = ctl ? setTimeout(function () { ctl.abort(); }, 20000) : 0;
+    return fetch(url, { method: method, headers: headers, body: body || undefined, cache: "no-store", signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { return r.text().then(function (x) { clearTimeout(t); return { status: r.status, text: x }; }); })
+      .catch(function () { clearTimeout(t); return { status: 0, text: "" }; });
+  }
+  // older TV engines (MSX on webOS 3, Tizen 3: before Chrome 42) have no fetch
+  function xhr(method, url, headers, body) {
+    return new Promise(function (resolve) {
+      var x = new XMLHttpRequest(), done = false;
+      function end(st, tx) { if (!done) { done = true; resolve({ status: st, text: tx }); } }
+      try {
+        x.open(method, url, true); x.timeout = 20000;
+        for (var h in headers) x.setRequestHeader(h, headers[h]);
+        x.onload = function () { end(x.status, x.responseText || ""); };
+        x.onerror = x.ontimeout = x.onabort = function () { end(0, ""); };
+        x.send(body || null);
+      } catch (e) { end(0, ""); }
+      setTimeout(function () { try { x.abort(); } catch (e) {} end(0, ""); }, 21000);
+    });
+  }
+  function parse(r) { try { return JSON.parse(r.text); } catch (e) { return null; } }
+  function rpc(fn, extra) {
+    if (S.demo) return Promise.resolve(null);
+    var body = { _token: S.token }; if (extra) for (var k in extra) body[k] = extra[k];
+    return http("POST", SUPA_URL + "/rest/v1/rpc/" + fn, { apikey: SUPA_KEY, Authorization: "Bearer " + SUPA_KEY, "Content-Type": "application/json", Accept: "application/json" }, JSON.stringify(body))
+      .then(function (r) { return { ok: r.status >= 200 && r.status < 300, status: r.status, net: r.status === 0, body: parse(r) }; });
+  }
+
+  // ------------------------------------------------------------------ state
+  var S = {
+    token: null, phase: "boot", pair: null, feed: null, feedAt: 0, lastOk: 0, offline: false, failures: 0,
+    live: null, liveRev: null, liveAt: 0,
+    screen: "hall", menu: false, demo: false,
+    songs: { index: null, all: {}, book: store.get("book") || null, typed: "", sync: null },
+    cover: null, dock: false, quick: null,
+    prefs: store.get("prefs") || {}, device: null
+  };
+  try { S.device = NATIVE && NATIVE.info ? JSON.parse(NATIVE.info()) : null; } catch (e) { S.device = null; }
+  S.demo = Q.demo === "1" || !!S.prefs.demo;
+
+  function newToken() {
+    var b = new Uint8Array(16);
+    (window.crypto || window.msCrypto).getRandomValues(b);
+    var s = ""; for (var i = 0; i < b.length; i++) s += (b[i] < 16 ? "0" : "") + b[i].toString(16);
+    return s;
+  }
+
+  // ------------------------------------------------------------------ pairing & feed controller
+  var timers = {};
+  function later(name, fn, ms) { clearTimeout(timers[name]); timers[name] = setTimeout(fn, ms); }
+  function stopAll() { for (var k in timers) clearTimeout(timers[k]); }
+
+  // a link from Church UA («Відкрити екран тут», Cast) carries the screen's token after #t=, kept out of server logs
+  function adoptToken(t) {
+    if (!/^[A-Za-z0-9_-]{16,128}$/.test(t || "")) return false;
+    if (store.get("token") !== t) { store.set("token", t); store.set("feed", null); store.set("live", null); }
+    return true;
+  }
+  // Google Cast: churches.tools/cast/receiver.html loads the CAF receiver SDK before this file. The Church UA
+  // sender asks {type:"hello"} and, only for a TV with no working screen, sends {type:"screen", token} (a new link screen).
+  // A first start waits for it 6 s at most, then shows the usual code as a fallback
+  var CAST_NS = "urn:x-cast:ua.church.screen";
+  function castBoot(go) {
+    var fw = window.cast && window.cast.framework;
+    if (!fw || !fw.CastReceiverContext) return false;
+    var ctx = fw.CastReceiverContext.getInstance(), started = false;
+    var begin = function () { if (!started) { started = true; go(); } };
+    ctx.addCustomMessageListener(CAST_NS, function (ev) {
+      var d = ev && ev.data;
+      if (typeof d === "string") { try { d = JSON.parse(d); } catch (e) { d = null; } }
+      if (!isObj(d)) return;
+      if (d.type === "hello") {
+        // the sender asks first, so a Chromecast that already shows a screen keeps it and no new screen is made
+        var ok = !!store.get("token") && S.phase !== "pairing" && S.phase !== "revoked";
+        try { ctx.sendCustomMessage(CAST_NS, ev.senderId, { type: "state", paired: ok, name: S.feed && S.feed.screen ? S.feed.screen.name || "" : "" }); } catch (e) {}
+      } else if (d.type === "screen") {
+        var was = store.get("token");
+        if (!adoptToken(String(d.token || ""))) return;
+        if (started && was !== d.token) { location.reload(); return; }
+        begin();
+      } else if (d.type === "key" && typeof d.key === "string" && started) {
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: d.key, bubbles: true }));
+      }
+    });
+    var o = new fw.CastReceiverOptions();
+    o.disableIdleTimeout = true; o.skipPlayersLoad = true; o.statusText = "Church UA Екран";
+    o.customNamespaces = {}; o.customNamespaces[CAST_NS] = fw.system.MessageType.JSON;
+    try { ctx.start(o); } catch (e) { begin(); return true; }
+    document.body.classList.add("cast");
+    if (store.get("token")) begin(); else setTimeout(begin, 6000);
+    return true;
+  }
+
+  function start() {
+    if (S.demo) { startDemo(); return; }
+    var hm = /[#&]t=([A-Za-z0-9_-]+)/.exec(location.hash || "");
+    if (hm && adoptToken(hm[1])) { try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {} }
+    S.token = store.get("token");
+    var cached = store.get("feed");
+    if (S.token && cached && cached.token === S.token && cached.feed) {
+      S.feed = cached.feed; S.feedAt = cached.at || 0; S.phase = "active"; S.lastOk = cached.at || 0;
+      var lv = store.get("live"); if (lv && lv.token === S.token) { S.live = lv.live; S.liveAt = lv.at; }
+      // week offline: the celebrations and the church's place come back too; live parts (stream, slides, quiz) do not
+      var cx = store.get("extras"); if (cx && cx.token === S.token && isObj(cx.extras)) { S.extras = { v: cx.extras.v, place: cx.extras.place || null, celebrations: cx.extras.celebrations || [], stream: null, presentation: null, quiz: null }; S.extrasAt = cx.at || 0; }
+      freshen(now());
+      applyLook(); render();
+    }
+    if (!S.token) { S.token = newToken(); store.set("token", S.token); }
+    if (S.phase === "active") { pollFeed(); pollLive(); }
+    else touch(true);
+  }
+
+  function beginPairing() {
+    S.phase = "pairing"; S.pair = null; render();
+    rpc("create_pair_code").then(function (r) {
+      if (S.phase !== "pairing") return;
+      if (r.ok && isObj(r.body) && /^[A-Z2-9]{6}$/.test(String(r.body.code || "").toUpperCase())) {
+        S.pair = { code: String(r.body.code).toUpperCase(), expiresAt: Date.parse(r.body.expires_at) || Date.now() + 600000, shownAt: Date.now() };
+        S.offline = false; render();
+        later("pair", touchPending, pairPoll());
+        return;
+      }
+      var msg = isObj(r.body) && typeof r.body.message === "string" ? r.body.message : "";
+      if (msg.indexOf("SCREEN_TOKEN_IN_USE") >= 0) { S.phase = "active"; pollFeed(); pollLive(); return; }
+      if (msg.indexOf("SCREEN_TOKEN_INVALID") >= 0) { S.token = newToken(); store.set("token", S.token); }
+      S.offline = r.net; render();
+      later("pair", beginPairing, retryDelay(r.net));
+    });
+  }
+  function retryDelay(network) { var i = Math.min(S.failures++, RETRY_MS.length - 1); return RETRY_MS[network ? i : Math.min(i + 1, RETRY_MS.length - 1)] + Math.random() * 3000; }
+
+  // the first check: is this token already a screen?
+  function touch(first) {
+    rpc("touch_screen").then(function (r) {
+      if (!r.ok || !isObj(r.body)) {
+        if (first && S.phase !== "active") { S.offline = r.net; S.phase = S.phase === "boot" ? "pairing" : S.phase; render(); }
+        later("touch", function () { touch(first); }, retryDelay(r.net)); return;
+      }
+      S.failures = 0;
+      var st = r.body.status;
+      if (st === "active") { S.phase = "active"; pollFeed(); pollLive(); }
+      else if (st === "revoked") { S.phase = "revoked"; render(); }
+      else if (st === "pending") { S.phase = "pairing"; beginPairing(); }
+      else beginPairing();
+    });
+  }
+  // the first 3 minutes after a code appears someone is usually scanning it: ask every 1.5 s so the TV switches
+  // within a second or two of «Підключити»; after that every 5 s until the code expires
+  function pairPoll() { return S.pair && S.pair.shownAt && Date.now() - S.pair.shownAt < 180000 ? 1500 : PAIR_POLL_MS; }
+  function touchPending() {
+    if (S.phase !== "pairing") return;
+    if (S.pair && Date.now() > S.pair.expiresAt - 4000) { beginPairing(); return; }
+    rpc("touch_screen").then(function (r) {
+      if (S.phase !== "pairing") return;
+      var st = r.ok && isObj(r.body) ? r.body.status : null;
+      if (st === "active") { S.phase = "active"; S.pair = null; startTour(TOUR_MS); pollFeed(); pollLive(); setTimeout(function () { syncSongs(false); }, 8000); return; }
+      if (st === "revoked") { S.phase = "revoked"; render(); return; }
+      if (st === "unknown") { beginPairing(); return; }
+      S.offline = r.net; renderPairTick();
+      later("pair", touchPending, pairPoll());
+    });
+  }
+
+  function pollFeed() {
+    clearTimeout(timers.feed);
+    S.feedKick = false;
+    rpc("get_screen_feed").then(function (r) {
+      if (S.phase !== "active") return;
+      var b = r.ok ? r.body : null;
+      if (isObj(b) && b.status === "revoked") { S.phase = "revoked"; store.set("feed", null); render(); return; }
+      if (isObj(b) && b.status === "unknown") { S.token = newToken(); store.set("token", S.token); store.set("feed", null); S.feed = null; beginPairing(); return; }
+      if (isObj(b) && b.status === "active" && isFeed(b.feed)) {
+        S.failures = 0; S.netFails = 0; S.offline = false; S.serverOnly = false; S.lastOk = Date.now();
+        var changed = !S.feed || S.feed.generated_at !== b.feed.generated_at;
+        S.feed = b.feed; S.feedAt = Date.now();
+        if (changed) { store.set("feed", { token: S.token, feed: b.feed, at: S.feedAt }); applyRemoteSettings(b.feed); applyLook(); render(); }
+        else renderChrome();
+        later("feed", pollFeed, feedInterval() + Math.random() * 5000);
+        return;
+      }
+      // one lost request is not «no internet»: say so only after two network failures in a row, a minute and a half without news
+      if (r.net) S.netFails = (S.netFails || 0) + 1;
+      // an HTTP answer (500, 502…) means the internet works and only Church UA is down: say that, not «Без інтернету»
+      else if (r.status) S.serverOnly = true;
+      S.offline = r.net ? S.netFails >= 3 : S.offline;
+      if (r.net && S.netFails >= 2) probeNet();
+      renderChrome();
+      // never more than 2 minutes between tries: a screen must not stay on old data long after Church UA is back
+      later("feed", pollFeed, r.net && S.netFails < 3 ? (S.netFails < 2 ? 6000 : 15000) : Math.min(retryDelay(r.net), 120000));
+    });
+  }
+  // is it the internet or only Church UA? a tiny public answer from Google says which
+  function probeNet() {
+    http("GET", "https://connectivitycheck.gstatic.com/generate_204", {}, "").then(function (r) { S.serverOnly = r.status === 204 || r.status === 200; renderChrome(); });
+  }
+  function isFeed(v) { return isObj(v) && v.v === 1 && isObj(v.screen) && Array.isArray(v.screen.tiles) && isObj(v.congregation) && typeof v.congregation.name === "string"; }
+
+  function pollLive() {
+    clearTimeout(timers.live);
+    if (!timers.extras) { timers.extras = 1; setTimeout(pollExtras, 1500); }
+    rpc("get_screen_live", S.liveRev ? { _rev: S.liveRev } : null).then(function (r) {
+      if (S.phase !== "active") return;
+      var b = r.ok ? r.body : null, next = LIVE_IDLE_MS;
+      if (isObj(b) && b.status === "active") {
+        // live answers come every few seconds: the first one after an outage brings the feed back at once
+        if ((S.netFails || S.failures || S.offline) && !S.feedKick) { S.feedKick = true; later("feed", function () { S.feedKick = false; pollFeed(); }, 800); }
+        if (b.unchanged === true) { S.liveAt = Date.now(); }
+        else {
+          var lv = b.live ? parseLive(b.live) : null;
+          var before = JSON.stringify(S.live);
+          S.live = lv; S.liveRev = lv ? lv.rev : null; S.liveAt = Date.now();
+          store.set("live", { token: S.token, live: lv, at: S.liveAt });
+          if (JSON.stringify(lv) !== before) renderHall(true);
+        }
+        next = S.live ? LIVE_FAST_MS : (S.feed && S.feed.order_of_service && S.feed.order_of_service.is_live ? LIVE_FLAGGED_MS : LIVE_IDLE_MS);
+      } else if (r.net && S.live && Date.now() - S.liveAt > LIVE_STALE_MS) {
+        S.live = null; S.liveRev = null; renderHall(true);
+        next = 10000;
+      }
+      later("live", pollLive, next);
+    });
+  }
+  function parseLive(v) {
+    if (!isObj(v) || typeof v.rev !== "string") return null;
+    if (["song", "scripture", "silence", "slide", "poll", "other"].indexOf(v.kind) < 0) return null;
+    return {
+      rev: v.rev, kind: v.kind, mode: v.mode === "blackout" || v.mode === "logo" ? v.mode : "live",
+      title: typeof v.title === "string" ? v.title.slice(0, 200) : null,
+      reference: typeof v.reference === "string" ? v.reference.slice(0, 100) : null,
+      lyrics: typeof v.lyrics === "string" ? v.lyrics.slice(0, 8000) : null,
+      sub_index: typeof v.sub_index === "number" ? Math.max(0, Math.floor(v.sub_index)) : 0,
+      verse_plan: Array.isArray(v.verse_plan) ? v.verse_plan.slice(0, 40) : null,
+      body: typeof v.body === "string" ? v.body.slice(0, 1500) : null,
+      poll: isObj(v.poll) ? v.poll : null
+    };
+  }
+
+  function unpair() {
+    stopAll();
+    store.set("feed", null); store.set("live", null);
+    S.token = newToken(); store.set("token", S.token);
+    S.feed = null; S.live = null; S.liveRev = null; S.demo = false; S.prefs.demo = false; savePrefs();
+    S.screen = "hall"; beginPairing();
+  }
+
+  function startDemo() {
+    var D = window.DEMO;
+    S.feed = D.feed(now(), Q.phase || "weekday"); S.phase = "active"; S.lastOk = Date.now(); S.offline = Q.offline === "1";
+    S.live = Q.live ? D.live(Q.live) : null;
+    S.extras = D.extras ? D.extras(now(), Q) : null; S.extrasAt = Date.now();
+    if (!S.songs.index) { S.songs.index = D.songsIndex; S.songs.all = D.songs; }
+    applyLook(); render();
+  }
+
+  // ------------------------------------------------------------------ autopilot (same rules as churches.tools/tv)
+  function orderDurationMs(items) { var t = 0; for (var i = 0; i < items.length; i++) t += Math.max(0, items[i].duration_seconds || 0) * 1000; return t; }
+  function phaseInfo(f, t) {
+    var o = f && f.order_of_service;
+    if (!o) return { phase: "weekday" };
+    var s = Date.parse(o.starts_at); if (!isFinite(s)) return { phase: "weekday" };
+    var d = orderDurationMs(o.items || []);
+    var e = s + (d > 0 ? Math.max(d, MIN_SERVICE_MS) : DEFAULT_SERVICE_MS);
+    if (o.is_live) return { phase: "during", start: s, end: e };
+    if (t < s) return { phase: s - t <= LEAD_BEFORE_MS ? "before" : "weekday", start: s, end: e };
+    if (t < e) return { phase: "during", start: s, end: e };
+    if (t < e + AFTER_MS) return { phase: "after", start: s, end: e };
+    return { phase: "weekday", start: s, end: e };
+  }
+  function nightSleep(f, t) {
+    var n = f && f.screen && f.screen.night_sleep;
+    if (!n || !n.enabled || !n.from || !n.to) return false;
+    var a = toMin(n.from), b = toMin(n.to), m = minOfDay(t);
+    if (a == null || b == null || a === b) return false;
+    return a < b ? m >= a && m < b : m >= a || m < b;
+  }
+  function toMin(s) { var m = /^(\d{1,2}):(\d{2})/.exec(s || ""); return m ? +m[1] * 60 + +m[2] : null; }
+
+  function allowed(f, key) { return f.screen.tiles.indexOf(key) >= 0; }
+  function buildDeck(f, ph, t) {
+    var deck = [];
+    var lay = layout();
+    if (ph.phase === "before") {
+      // more than six minutes to go: the countdown takes turns with the church's announcements, then it stays alone
+      var anns = (f.announcements || []).slice(0, 3);
+      if (ph.start - t <= 360000 || !anns.length || lay === "lyrics") return [{ kind: "countdown", ms: 600000 }];
+      var bd = [];
+      anns.forEach(function (a, i) { bd.push({ kind: "countdown", ms: 20000, key: "countdown" + i }); bd.push({ kind: "ann", i: i, ms: 12000, key: "ann" + i }); });
+      return bd;
+    }
+    if (ph.phase === "during") return [{ kind: lay === "lyrics" ? "welcome" : "order", ms: 600000, key: "during" }];
+    // a hall that has little to say still breathes: the welcome trades places with a «glance» (next gathering, weather, today's reading)
+    if (lay === "lyrics") return glanceOn(f, t) ? [{ kind: "welcome", ms: 30000, key: "welcome" }, { kind: "glance", ms: 15000, key: "glance" }] : [{ kind: "welcome", ms: 600000, key: "welcome" }];
+    var poll = activePoll(f, t);
+    if (poll) deck.push({ kind: "poll", poll: poll });
+    var tiles = f.screen.tiles;
+    for (var i = 0; i < tiles.length; i++) {
+      var k = tiles[i];
+      if (k === "verse" && f.verse) deck.push({ kind: "welcome" });
+      else if (k === "next_week" && f.next_week && (f.next_week.services.length || f.next_week.events.length)) deck.push({ kind: "week" });
+      else if (k === "events" && f.events && f.events.length) {
+        for (var e = 0; e < Math.min(f.events.length, 6); e += 3) deck.push({ kind: "events", from: e });
+      } else if (k === "announcements" && f.announcements) {
+        for (var a = 0; a < Math.min(f.announcements.length, 3); a++) deck.push({ kind: "ann", i: a });
+      } else if (k === "giving" && f.giving) deck.push({ kind: "give" });
+      else if (k === "birthdays" && celList().length) { if (!deck.some(function (d) { return d.kind === "celebrate"; })) deck.push({ kind: "celebrate" }); }
+      else if (k === "birthdays" && S.prefs.celebrations !== "off" && f.birthdays && f.birthdays.length) deck.push({ kind: "birthdays" });
+      else if (k === "prayers" && f.prayers && f.prayers.length) deck.push({ kind: "prayers" });
+      else if (k === "newcomer" && f.newcomer && ph.phase !== "after") deck.push({ kind: "newcomer" });
+    }
+    var rd = readingToday();
+    if (rd && allowed(f, "verse")) deck.splice(Math.min(1, deck.length), 0, { kind: "reading" });
+    if (f.congregation.slug && (allowed(f, "newcomer") || role() === "foyer")) { if (ph.phase === "after") deck.unshift({ kind: "guest" }); else deck.push({ kind: "guest" }); }
+    var items = activeItems(f, ph.phase, t);
+    for (var j = 0; j < items.length; j++) deck.splice(Math.min(1 + j * 2, deck.length), 0, { kind: "item", item: items[j] });
+    // «Пісні й оголошення»: only what the church announces, nothing personal or about money
+    if (lay === "ann") deck = deck.filter(function (x) { return /^(ann|events|week|item|poll|welcome)$/.test(x.kind); });
+    if (lay === "foyer") { var g = deck.filter(function (x) { return x.kind === "guest"; }); deck = g.concat(deck.filter(function (x) { return x.kind !== "guest"; })); }
+    if (celList().length && !deck.some(function (d) { return d.kind === "celebrate"; }) && lay !== "ann") deck.push({ kind: "celebrate" });
+    if (ph.phase === "after" && lay !== "lyrics") deck.unshift({ kind: "closing" });
+    var stx = stream();
+    if (stx && streamPref() !== "off" && (stx.status === "live" || (stx.status === "upcoming" && Date.parse(stx.starts_at || "") - t < 3600000))) deck.unshift({ kind: "stream" });
+    if (!deck.length) deck.push({ kind: "welcome" });
+    if (deck.length < 3 && glanceOn(f, t) && lay !== "ann") deck.push({ kind: "glance" });
+    for (var d = 0; d < deck.length; d++) { deck[d].ms = deck[d].ms || SLIDE_MS[deck[d].kind] || 14000; deck[d].key = deck[d].kind + (deck[d].from || deck[d].i || (deck[d].item && deck[d].item.key) || ""); }
+    return deck;
+  }
+  function activePoll(f, t) {
+    var p = f.polls; if (!isObj(p)) return null;
+    if (p.status === "closed" && Date.parse(p.ends_at) + 90000 < t) return null;
+    return p;
+  }
+  function activeItems(f, phase, t) {
+    var out = [], list = f.items || [];
+    for (var i = 0; i < list.length && out.length < 6; i++) {
+      var it = list[i]; if (!isObj(it) || !isObj(it.payload)) continue;
+      var ends = Date.parse(it.ends_at); if (isFinite(ends) && ends <= t) continue;
+      if (it.kind === "celebration" && !(phase === "after" || phase === "weekday")) continue;
+      if (it.kind === "volunteer" && phase === "during") continue;
+      out.push(it);
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------------ lyrics (words only, refrain after each verse)
+  var SEC_RE = /^\s*\[?\s*(куплет|приспів|бридж|вступ|кода|заспів|припев|verse|chorus|bridge|intro|outro)\s*(\d+)?\s*\]?\s*[:.]?\s*/i;
+  var CHORD_RE = /^[A-H](#|b)?(m|maj|min|sus|dim|aug|add)?\d*(\/[A-H](#|b)?)?$/;
+  function wordsOnly(t) {
+    if (!t) return "";
+    return t.replace(/\r\n?/g, "\n").split("\n").map(function (l) { return l.replace(/\[[A-H][^\]]{0,8}\]/g, ""); })
+      .filter(function (l) { var w = l.trim().split(/\s+/); return !(l.trim() && w.every(function (x) { return CHORD_RE.test(x) || x === "|"; })); }).join("\n");
+  }
+  function sections(text) {
+    var out = [], cur = null, lines = text.split("\n");
+    for (var i = 0; i < lines.length; i++) {
+      var l = lines[i].trim();
+      if (!l) { cur = null; continue; }
+      var m = l.match(SEC_RE);
+      if (m && (m[0].length === l.length || /[:.]\s*$/.test(m[0]) || /^\[/.test(l))) {
+        var w = m[1].toLowerCase();
+        cur = { label: w.charAt(0).toUpperCase() + w.slice(1) + (m[2] ? " " + m[2] : ""), chorus: /^(приспів|припев|chorus)/i.test(w), lines: [] };
+        out.push(cur); var rest = l.slice(m[0].length).trim(); if (rest) cur.lines.push(rest); continue;
+      }
+      if (!cur) { cur = { label: null, chorus: false, lines: [] }; out.push(cur); }
+      cur.lines.push(l);
+    }
+    return out.filter(function (s) { return s.lines.length; });
+  }
+  function sungFromSections(secs, plan) {
+    var n = 0, vno = secs.map(function (s) { return s.chorus ? 0 : ++n; });
+    var ch = -1, chs = 0; secs.forEach(function (s, i) { if (s.chorus) { ch = i; chs++; } }); if (chs !== 1) ch = -1;
+    var out = [], skipped = false;
+    for (var i = 0; i < secs.length; i++) {
+      var sung = !plan || !vno[i] || plan.indexOf(vno[i]) >= 0;
+      if (!sung || (secs[i].chorus && skipped && ch === i)) { skipped = !secs[i].chorus; continue; }
+      skipped = false; out.push(secs[i]);
+      if (ch >= 0 && !secs[i].chorus && !(secs[i + 1] && secs[i + 1].chorus)) out.push(secs[ch]);
+    }
+    return out;
+  }
+  // a stanza longer than 6 lines goes on two (or more) screens, split evenly, so the words stay big
+  var STANZA_MAX = 6;
+  function splitLong(list) {
+    var out = [];
+    list.forEach(function (st) {
+      var n = st.lines.length; if (n <= STANZA_MAX) { out.push(st); return; }
+      // hymns are built of quatrains: split there when the stanza is made of them; otherwise into even parts (16 → 4·4, 10 → 5·5, 13 → 5·4·4)
+      var parts = n % 4 === 0 ? n / 4 : Math.ceil(n / STANZA_MAX), base = Math.floor(n / parts), extra = n % parts, at = 0;
+      for (var p = 0; p < parts; p++) { var len = base + (p < extra ? 1 : 0); out.push({ label: (st.label || "") + (st.label ? " · " : "") + (p + 1) + "/" + parts, chorus: st.chorus, lines: st.lines.slice(at, at + len), part: p }); at += len; }
+    });
+    return out;
+  }
+  // «Далі: Приспів» under the lyrics, only when the next screen is a different section (not the next part of the same verse)
+  // each line arrives a beat after the one above it (opacity only, so wrapping and fitting stay exact)
+  function linesHtml(lines) {
+    return typeset(lines).map(function (l, k) { return '<span class="ln" style="animation-delay:' + (0.12 + k * 0.07).toFixed(2) + 's">' + esc(l) + "</span>"; }).join("\n");
+  }
+  function nextHint(st, i) {
+    var a = st[i], b = st[i + 1];
+    if (!b || (b.part > 0 && a.part != null && a.part === b.part - 1)) return "";
+    var l = String(b.label || (b.chorus ? "Приспів" : "")).replace(/\s*·\s*\d+\/\d+$/, "");
+    return l ? '<div class="song-nx">Далі: ' + esc(l) + "</div>" : "";
+  }
+  function stanzasOfSong(song, plan) { return splitLong(stanzasRaw(song, plan)); }
+  function stanzasRaw(song, plan) {
+    if (!song || !song.sections || !song.sections.length) return [];
+    var secs = song.sections.map(function (s) { return { label: s.label, chorus: !!s.is_chorus, lines: s.lines || [] }; });
+    // a section with no name that comes after a chorus is the bridge: name it, so the song leader always knows where they are
+    var seenChorus = false;
+    secs.forEach(function (x) { if (x.chorus) seenChorus = true; else if (!x.label && seenChorus) x.label = "Брідж"; });
+    if (song.sung_order && song.sung_order.length && !plan) return song.sung_order.map(function (o) { return secs[o.section]; }).filter(Boolean);
+    return sungFromSections(secs, plan);
+  }
+
+  // ------------------------------------------------------------------ chrome: top bar, footer, urgent, cover
+  var ICON_CROSS = '<svg viewBox="0 0 48 48" fill="none"><defs><linearGradient id="gg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--gold2,#F7E2AE)"/><stop offset="1" style="stop-color:var(--gold,#D9A94F)"/></linearGradient></defs><path d="M21 6h6v11h11v6H27v19h-6V23H10v-6h11z" fill="url(#gg)"/></svg>';
+  function logoHtml(cls) {
+    var c = S.feed && S.feed.congregation;
+    var kept = c && c.logo_url ? store.get("logo") : null, src = kept && kept.url === c.logo_url ? kept.data : c && c.logo_url;
+    var img = src ? '<img src="' + esc(src) + '" alt="" onerror="this.remove()">' : "";
+    return '<div class="logo ' + (cls || "") + '">' + ICON_CROSS + img + "</div>";
+  }
+  function churchName() { return S.feed ? S.feed.congregation.name : "Church UA"; }
+  // themes: «Золото» (default) or the church's own colour from Church UA. A dark brand colour is lightened until
+  // it reads on the night background (contrast 7:1, like the gold), so a church can never pick an unreadable screen.
+  function hexRgb(h) { return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]; }
+  function rgbHex(c) { return "#" + c.map(function (v) { var x = Math.max(0, Math.min(255, Math.round(v))).toString(16); return x.length < 2 ? "0" + x : x; }).join(""); }
+  function lum(c) { var a = c.map(function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * a[0] + 0.7152 * a[1] + 0.0722 * a[2]; }
+  function mixWhite(c, k) { return c.map(function (v) { return v + (255 - v) * k; }); }
+  function readableOnNight(hex, ratio) {
+    var c = hexRgb(hex), bg = lum([5, 7, 13]), k = 0;
+    while (k < 1 && (lum(mixWhite(c, k)) + 0.05) / (bg + 0.05) < ratio) k += 0.05;
+    return mixWhite(c, Math.min(k, 1));
+  }
+  function theme() { return S.prefs.theme === "church" ? "church" : "gold"; }
+  function brandColor() { var c = S.feed && S.feed.congregation; return c && /^#[0-9a-f]{6}$/i.test(c.accent_color || "") ? c.accent_color : null; }
+  function applyLook() {
+    cacheLogo();
+    var a = brandColor() || "#7c9cff", root = document.documentElement.style;
+    root.setProperty("--accent", a);
+    var b = theme() === "church" ? brandColor() : null;
+    if (b) {
+      var c = readableOnNight(b, 7);
+      root.setProperty("--gold", rgbHex(c)); root.setProperty("--goldRgb", c.map(Math.round).join(",")); root.setProperty("--gold2", rgbHex(mixWhite(c, 0.45)));
+      root.setProperty("--goldInk", lum(c) > 0.35 ? "#14110a" : "#ffffff");
+    } else { root.removeProperty("--gold"); root.removeProperty("--goldRgb"); root.removeProperty("--gold2"); root.removeProperty("--goldInk"); }
+    document.body.classList.toggle("lf-sans", S.prefs.lyricFont === "sans");
+  }
+  // write HTML only when it differs: a rewrite per second restarts animations and costs a repaint on a TV stick
+  // MSX: BACK leaves Media Station X, so the way back is the yellow key, and green / red turn verses and slides
+  var MSX = /[?&]msx=1(&|$)/.test(location.search);
+  // flex gap arrived in Chrome 84; older TV engines get margins instead (body.nogap in app.css)
+  (function () {
+    var d = document.createElement("div"); d.style.cssText = "display:flex;flex-direction:column;row-gap:1px;position:absolute;visibility:hidden";
+    d.appendChild(document.createElement("div")); d.appendChild(document.createElement("div"));
+    document.body.appendChild(d); var ok = d.scrollHeight === 1 && !Q.nogap; document.body.removeChild(d);
+    if (!ok) document.body.classList.add("nogap");
+  })();
+  function msxHint(html) {
+    return html.replace(/<span class="key">BACK<\/span>/g, '<span class="key ky">\u25CF</span>')
+      .replace(/<span class="key">\u25C0 \u25B6<\/span>/g, '<span class="key kr">\u25CF</span><span class="key kg">\u25CF</span>');
+  }
+  function setH(el, html) { if (MSX && html && el && el.id === "foot") html = msxHint(html); if (!el || el.__h === html) return false; el.innerHTML = html; el.__h = html; return true; }
+  function renderChrome() {
+    var t = now(), f = S.feed;
+    // the song reader gives the whole screen to the words: the church name steps aside, the clock gets small
+    document.body.classList.toggle("s-song", S.screen === "song");
+    var liveWords = S.screen === "hall" && !S.cover && S.live && S.live.mode === "live" && S.live.kind === "song" && S.prefs.layout !== "foyer";
+    document.body.classList.toggle("s-live", !!liveWords);
+    var sub = f ? (f.screen.room || f.screen.name || "") : "Екран для залу";
+    var offline = S.phase === "active" && !S.demo ? ((S.offline && Date.now() - (S.lastOk || 0) > 150000) || (S.lastOk && Date.now() - S.lastOk > Math.max(3 * 60000, 2 * feedInterval() + 30000))) : S.offline;
+    // away from the hall the alert is one quiet line under the clock instead of a pill over the page
+    var alertD = AL && AL.on && AL.level !== "yellow" && S.phase === "active" && (S.screen !== "hall" || S.menu || document.body.classList.contains("calm")) ? '<span class="net-d al"><i></i>' + esc(ALERT_KIND[AL.type] || "Повітряна тривога") + (AL.since ? " · з " + esc(hhmm(AL.since)) : "") + " · в укриття</span>" : "";
+    var net = "", netD = alertD || (offline ? '<span class="net-d"><i></i>' + (S.serverOnly ? "Church UA не відповідає" : "Без інтернету") + ' · збережене ' + esc(savedWhen(S.feedAt || S.lastOk || t, t)) + "</span>" : "");
+    var demo = S.demo ? '<div class="demo-pill">ДЕМО</div>' : "";
+    var sl = streamLive(); if (sl && streamPref() !== "off" && S.phase === "active" && !document.body.classList.contains("s-song")) demo += '<div class="live-pill"><i></i>Наживо на YouTube</div>';
+    var capQ = S.screen === "hall" && S.phase === "active" && demo.indexOf("live-pill") < 0;
+    if (setH($("top"), '<div class="brand">' + logoHtml() + '<div class="brand-t"><div class="brand-n">' + esc(churchName()) + '</div><div class="brand-s">' + esc(sub) + "</div></div></div>" +
+      demo + net + (capQ ? '<button class="capsule f-no' + (S.capFocus ? " focus" : "") + '" data-act="quick">♪ Пісня № <b>___</b><span class="cap-ok">OK</span></button>' : "") + '<div class="clock"><div class="clock-t" id="clk"></div><div class="clock-d">' + (netD || esc(cap(longDate(t))) + wxHtml()) + "</div></div>")) fitBrand();
+    // the clock ticks by itself: the minute change rewrites only these letters, never the header (a rebuilt header
+    // dropped the «Пісня №» capsule's focus on every new minute — found over DevTools on the Chromecast)
+    var ck = $("clk"), ckH = hhmm(t).replace(":", '<i class="cln">:</i>'); if (ck && ck.__h !== ckH) { ck.innerHTML = ckH; ck.__h = ckH; }
+    if (S.capFocus) { var cp = $("top").querySelector(".capsule"); if (cp && !cp.classList.contains("focus")) cp.classList.add("focus"); }
+    renderUrgent();
+    renderCover();
+    renderAlert();
+  }
+  // a long church name shrinks to fit its place in the header (never cut with «…»); at the floor it takes two lines
+  function fitBrand() { shrinkLines($("top"), ".brand-n, .brand-s"); }
+  // one-line names in lists (order of service, quiz podium): shrink to 70%, then two lines, never cut
+  var LINE_SEL = ".oi .t b, .oi .t span, .qz-p b, .qz-row b, .ev-t, .evc .h3, .kv b, .chm > div > b, .cl-x > b";
+  function shrinkLines(root, sel) {
+    var lines = root.querySelectorAll(sel || LINE_SEL);
+    for (var i = 0; i < lines.length; i++) {
+      var el = lines[i]; el.style.fontSize = ""; el.style.whiteSpace = ""; el.classList.remove("two");
+      if (el.scrollWidth <= el.clientWidth + 1) continue;
+      var fs = parseFloat(getComputedStyle(el).fontSize), floor = Math.round(fs * 0.7);
+      while (fs > floor && el.scrollWidth > el.clientWidth + 1) { fs -= 2; el.style.fontSize = fs + "px"; }
+      if (el.scrollWidth > el.clientWidth + 1) {
+        el.classList.add("two");
+        while (fs > floor * 0.75 && el.scrollHeight > el.clientHeight + 1) { fs -= 2; el.style.fontSize = fs + "px"; }
+      }
+    }
+  }
+  // «ЖІНОЧІ ЗАНЯТТЯ» → «Жіночі заняття»: titles typed in capitals read as shouting on a big screen; short acronyms stay
+  var KEEP_UP = /^(ЗСУ|ЦХ|ТЦК|США|ЄС|UA|IT|TV|ТВ|SOS|ООН|ВПО|I|II|III|IV|V|VI|VII|VIII|IX|X)$/;
+  function sc(t) {
+    t = String(t == null ? "" : t);
+    var letters = t.replace(/[^A-Za-zА-ЯЄІЇҐа-яєіїґ]/g, "");
+    if (letters.length < 4 || letters !== letters.toUpperCase()) return t;
+    var first = true;
+    return t.replace(/[A-Za-zА-ЯЄІЇҐа-яєіїґʼ’'\-]+/g, function (w) {
+      var out = KEEP_UP.test(w) ? w : w.toLowerCase();
+      if (first) { out = out.charAt(0).toUpperCase() + out.slice(1); first = false; }
+      return out;
+    }).replace(/([.!?]\s+|«)([а-яєіїґa-z])/g, function (m, a, b) { return a + b.toUpperCase(); });
+  }
+  function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+  function renderUrgent() {
+    var u = S.feed && S.feed.urgent, el = $("urgent");
+    var on = u && u.text && (!u.until || Date.parse(u.until) > now()) && S.screen === "hall" && !(S.live && S.live.kind === "song");
+    if (!on) { el.hidden = true; return; }
+    el.className = "urgent" + (u.level === "info" ? " info" : "");
+    el.innerHTML = "<i>" + (u.level === "info" ? "До уваги" : "Терміново") + "</i>" + esc(u.text);
+    el.hidden = false;
+  }
+  function renderCover() {
+    var f = S.feed, el = $("cover"), t = now();
+    var asleep = f && S.phase === "active" && !S.menu && !S.dock && !S.quick && autoAsleep(f, t);
+    setDim(!!asleep);
+    if (asleep) {
+      // deep night (22:00–06:00): nothing on screen at all; by day: a drifting clock and the next gathering
+      var hm = minOfDay(t); if (hm >= 22 * 60 || hm < 6 * 60) { el.innerHTML = ""; el.style.background = "#000"; el.classList.remove("waking"); el.hidden = false; document.body.classList.add("calm"); S.wasAsleep = true; return; }
+      S.wasAsleep = true;
+      var mi = Math.floor(t / 60000), nx = nextServiceText(f, t);
+      el.innerHTML = '<div class="dimc" style="transform:translate(' + ((mi * 37) % 120 - 60) + "px," + ((mi * 53) % 80 - 40) + 'px)"><div class="dim-t">' + hhmm(t) + '</div><div class="dim-n">' + esc(churchName()) + (nx ? " · " + esc(nx) : "") + "</div></div>";
+      el.style.background = "#000"; el.hidden = false; document.body.classList.add("calm"); return;
+    }
+    var black = f && S.screen === "hall" && !S.menu && !S.dock && (S.cover === "dark" || f.screen.black || nightSleep(f, t) || (S.live && S.live.mode === "blackout"));
+    var logo = f && S.screen === "hall" && !S.menu && S.live && S.live.mode === "logo";
+    if (!black && !logo) {
+      // morning wake: the black lifts slowly with a warm light instead of snapping on
+      if (S.wasAsleep && !el.hidden) {
+        S.wasAsleep = false; el.innerHTML = '<div class="wake-g">' + esc(greeting(t)) + "</div>"; el.classList.add("waking");
+        setTimeout(function () { if (el.classList.contains("waking")) { el.hidden = true; el.classList.remove("waking"); } }, 4200);
+        document.body.classList.remove("calm"); return;
+      }
+      S.wasAsleep = false;
+      if (!el.classList.contains("waking")) el.hidden = true;
+      document.body.classList.remove("calm"); return;
+    }
+    el.classList.remove("waking");
+    document.body.classList.add("calm");
+    el.innerHTML = logo ? logoHtml("logo-big") : (nightSleep(f, t) ? '<div class="zz">' + esc(churchName()) + " · нічний режим до " + esc(f.screen.night_sleep.to) + "</div>" : "");
+    el.style.background = logo ? "radial-gradient(1200px 800px at 50% 50%, #141b33, #000 70%)" : "#000";
+    el.hidden = false;
+  }
+
+  // ------------------------------------------------------------------ hall
+  var H = { deck: [], idx: 0, key: null, until: 0, t: null, sig: "" };
+  function renderHall(force) {
+    if (S.screen !== "hall") return;
+    var main = $("main"), f = S.feed, t = now();
+    if (S.phase === "pairing" || S.phase === "boot" && !f) { renderPair(); return; }
+    if (S.phase === "revoked") { renderRevoked(); return; }
+    if (!f) { renderPair(); return; }
+    if (tourOn()) {
+      document.body.classList.remove("s-calm", "s-pres", "s-presfull", "s-quiz");
+      renderChrome();
+      if (H.sig !== "tour") { H.sig = "tour"; showSlide(tourHtml(f), "tour", true); }
+      setH($("foot"), '<div class="dots"></div><div class="hint"><span class="key">OK</span>Почати</div>');
+      return;
+    }
+    var cm = !S.live && !S.cover ? calmMoment(f, phaseInfo(f, t), t) : null;
+    document.body.classList.toggle("s-calm", !!cm || S.cover === "supper" || S.cover === "prayer");
+    renderChrome();
+    if (S.cover && S.cover !== "dark") {
+      H.sig = "cover:" + S.cover;
+      var chtml = coverHtml(S.cover, f, t);
+      showSlide(chtml, "cover:" + S.cover, chtml !== H.coverHtml); H.coverHtml = chtml;
+      setH($("foot"), '<div class="dots"></div>' + footHint());
+      return;
+    }
+    if (cm) {
+      H.sig = "calm:" + cm;
+      var mh = cm === "supper" ? supperHtml(f) : offeringHtml(f);
+      showSlide(mh, "calm:" + cm, mh !== H.coverHtml); H.coverHtml = mh;
+      setH($("foot"), '<div class="dots"></div>' + footHint());
+      return;
+    }
+    if (S.live && S.live.mode === "live" && S.live.kind !== "other" && !(role() === "kids" && (S.live.kind === "song" || S.live.kind === "scripture")) && !(layout() === "foyer" && S.live.kind === "song")) {
+      H.sig = "live:" + S.live.rev;
+      var lh = liveHtml(S.live);
+      showSlide(lh, "live" + S.live.rev + ":" + S.live.sub_index, force || lh !== H.liveHtml); H.liveHtml = lh;
+      setH($("foot"), '<div class="dots"></div>' + footHint());
+      return;
+    }
+    var hx = hallExtra(f, t);
+    var presOn = !!(hx && /^pres:/.test(hx.key));
+    document.body.classList.toggle("s-pres", presOn && !S.prefs.presFull);
+    document.body.classList.toggle("s-presfull", presOn && !!S.prefs.presFull);
+    document.body.classList.toggle("s-quiz", !!(hx && hx.quiz));
+    if (hx) {
+      H.sig = "ex:" + hx.key;
+      if (hx.keep) { showSlide(hx.html, hx.key, false); if (hx.quiz) patchQuiz(hx.quiz); } else { showSlide(hx.html, hx.key, force || hx.html !== H.exHtml); H.exHtml = hx.html; }
+      setH($("foot"), '<div class="dots"></div>' + footHint());
+      return;
+    }
+    var ph = phaseInfo(f, t);
+    var deck = buildDeck(f, ph, t);
+    var sig = ph.phase + ":" + deck.map(function (d) { return d.key; }).join(",");
+    // a new deck (a minute ticked, news arrived) must not pull the slide away while the «Пісня №» capsule is in use
+    if (sig !== H.sig && (S.capFocus || S.quick) && H.deck.length) { renderDots(); return; }
+    if (sig !== H.sig) { H.sig = sig; H.deck = deck; var sy = syncedIdx(deck, t); if (Q.slide) for (var qi = 0; qi < deck.length; qi++) if (deck[qi].kind === Q.slide) sy = { idx: qi, until: t + 600000 }; H.idx = sy.idx; H.until = sy.until; force = true; }
+    if (force) showSlide(slideHtml(H.deck[H.idx], ph, t), H.deck[H.idx].key, true);
+    H.key = H.deck[H.idx].key;
+    renderDots();
+  }
+  function nextSlide(dir) {
+    if (!H.deck.length) return;
+    H.idx = (H.idx + (dir || 1) + H.deck.length) % H.deck.length;
+    H.until = now() + H.deck[H.idx].ms; H.key = H.deck[H.idx].key;
+    var ph = phaseInfo(S.feed, now());
+    showSlide(slideHtml(H.deck[H.idx], ph, now()), H.key, true);
+    renderDots();
+  }
+  function renderDots() {
+    var n = H.deck.length, h = "";
+    if (n > 1) for (var i = 0; i < n; i++) h += '<div class="dot' + (i === H.idx ? ' on"><b id="dotbar"></b>' : '">') + "</div>";
+    if (setH($("foot"), '<div class="dots">' + h + "</div>" + footHint()) || H.dotKey !== H.idx + ":" + H.until) { H.dotKey = H.idx + ":" + H.until; animateDot(); }
+  }
+  function animateDot() {
+    var b = $("dotbar"); if (!b) return;
+    var d = H.deck[H.idx], left = Math.max(0, H.until - now());
+    // scaleX, not width: the bar fills on the compositor without a layout per frame
+    b.style.transition = "none"; b.style.transform = "scaleX(" + (1 - left / d.ms).toFixed(4) + ")";
+    b.offsetWidth; // restart
+    b.style.transition = "transform " + left + "ms linear"; b.style.transform = "scaleX(1)";
+  }
+  // KIOSK-TOUR-01: the first half-minute after pairing says which screen this is and which keys do what; any key
+  // closes it, «Підказки пульта» in Налаштування shows it again. MSX gets its colour keys (no arrows there)
+  var TOUR_MS = 25000;
+  function tourOn() { return !!S.tourUntil && Date.now() < S.tourUntil; }
+  function startTour(ms) {
+    S.tourUntil = Date.now() + ms; S.tourMs = ms;
+    clearTimeout(timers.tour); timers.tour = setTimeout(endTour, ms + 50);
+    if (S.screen === "hall") renderHall(true);
+  }
+  function endTour() { if (!S.tourUntil) return; S.tourUntil = 0; clearTimeout(timers.tour); if (S.screen === "hall") renderHall(true); }
+  function tourHtml(f) {
+    var sc = f && f.screen && f.screen.name ? f.screen.name : "Екран";
+    var keys = MSX
+      ? [['<span class="key">OK</span>', "Меню", "розклад, збірник, налаштування"], ['<span class="key">0–9</span>', "Пісня за номером", "наберіть номер зі збірника"], ['<span class="key kr">\u25CF</span><span class="key kg">\u25CF</span>', "Куплети", "червона назад, зелена вперед"]]
+      : [['<span class="key">OK</span>', "Меню", "розклад, збірник, налаштування"], ['<span class="key">\u25B2</span>', "Пісня за номером", "або цифри на пульті"], ['<span class="key">\u25C0 \u25B6</span>', "Куплети", "у пісні: назад і вперед"]];
+    var cells = keys.map(function (k) { return '<div><div class="tour-k">' + k[0] + "</div><b>" + k[1] + "</b><span>" + k[2] + "</span></div>"; }).join("");
+    var left = Math.max(0, S.tourUntil - Date.now()), whole = S.tourMs || TOUR_MS;
+    return '<div class="hello tour"><div class="hello-mark">' + ICON_CROSS + '</div><div class="eyebrow">Під\'єднано до Church UA</div><div class="h1" data-fit="92" data-min="52" data-w="1500" data-h="240">' + esc(sc) + " готовий</div>" +
+      '<div class="lead">Розклад, оголошення й пісні тепер приходять самі.<br>Вигляд змінюють у Church UA → Екрани.</div>' +
+      '<div class="hello-row">' + cells + "</div>" +
+      '<div class="tour-bar"><b style="animation-duration:' + Math.round(left) + "ms;transform:scaleX(" + (left / whole).toFixed(3) + ')"></b></div></div>';
+  }
+  function footHint() {
+    if (S.touch) return "";
+    if (S.cover && S.returnSong) return '<div class="hint"><span class="key">BACK</span>До пісні<span class="key">▼</span>Інша обкладинка</div>';
+    return '<div class="hint"><span class="key">OK</span>Меню<span class="key">▼</span>Обкладинки<span class="key">▲</span>Пісня за номером</div>';
+  }
+  var slideSeq = 0;
+  var PAR = 0;
+  function showSlide(html, key, force) {
+    var main = $("main"), cur = main.querySelector(".slide.on");
+    if (cur && cur.getAttribute("data-k") === key && !force) return;
+    if (cur && cur.getAttribute("data-k") === key) { cur.innerHTML = html; fitText(cur); return; }
+    var el = document.createElement("div");
+    el.className = "slide"; el.setAttribute("data-k", key); el.id = "s" + (++slideSeq); el.innerHTML = html;
+    // the next verse of the same song: the title row stays put and only the words cross-fade (300 ms, no flicker)
+    var ck = cur ? cur.getAttribute("data-k") || "" : "";
+    if (cur && /^song:/.test(key) && /^song:/.test(ck) && ck.split(":")[1] === key.split(":")[1]) { el.classList.add("sv"); cur.classList.add("sv"); }
+    main.appendChild(el); fitText(el);
+    // the background drifts a little with every new hall slide, slower than the words: a quiet parallax
+    if (!/^song:/.test(key) && !document.body.classList.contains("lite")) { PAR = (PAR + 1) % 4; document.body.style.setProperty("--par", String([0, -1, -2, -1][PAR])); }
+    var olds = main.querySelectorAll(".slide");
+    requestAnimationFrame(function () { requestAnimationFrame(function () {
+      el.classList.add("on");
+      for (var i = 0; i < olds.length; i++) if (olds[i] !== el) { olds[i].classList.remove("on"); olds[i].classList.add("off"); (function (o) { setTimeout(function () { if (o.parentNode) o.parentNode.removeChild(o); }, 1200); })(olds[i]); }
+    }); });
+  }
+  // shrink a lyric / verse block until it fits its box
+  function fitText(root) {
+    var els = root.querySelectorAll("[data-fit]");
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i], max = +el.getAttribute("data-fit"), minS = +(el.getAttribute("data-min") || 40), box = el.parentNode;
+      var limH = +(el.getAttribute("data-h") || box.clientHeight * 0.86), limW = el.getAttribute("data-w") ? +el.getAttribute("data-w") : 0;
+      // a portrait or narrow screen never lets the words run past its own edges
+      var rw = root.clientWidth || 0, rh = root.clientHeight || 0;
+      if (limW && rw) limW = Math.min(limW, rw - 24);
+      var portraitWrap = /\blyr\b/.test(el.className) && rw && rh && rw < rh; if (portraitWrap) limW = rw + 1;
+      if (rh && el.getAttribute("data-h")) limH = rw < rh ? rh * 0.7 : Math.min(limH, rh * 0.82);
+      var s = Math.round(max * (1 + 0.1 * (S.prefs.ts || 0)) * (S.prefs.big ? 1.12 : 1));
+      if (/\b(lyr|scr-t)\b/.test(el.className)) { var need = rowFloor(); if (need > s) s = Math.min(need, Math.round(max * 1.35)); }
+      // lyrics keep their own line breaks while they can: the size is the largest at which every line fits
+      var keep = /\blyr\b/.test(el.className) && !(rw && rh && rw < rh);
+      if (keep) { el.style.whiteSpace = "pre"; el.style.width = "max-content"; el.style.maxWidth = "none"; }
+      el.style.fontSize = s + "px";
+      // a wrapping block is as wide as its box, so it only counts as too wide when a word spills out of it
+      if (!keep && limW) el.style.maxWidth = limW + "px";
+      var guard = 0, wide = function () { return keep ? limW && el.offsetWidth > limW : el.scrollWidth > el.clientWidth + 2; };
+      while (guard++ < 80 && s > minS && (el.scrollHeight > limH || wide())) { s -= 4; el.style.fontSize = s + "px"; }
+      if (keep) { el.style.width = ""; el.style.maxWidth = ""; if (s <= minS) el.style.whiteSpace = ""; }
+    }
+    shrinkLines(root);
+  }
+
+  function slideHtml(d, ph, t) {
+    var f = S.feed;
+    switch (d.kind) {
+      case "countdown": return countdownHtml(f, ph, t);
+      case "order": return orderHtml(f, ph, t);
+      case "week": return weekHtml(f, t);
+      case "events": return eventsHtml(f.events.slice(d.from, d.from + 3), "Події", "Найближчі події");
+      case "ann": return annHtml(f.announcements[d.i]) + (ph.phase === "before" && ph.start > t ? '<div class="ann-cd"><i></i>Служіння почнеться о ' + hhmm(ph.start) + " · через " + Math.max(1, Math.ceil((ph.start - t) / 60000)) + " хв</div>" : "");
+      case "give": return giveHtml(f.giving, f);
+      case "birthdays": return birthdaysHtml(f.birthdays);
+      case "prayers": return prayersHtml(f.prayers);
+      case "newcomer": return newcomerHtml(f.newcomer, f);
+      case "item": return itemHtml(d.item);
+      case "poll": return pollHtml(d.poll);
+      case "reading": var rd = readingToday(); return rd ? readingHtml(rd) : welcomeHtml(f, ph, t);
+      case "guest": return guestHtml(f) || welcomeHtml(f, ph, t);
+      case "glance": return glanceHtml(f, t) || welcomeHtml(f, ph, t);
+      case "closing": return closingHtml(f, t);
+      case "celebrate": return celList().length ? celebrateHtml(celList()) : welcomeHtml(f, ph, t);
+      case "stream": return stream() ? streamSlideHtml(stream()) : welcomeHtml(f, ph, t);
+      default: return welcomeHtml(f, ph, t);
+    }
+  }
+
+  function celList() { var c = S.extras && S.extras.celebrations; return Array.isArray(c) && S.prefs.celebrations !== "off" ? c : []; }
+  function glanceOn(f, t) { return upcomingServices(f, t, 1).length > 0; }
+  function glanceHtml(f, t) {
+    var u = upcomingServices(f, t, 1)[0]; if (!u) return "";
+    var when = u.d === 0 ? "Сьогодні" : u.d === 1 ? "Завтра" : cap(WD_LONG[u.s.weekday]);
+    var cards = [];
+    var c = city();
+    if (WX && c && WX.city === c[0] && Date.now() - WX.at < 3 * 3600000) cards.push('<div class="gl-c glass"><div class="gl-k">Погода · ' + esc(c[1] || c[0]) + '</div><div class="gl-v">' + (WX.t === 0 ? "0°" : (WX.t < 0 ? "−" : "+") + Math.abs(WX.t) + "°") + '</div><div class="gl-s">' + esc(cap(wxText(WX.code))) + "</div></div>");
+    var rd = readingToday();
+    var rr = rd && rd.day && rd.day.refs && rd.day.refs[0];
+    if (rr && rr.label) cards.push('<div class="gl-c glass"><div class="gl-k">Читаємо разом · день ' + rd.day.day + '</div><div class="gl-v sm">' + esc(rr.label) + '</div><div class="gl-s">' + esc(rd.plan || rd.group || "") + "</div></div>");
+    cards.push('<div class="gl-c glass"><div class="gl-k">Сьогодні</div><div class="gl-v sm">' + esc(cap(longDate(t))) + '</div><div class="gl-s">' + esc(seasonWord(t)) + "</div></div>");
+    return '<div class="glance"><div class="eyebrow">Найближче зібрання</div><div class="gl-when">' + esc(when) + " · " + esc(trimTime(u.s.start_time)) + '</div><div class="h1" data-fit="110" data-min="60" data-h="260">' + esc(sc(u.s.title)) + '</div><div class="gl-row">' + cards.join("") + "</div></div>";
+  }
+  // seasons only from nature, never from holidays
+  function seasonWord(t) { var m = new Date(t).getMonth(); return m === 11 || m < 2 ? "Зима" : m < 5 ? "Весна" : m < 8 ? "Літо" : "Осінь"; }
+  // a quiet tint of the season in the background (from nature only: frost, new leaves, sun, falling leaves)
+  // the room's light follows the day and the weather outside: frost and snow, rain, fog, sun rays, night stars.
+  // «Тихо живий» keeps it faint; «Кінематографічний» makes it fuller. Songs, prayer and the Supper stop it.
+  function motion() { return S.prefs.motion === "cine" ? "cine" : "calm"; }
+  function wxKind() {
+    var c = WX && Date.now() - WX.at < 3 * 3600000 ? WX.code : null, h = minOfDay(now()) / 60, night = h < 6.5 || h >= 19;
+    if (Q.wx) return Q.wx;
+    if (c == null) return night ? "stars" : "";
+    if ((c >= 71 && c <= 77) || c === 85 || c === 86) return "snow";
+    if ((c >= 51 && c <= 67) || (c >= 80 && c <= 82) || c >= 95) return "rain";
+    if (c === 45 || c === 48) return "fog";
+    if (night) return c <= 2 ? "stars" : "";
+    return c <= 1 ? "sun" : c <= 3 ? "cloud" : "";
+  }
+  var AMB = "";
+  function applyAmbient() {
+    var b = document.body, h = minOfDay(now()) / 60, tod = h < 6 ? "night" : h < 11 ? "morning" : h < 17 ? "day" : h < 21 ? "evening" : "night";
+    ["morning", "day", "evening", "night"].forEach(function (x) { b.classList.toggle("tod-" + x, x === tod); });
+    b.classList.toggle("motion-cine", motion() === "cine");
+    var k = wxKind(), sig = k + ":" + motion() + ":" + (S.prefs.lite ? 1 : 0) + ":" + (document.body.classList.contains("fx-low") ? 1 : 0);
+    if (sig === AMB) return; AMB = sig;
+    var el = $("wxfx"); if (!el) return;
+    // a few well-placed pieces read as weather; more only costs frames on a TV stick
+    var n = { snow: 22, rain: 22, stars: 18, sun: 2, fog: 2, cloud: 2 }[k] || 0;
+    if (motion() !== "cine" && k !== "sun" && k !== "fog" && k !== "cloud") n = Math.ceil(n * 0.55);
+    if (document.body.classList.contains("fx-low")) n = Math.ceil(n / 2);
+    var out = "";
+    for (var i = 0; i < n; i++) {
+      var x = (i * 41 + 7) % 100, d, dl, sz;
+      if (k === "snow") { d = 14 + (i * 7) % 12; dl = -((i * 3.1) % d); sz = 4 + (i * 3) % 7; out += '<i class="sn" style="left:' + x + "%;width:" + sz + "px;height:" + sz + "px;animation-duration:" + d + "s;animation-delay:" + dl.toFixed(1) + 's"></i>'; }
+      else if (k === "rain") { d = 1.1 + (i * 0.13) % 0.9; dl = -((i * 0.37) % d); out += '<i class="rn" style="left:' + x + "%;animation-duration:" + d.toFixed(2) + "s;animation-delay:" + dl.toFixed(2) + 's"></i>'; }
+      else if (k === "stars") { var y = (i * 29 + 13) % 70; d = 3 + (i * 7) % 6; out += '<i class="st" style="left:' + x + "%;top:" + y + "%;animation-duration:" + d + "s;animation-delay:-" + (i % 5) + 's"></i>'; }
+      else out += '<i class="' + k + i + '"></i>';
+    }
+    el.className = "wxfx wx-" + (k || "none");
+    el.innerHTML = out;
+  }
+  function applySeason() { var m = new Date(now()).getMonth(), k = m === 11 || m < 2 ? "winter" : m < 5 ? "spring" : m < 8 ? "summer" : "autumn"; var b = document.body; ["winter", "spring", "summer", "autumn"].forEach(function (x) { b.classList.toggle("season-" + x, x === k); }); }
+  function greeting(t) { var m = minOfDay(t); return m < 300 ? "Мир вам" : m < 720 ? "Доброго ранку" : m < 1080 ? "Доброго дня" : "Доброго вечора"; }
+  // after a gathering: a warm goodbye with the next gatherings, and where to find the week's news
+  function closingHtml(f, t) {
+    var up = upcomingServices(f, t, 3);
+    var row = up.map(function (x, k) {
+      var when = x.d === 0 ? "Сьогодні" : x.d === 1 ? "Завтра" : cap(WD_LONG[x.s.weekday]);
+      return '<div class="wl-c glass' + (k === 0 ? " first" : "") + '"><div class="wl-w">' + esc(when) + '</div><div class="wl-t">' + esc(trimTime(x.s.start_time)) + '</div><div class="wl-n">' + esc(sc(x.s.title)) + "</div></div>";
+    }).join("");
+    var url = f.congregation.slug ? ORIGIN + "/c/" + encodeURIComponent(f.congregation.slug) : null;
+    return '<div class="welcome wl closing"><div class="eyebrow">Дякуємо, що були з нами</div><div class="h1">' + (minOfDay(t) >= 1080 ? "Доброго вечора і миру вам!" : "Гарного тижня!") + '</div><div class="lead" style="margin-top:20px">' +
+      (up.length ? "Чекаємо на вас знову" : esc(f.congregation.name)) + "</div>" + (row ? '<div class="wl-row">' + row + "</div>" : "") +
+      (url ? '<div class="cl-url"><span>Розклад і новини церкви</span><b>' + esc(url.replace(/^https?:\/\//, "")) + "</b></div>" : "") + "</div>";
+  }
+  function welcomeHtml(f, ph, t) {
+    var v = f.verse;
+    var ey = ph.phase === "after" ? "Дякуємо, що були з нами" : greeting(t);
+    if (v && v.text) return '<div class="welcome"><div class="eyebrow">' + esc(ey) + '</div><div class="rule"></div><div class="verse-t" data-fit="120" data-min="48" data-h="620">«' + esc(typeset([v.text])[0]) + '»</div><div class="verse-r">' + esc(v.reference) + "</div></div>";
+    if (v) return '<div class="welcome"><div class="eyebrow">' + esc(ey) + '</div><div class="h1">Вірш тижня</div><div class="verse-t">' + esc(v.reference) + "</div></div>";
+    var up = upcomingServices(f, t, 3);
+    var row = up.length ? '<div class="wl-row">' + up.map(function (x, k) {
+      var when = x.d === 0 ? "Сьогодні" : x.d === 1 ? "Завтра" : WD_LONG[x.s.weekday];
+      return '<div class="wl-c glass' + (k === 0 ? " first" : "") + '"><div class="wl-w">' + esc(when) + '</div><div class="wl-t">' + esc(trimTime(x.s.start_time)) + '</div><div class="wl-n">' + esc(sc(x.s.title)) + "</div></div>";
+    }).join("") + "</div>" : "";
+    return '<div class="welcome wl"><div class="eyebrow">' + esc(ey) + '</div><div class="h1">Ласкаво просимо!</div><div class="lead" style="margin-top:20px">' + esc(f.congregation.name) + "</div>" + row + "</div>";
+  }
+  function upcomingServices(f, t, n) {
+    var nw = f.next_week; if (!nw || !nw.services || !nw.services.length) return [];
+    var today = wdIdx(t), m = minOfDay(t);
+    return nw.services.map(function (s) { var d = (s.weekday - today + 7) % 7, sm = toMin(s.start_time); if (d === 0 && sm <= m) d = 7; return { k: d * 1440 + sm, s: s, d: d }; })
+      .sort(function (a, b) { return a.k - b.k; }).slice(0, n);
+  }
+  function nextServiceText(f, t) {
+    var nw = f.next_week; if (!nw || !nw.services.length) return "";
+    var today = wdIdx(t), m = minOfDay(t), best = null;
+    nw.services.forEach(function (s) { var d = (s.weekday - today + 7) % 7, sm = toMin(s.start_time); if (d === 0 && sm <= m) d = 7; var k = d * 1440 + sm; if (!best || k < best.k) best = { k: k, s: s, d: d }; });
+    if (!best) return "";
+    var when = best.d === 0 ? "Сьогодні" : best.d === 1 ? "Завтра" : WD_LONG[best.s.weekday];
+    return "Наступне служіння: " + when + " о " + trimTime(best.s.start_time) + " · " + best.s.title;
+  }
+
+  function countdownHtml(f, ph, t) {
+    var o = f.order_of_service, left = Math.max(0, ph.start - t), mm = Math.floor(left / 60000), ss = Math.floor(left % 60000 / 1000);
+    var frac = 1 - left / LEAD_BEFORE_MS, R = 56, C = 2 * Math.PI * R;
+    var items = (o.items || []).slice(0, 4).map(function (it, i) { return '<div class="oi"><div class="n">' + pad2(i + 1) + '</div><div class="t"><b>' + esc(it.title || kindLabel(it.kind)) + "</b>" + (it.subtitle ? "<span>" + esc(it.subtitle) + "</span>" : "") + "</div></div>"; }).join("");
+    return '<div class="cd' + (left < 300000 ? " cd-big" : "") + '"><div class="cd-l"><div class="eyebrow">Служіння починається через</div><div class="cd-n' + (left < 60000 ? " last" : "") + (left < 300000 ? " final" : "") + '" id="cdn">' + cdFmt(left) + '</div><div class="h2">' + esc(sc(o.title)) + '</div><div class="lead" style="margin-top:18px">Початок о ' + hhmm(ph.start) + (o.communion ? " · Спомин (Вечеря Господня)" : "") + "</div></div>" +
+      '<div class="cd-r glass"><div style="display:flex;align-items:center;margin-bottom:20px"><div class="ring"><svg viewBox="0 0 132 132"><circle cx="66" cy="66" r="' + R + '" stroke="rgba(255,255,255,.1)" stroke-width="8" fill="none"/><circle id="cdring" cx="66" cy="66" r="' + R + '" stroke="url(#rg)" stroke-width="8" fill="none" stroke-linecap="round" stroke-dasharray="' + C + '" stroke-dashoffset="' + (C * (1 - clamp(frac, 0, 1))) + '"/><defs><linearGradient id="rg"><stop offset="0" style="stop-color:var(--gold2,#F7E2AE)"/><stop offset="1" style="stop-color:var(--gold,#D9A94F)"/></linearGradient></defs></svg></div><div style="margin-left:28px"><div class="eyebrow soft">Порядок служіння</div><div class="h3" style="margin-top:6px">Що на нас чекає</div></div></div>' +
+      '<div class="order-list" style="padding:0">' + items + "</div></div></div>";
+  }
+  function cdFmt(left) { return pad2(Math.floor(left / 60000)) + '<small>хв</small>' + pad2(Math.floor(left % 60000 / 1000)) + '<small>с</small>'; }
+  function tickCountdown() {
+    var el = $("cdn"); if (!el || !S.feed) return;
+    var ph = phaseInfo(S.feed, now()); if (ph.phase !== "before") return;
+    var left = Math.max(0, ph.start - now());
+    el.innerHTML = cdFmt(left);
+    el.className = "cd-n" + (left < 60000 ? " last" : "") + (left < 300000 ? " final" : "") + (left > 0 && left <= 10000 ? " flip" + (Math.floor(left / 1000) % 2 ? " f2" : "") : "");
+    // the last five minutes: the order steps aside and the time takes the whole screen, with a soft gold glow
+    var cd = el.parentNode && el.parentNode.parentNode; if (cd && cd.classList) cd.classList.toggle("cd-big", left < 300000);
+    var r = $("cdring"); if (r) { var C = 2 * Math.PI * 56; r.setAttribute("stroke-dashoffset", C * (1 - clamp(1 - left / LEAD_BEFORE_MS, 0, 1))); }
+  }
+  var KIND_UK = { song: "Пісня", hymn: "Пісня", worship: "Хвала", scripture: "Читання", reading: "Читання", sermon: "Проповідь", prayer: "Молитва", communion: "Спомин", lords_supper: "Спомин", announcement: "Оголошення", announcements: "Оголошення", offering: "Пожертва", giving: "Пожертва", welcome: "Привітання", benediction: "Заключна молитва", testimony: "Свідчення", baptism: "Хрещення", video: "Відео", children: "Діти" };
+  function kindLabel(k) { return KIND_UK[k] || ""; }
+  function orderCurrent(o, ph, t) {
+    var items = o.items || [], d = orderDurationMs(items);
+    if (!d || t < ph.start) return -1;
+    var el = t - ph.start, acc = 0;
+    for (var i = 0; i < items.length; i++) { acc += (items[i].duration_seconds || 0) * 1000; if (el < acc) return i; }
+    return items.length - 1;
+  }
+  function orderHtml(f, ph, t) {
+    var o = f.order_of_service, items = o.items || [], cur = orderCurrent(o, ph, t);
+    var from = Math.max(0, Math.min(cur - 1, items.length - 5)), rows = "";
+    for (var i = from; i < Math.min(items.length, from + 5); i++) {
+      var it = items[i];
+      rows += '<div class="oi ' + (i < cur ? "done" : i === cur ? "now" : "") + '"><div class="n">' + pad2(i + 1) + '</div><div class="t"><b>' + esc(it.title || kindLabel(it.kind) || "—") + "</b>" + (it.subtitle || it.reference ? "<span>" + esc([it.subtitle, it.reference].filter(Boolean).join(" · ")) + "</span>" : "") + '</div><div class="k">' + esc(kindLabel(it.kind)) + "</div></div>";
+    }
+    var left = Math.max(0, Math.round((ph.end - t) / 60000));
+    return '<div class="order"><div class="order-l">' + (o.is_live ? '<div><span class="livebadge"><i></i>НАЖИВО</span></div>' : '<div><span class="livebadge now"><i></i>ЗАРАЗ ІДЕ</span></div>') +
+      '<div class="h1" style="font-size:80px">' + esc(sc(o.title)) + '</div><div class="lead" style="margin-top:20px">Почалося о ' + hhmm(ph.start) + "<br>" + (left > 0 ? "Ще приблизно " + left + " хв" : "Завершуємо") + "</div>" + (o.communion ? '<div class="lead gold" style="margin-top:20px">Сьогодні Спомин</div>' : "") + "</div>" +
+      '<div class="order-list">' + (rows || '<div class="lead">Порядок служіння ще не додано</div>') + "</div></div>";
+  }
+
+  function weekCells(f, t) {
+    var nw = f.next_week || { services: [], events: [] }, out = [];
+    for (var d = 0; d < 7; d++) {
+      var ms = t + d * 86400000, wi = wdIdx(ms), key = dayKey(ms), rows = [];
+      nw.services.forEach(function (s) { if (s.weekday === wi) rows.push({ time: trimTime(s.start_time), title: s.title, ev: false, sort: toMin(s.start_time) }); });
+      (nw.events || []).forEach(function (e) { var st = Date.parse(e.starts_at); if (dayKey(st) === key) rows.push({ time: hhmm(st), title: e.title, ev: true, sort: minOfDay(st) }); });
+      rows.sort(function (a, b) { return a.sort - b.sort; });
+      out.push({ wi: wi, day: dayNum(ms), today: d === 0, rows: rows });
+    }
+    return out;
+  }
+  function weekHtml(f, t) {
+    var cells = weekCells(f, t).map(function (c) {
+      var nowM = minOfDay(t);
+      var rows = c.rows.slice(0, 3).map(function (r) {
+        var st = "", dm = r.sort - nowM;
+        if (c.today && dm > 0 && dm <= 180) st = '<em class="ws-in">через ' + (dm >= 60 ? Math.floor(dm / 60) + " год " + (dm % 60 ? dm % 60 + " хв" : "") : dm + " хв") + "</em>";
+        else if (c.today && dm <= 0 && dm > -90) st = '<em class="ws-now"><i></i>Зараз</em>';
+        return '<div class="ws' + (r.ev ? " ev" : "") + (st ? " hot" : "") + '"><b>' + esc(r.time) + "</b><span>" + esc(sc(r.title)) + "</span>" + st + "</div>";
+      }).join("");
+      var nr = Math.min(c.rows.length, 3);
+      return '<div class="wd glass' + (c.today ? " today" : "") + (!rows && !c.today ? " mt" : "") + (nr ? " n" + nr : "") + '"><div><div class="wd-h">' + (c.today ? "Сьогодні" : WD_SHORT[c.wi]) + '</div><div class="wd-d">' + c.day + "</div></div>" + (rows || '<div class="wd-empty">Немає зібрань</div>') + "</div>";
+    }).join("");
+    // an optional giving QR in the free corner of the header (Налаштування → «QR пожертви на розкладі»)
+    var gu = S.prefs.weekgive !== false && giveUrl(f), gv = S.prefs.weekgive === "side" || S.prefs.weekgive === "top" ? S.prefs.weekgive : "band";
+    var camp = f.giving && f.giving.campaigns && f.giving.campaigns[0], pct = camp && camp.goal_amount ? clamp(100 * camp.current_amount / camp.goal_amount, 0, 100) : 0;
+    var campHtml = camp ? '<div class="wg-camp"><div class="wg-camp-h">' + esc(camp.title) + "<span>" + money(camp.current_amount) + (camp.goal_amount ? " / " + money(camp.goal_amount) : "") + "</span></div>" + (camp.goal_amount && S.prefs.givebar !== false ? '<div class="bar"><b style="width:' + pct.toFixed(1) + '%"></b></div>' : "") + "</div>" : "";
+    var gq = "";
+    if (gu && gv === "top") gq = '<div class="wk-give"><div class="qr">' + qrSvg(gu, 132) + '</div><div class="wk-give-t"><b>Пожертва онлайн</b><span>Наведіть камеру телефону</span></div></div>';
+    if (gu && gv === "side") gq = '<div class="wg-side glass"><div class="eyebrow">Пожертва</div><div class="wg-h">Підтримати служіння</div><div class="qr">' + qrSvg(gu, 260) + '</div><div class="wg-s">Наведіть камеру телефону</div>' + campHtml + "</div>";
+    if (gu && gv === "band") gq = '<div class="wg-band glass"><div class="qr">' + qrSvg(gu, 236) + '</div><div class="wg-band-t"><div class="eyebrow">Пожертва онлайн</div><div class="wg-h">Підтримати служіння</div><div class="wg-s">Наведіть камеру телефону на код</div></div>' + (campHtml || bandWord(f)) + "</div>";
+    var head = '<div class="eyebrow">Розклад</div><div class="h2">Цього тижня в церкві</div>';
+    if (gv === "side" && gq) return '<div class="week wk-side"><div class="wk-main">' + head + '<div class="week-grid">' + cells + "</div></div>" + gq + "</div>";
+    return '<div class="week' + (gq ? " wk-" + gv : "") + '">' + (gv === "top" ? gq : "") + head + '<div class="week-grid">' + cells + "</div>" + (gv === "band" ? gq : "") + "</div>";
+  }
+  // the band's right side when no campaign runs: the church's own giving note, or 2 Cor 9:7
+  function bandWord(f) {
+    var sub = f.giving && f.giving.subtitle;
+    return '<div class="wg-word">' + (sub ? esc(sub) : "«Кожен давай, як серце твоє призволяє, не в смутку й не з примусу, бо Бог любить того, хто з радістю дає!»<span>2 Коринтян 9:7</span>") + "</div>";
+  }
+  var CAT_UK = { service: "Служіння", worship: "Хвала", youth: "Молодь", children: "Діти", kids: "Діти", family: "Сім'я", women: "Сестри", men: "Брати", outreach: "Євангелізація", study: "Вивчення", bible_study: "Вивчення Біблії", prayer: "Молитва", meeting: "Зустріч", conference: "Конференція", camp: "Табір", concert: "Концерт", singing: "Вечір співу" };
+  // no cover: a quiet pattern tinted by kind of event (ph-d still carries the date)
+  var CAT_ART = { service: "sv", worship: "sv", prayer: "sv", youth: "yo", children: "yo", kids: "yo", family: "yo", women: "fe", men: "fe", meeting: "fe", study: "st", bible_study: "st", conference: "st", outreach: "ou", camp: "ou", concert: "si", singing: "si" };
+  function eventsHtml(list, ey, title) {
+    var cards = list.map(function (e) {
+      var st = Date.parse(e.starts_at), cat = CAT_UK[e.category] || "";
+      var cv = e.cover_image_url ? '<div class="cv" style="background-image:url(\'' + esc(e.cover_image_url) + '\')"></div>' : '<div class="cv ph c-' + (CAT_ART[e.category] || "x") + '"><div class="ph-d">' + dayNum(st) + "<span>" + esc(monthShort(st)) + "</span></div></div>";
+      return '<div class="evc glass">' + cv + (cat ? '<div class="cat">' + esc(cat) + "</div>" : "") + '<div class="bd"><div class="date-chip">' + (e.cover_image_url ? "<b>" + dayNum(st) + "</b><span>" + esc(monthShort(st)) + " · " : "<span>") + WD_SHORT[wdIdx(st)] + " " + hhmm(st) + "</span></div><h3 data-fit=44 data-min=30 data-h=150>" + esc(typeset([sc(e.title)])[0]) + "</h3>" + (e.location ? "<p>" + esc(e.location) + "</p>" : "") + "</div></div>";
+    }).join("");
+    return '<div class="events"><div class="eyebrow">' + esc(ey) + '</div><div class="h2">' + esc(title) + '</div><div class="ev-row">' + cards + "</div></div>";
+  }
+  function annHtml(a) {
+    if (!a) return "";
+    return '<div class="ann">' + (a.cover_image_url ? '<div class="pic" style="background-image:url(\'' + esc(a.cover_image_url) + '\')"></div>' : "") +
+      '<div class="tx"><div class="eyebrow">Оголошення</div><div class="h1" data-fit="96" data-min="56" data-h="380">' + esc(sc(a.title)) + "</div>" + (a.excerpt ? '<div class="lead" style="margin-top:32px">' + esc(a.excerpt) + "</div>" : "") + "</div></div>";
+  }
+  function absUrl(u) { if (!u) return null; if (/^https:\/\//.test(u)) return u; if (u.charAt(0) === "/") return ORIGIN + u; return null; }
+  function giveUrl(f) { return absUrl(f.giving && f.giving.url) || (f.congregation.slug ? ORIGIN + "/c/" + encodeURIComponent(f.congregation.slug) : null); }
+  function giveHtml(g, f) {
+    var url = giveUrl(f);
+    var camps = (g.campaigns || []).slice(0, 2).map(function (c) {
+      var pct = c.goal_amount ? clamp(100 * c.current_amount / c.goal_amount, 0, 100) : 0;
+      return '<div class="camp glass"><div class="camp-h">' + esc(c.title) + "<span>" + money(c.current_amount) + (c.goal_amount ? " / " + money(c.goal_amount) : "") + "</span></div>" + (c.goal_amount && S.prefs.givebar !== false ? '<div class="bar"><b style="width:' + pct.toFixed(1) + '%"></b></div>' : "") + (c.end_date ? "<small>До " + esc(c.end_date.split("-").reverse().join(".")) + "</small>" : "") + "</div>";
+    }).join("");
+    return '<div class="give"><div class="tx"><div class="eyebrow">Пожертва</div><div class="h1">' + esc(g.button_label || "Підтримати служіння") + "</div>" + (g.subtitle ? '<div class="lead" style="margin-top:24px">' + esc(g.subtitle) + "</div>" : "") + camps + "</div>" + (url ? qrBlock(url, 400) : "") + "</div>";
+  }
+  function initials(b) { return (b.first_name || "?").charAt(0) + (b.last_initial || ""); }
+  function birthdaysHtml(list) {
+    var cards = list.slice(0, 3).map(function (b) {
+      return '<div class="bdc glass"><div class="av">' + esc(initials(b)) + "</div><b>" + esc(b.first_name + (b.last_initial ? " " + b.last_initial + "." : "")) + "</b><span>" + (b.is_today ? "Сьогодні!" : b.days_until === 1 ? "Завтра" : b.day + "." + pad2(b.month)) + "</span></div>";
+    }).join("");
+    return '<div class="people"><div class="eyebrow">Іменинники</div><div class="h1">Вітаємо з днем народження</div><div class="bd-row">' + cards + "</div></div>";
+  }
+  function prayersHtml(list) {
+    return '<div class="people"><div class="eyebrow">Молитовні потреби</div><div class="h2">Помолімося разом</div>' + list.slice(0, 2).map(function (p, i) { return '<div class="pr glass" style="animation-delay:' + (i * 6) + 's"><b>' + esc(p.title) + "</b>" + (p.body ? "<p>" + esc(p.body.slice(0, 220)) + "</p>" : "") + "</div>"; }).join("") + "</div>";
+  }
+  function newcomerHtml(n, f) {
+    var rows = [["Адреса", [n.address, n.city].filter(Boolean).join(", ")], ["Що взяти", n.what_to_bring], ["Чого чекати", n.expect], ["Діти", n.children], ["Парковка", n.parking], ["Одяг", n.dress]].filter(function (r) { return r[1]; }).slice(0, 4);
+    var url = f.congregation.slug ? ORIGIN + "/c/" + encodeURIComponent(f.congregation.slug) : null;
+    return '<div class="give"><div class="tx"><div class="eyebrow">Вперше у нас?</div><div class="h1">Раді знайомству!</div><div class="glass card" style="margin-top:40px">' + rows.map(function (r) { return '<div class="kv"><span>' + esc(r[0]) + "</span><b>" + esc(r[1]) + "</b></div>"; }).join("") + "</div></div>" + (url ? qrBlock(url, 340) : "") + "</div>";
+  }
+  function itemHtml(it) {
+    var p = it.payload;
+    if (it.kind === "pin_event") { var st = Date.parse(p.starts_at); return '<div class="item"><div class="eyebrow">Не пропустіть</div><div class="h1">' + esc(sc(p.title)) + "</div>" + (isFinite(st) ? '<div class="lead" style="margin-top:28px">' + esc(cap(longDate(st))) + " · " + hhmm(st) + (p.location ? " · " + esc(p.location) : "") + "</div>" : "") + "</div>"; }
+    if (it.kind === "pin_announcement") return '<div class="item"><div class="eyebrow">Оголошення</div><div class="h1">' + esc(sc(p.title)) + "</div>" + (p.excerpt ? '<div class="lead" style="margin-top:28px">' + esc(p.excerpt) + "</div>" : "") + "</div>";
+    if (it.kind === "note") return '<div class="item"><div class="eyebrow">' + esc(p.title || "До уваги") + '</div><div class="verse-t" style="font-style:normal" data-fit="104" data-min="44" data-h="640">' + esc(p.text) + "</div></div>";
+    if (it.kind === "celebration") { var c = { baptism: ["🕊", "Хрещення"], wedding: ["💍", "Весілля"], new_member: ["🤝", "Новий член церкви"] }[p.celebration] || ["✨", ""]; return '<div class="item"><div class="cel">' + c[0] + '</div><div class="eyebrow" style="margin-top:36px">' + esc(c[1]) + '</div><div class="h1">' + esc(p.name) + "</div>" + (p.line ? '<div class="lead" style="margin-top:24px">' + esc(p.line) + "</div>" : "") + "</div>"; }
+    if (it.kind === "volunteer") return '<div class="give"><div class="tx"><div class="eyebrow">Потрібна допомога</div><div class="h1" data-fit="104" data-min="56" data-h="300">' + esc(p.title) + '</div><div class="lead" style="margin-top:28px">Потрібно ще</div><div class="vol-n">' + p.needed + '</div><div class="lead">' + plural(p.needed, "людина", "людини", "людей") + "</div></div>" + qrBlock(ORIGIN + "/serving", 340) + "</div>";
+    return "";
+  }
+  function pollHtml(p) {
+    var url = p.code ? ORIGIN + "/poll/" + encodeURIComponent(p.code) : null;
+    var body = "";
+    if (p.kind === "questions") body = (p.questions || []).slice(0, 4).map(function (q) { return '<div class="q glass"><b>' + esc(q.text) + "</b><span>+" + (q.votes || 0) + "</span></div>"; }).join("") || '<div class="lead" style="margin-top:30px">Надсилайте запитання — ведучий покаже їх тут</div>';
+    else { var tot = Math.max(1, p.total || 0); body = (p.options || []).slice(0, 5).map(function (o) { var pc = 100 * (o.count || 0) / tot; return '<div class="opt"><div class="opt-h">' + esc(o.label) + "<span>" + Math.round(pc) + '%</span></div><div class="bar"><b style="width:' + pc.toFixed(1) + '%"></b></div></div>'; }).join(""); }
+    // POLL-AUDIENCE-01: a members-only poll says so, so guests know why the phone asks them to sign in
+    var who = p.audience === "members" ? (p.status === "open" ? " · голосують члени церкви" : " · голосували члени церкви") : "";
+    var state = p.status === "open" ? "Голосування триває · " + (p.total || 0) + " " + plural(p.total || 0, "голос", "голоси", "голосів") + who : "Голосування завершено · " + (p.total || 0) + " " + plural(p.total || 0, "голос", "голоси", "голосів") + who;
+    return '<div class="poll"><div class="tx"><div class="eyebrow">' + (p.kind === "questions" ? "Запитання із залу" : "Опитування") + '</div><div class="h2">' + esc(p.title) + '</div><div class="lead" style="margin:14px 0 10px;font-size:28px">' + state + "</div>" + body + "</div>" + (url && p.status === "open" ? qrBlock(url, 380) : "") + "</div>";
+  }
+  function qrBlock(url, size) {
+    return '<div style="display:flex;flex-direction:column;align-items:center"><div class="qr">' + qrSvg(url, size) + '</div><div class="qr-url">' + esc(url.replace(/^https:\/\//, "")) + "</div></div>";
+  }
+  function qrSvg(text, size) {
+    try {
+      var q = qrcode(0, "M"); q.addData(text); q.make();
+      var n = q.getModuleCount(), c = size / n, d = "";
+      for (var r = 0; r < n; r++) for (var x = 0; x < n; x++) if (q.isDark(r, x)) d += "M" + (x * c).toFixed(2) + " " + (r * c).toFixed(2) + "h" + c.toFixed(2) + "v" + c.toFixed(2) + "h-" + c.toFixed(2) + "z";
+      return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 ' + size + " " + size + '" shape-rendering="crispEdges"><path d="' + d + '" fill="#0b1022"/></svg>';
+    } catch (e) { return ""; }
+  }
+
+  function liveHtml(lv) {
+    if (lv.kind === "song") {
+      var st = sungFromSections(sections(wordsOnly(lv.lyrics || "")), lv.verse_plan);
+      var i = clamp(lv.sub_index || 0, 0, Math.max(0, st.length - 1)), s = st[i];
+      var pips = st.map(function (x, k) { return '<div class="pip' + (k === i ? " on" : x.chorus ? " ch" : "") + '"></div>'; }).join("");
+      return '<div class="live"><div class="meta"><span class="eyebrow soft">♪ ' + esc(lv.title || "") + "</span></div>" +
+        (s ? (s.label ? '<div class="lyr-l">' + esc(s.label) + "</div>" : "") + '<div class="lyr" data-fit="150" data-min="44" data-h="' + (document.body.classList.contains("s-live") ? 760 : 600) + '" data-w="1700">' + linesHtml(s.lines) + "</div>" : '<div class="h2">' + esc(lv.title || "") + "</div>") +
+        '<div class="pips">' + pips + "</div></div>";
+    }
+    if (lv.kind === "scripture") return scriptureHtml(lv.reference || lv.title || "", "Читаємо Писання");
+    if (lv.kind === "silence") return '<div class="live silence"><div class="glow"></div><div class="h2 serif" style="margin-top:20px;font-weight:500;font-style:italic">' + esc(lv.title || "Хвилина тиші") + "</div></div>";
+    if (lv.kind === "poll" && lv.poll) return pollHtml(lv.poll);
+    return '<div class="live">' + (lv.title ? '<div class="eyebrow">' + esc(lv.title) + "</div>" : "") + '<div class="lyr" style="font-family:var(--ui);font-weight:650" data-fit="84" data-min="40" data-h="700" data-w="1700">' + esc(lv.body || "") + "</div></div>";
+  }
+
+  // ------------------------------------------------------------------ 1.2: broadcast, lobby, sermon slides, quiz, celebrations
+  // One small poll (get_screen_extras) brings what changes during a service: the church's YouTube broadcast, the slide
+  // a preacher is showing from Church UA, a live quiz, and the week's birthdays, baptism days and anniversaries.
+  var EX_FAST_MS = 4000, EX_IDLE_MS = 30000;
+  function pollExtras() {
+    clearTimeout(timers.extras);
+    if (S.demo) return;
+    if (S.phase !== "active") { timers.extras = 0; return; }
+    rpc("get_screen_extras").then(function (r) {
+      var b = r.ok ? r.body : null, next = EX_IDLE_MS;
+      if (isObj(b) && b.status === "active" && isObj(b.extras)) {
+        var before = JSON.stringify(S.extras);
+        S.extras = b.extras; S.extrasAt = Date.now();
+        if (JSON.stringify(b.extras) !== before) { store.set("extras", { token: S.token, extras: b.extras, at: S.extrasAt }); if (S.screen === "hall") renderHall(); renderChrome(); }
+        next = b.extras.quiz && b.extras.quiz.state === "question" ? 2000 : b.extras.quiz || b.extras.presentation ? EX_FAST_MS : (b.extras.stream && b.extras.stream.status === "live" ? 15000 : EX_IDLE_MS);
+      } else if (r.net) next = 20000;
+      else if (r.status === 404) next = 10 * 60000; // this Church UA has no get_screen_extras yet: ask rarely
+      later("extras", pollExtras, next);
+    });
+  }
+  function ytWatch(id) { return "https://youtu.be/" + id; }
+  function ytThumb(id) { return "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg"; }
+  // the player page must have a web address for YouTube; the app serves it as https from inside the box
+  function playerSrc(o) {
+    var base = NATIVE ? "https://appassets.androidplatform.net/player.html" : "player.html";
+    return base + "?" + (o.list ? "list=" + encodeURIComponent(o.list) : "v=" + encodeURIComponent(o.v)) + "&mute=" + (S.ytSound || o.sound ? 0 : 1);
+  }
+  function videoHtml(o, label) {
+    var poster = o.v ? ' style="background-image:url(\'' + esc(ytThumb(o.v)) + '\')"' : "";
+    return '<div class="yt" data-yt="' + esc(o.v || o.list) + '"' + poster + '><div class="yt-w"><i></i>Підключаємо відео…</div><iframe class="yt-f" src="' + esc(playerSrc(o)) + '" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin" tabindex="-1"></iframe>' +
+      (label ? '<div class="yt-l"><i></i>' + esc(label) + "</div>" : "") + "</div>";
+  }
+  // the player page reports back: hide the poster once it plays; a video that cannot play gives way to the slides
+  window.addEventListener("message", function (e) {
+    var m = e.data; if (!isObj(m) || m.src !== "ekran-player") return;
+    var box = $("main").querySelector(".yt"), id = box && box.getAttribute("data-yt");
+    if (m.ev === "state" && m.s === 1 && box) { box.classList.add("playing"); S.ytPlaying = id; S.ytFail = 0; }
+    if (m.ev === "error" && box && !box.classList.contains("playing")) { var w = box.querySelector(".yt-w"); if (w) w.innerHTML = m.code === "offline" ? "Відео недоступне без інтернету" : "Це відео зараз не відтворюється"; box.classList.add("failed"); }
+    if (m.ev === "error" && (m.code === "offline" || m.code === "bad-id" || !/^PL|^UU|^OL|^RD/.test(id || ""))) { S.ytFail = Date.now(); S.ytPlaying = null; if (S.screen === "hall") renderHall(); }
+  });
+  function ytSound(on) {
+    S.ytSound = !!on; var fr = $("main").querySelectorAll(".yt-f");
+    for (var i = 0; i < fr.length; i++) try { fr[i].contentWindow.postMessage({ cmd: on ? "unmute" : "mute" }, "*"); } catch (x) { /* not ready */ }
+    toast(on ? "Звук відео увімкнено" : "Звук відео вимкнено");
+  }
+  function ytOk() { return !S.ytFail || Date.now() - S.ytFail > 600000; }
+  function stream() { var s = S.extras && S.extras.stream; return isObj(s) && s.video_id ? s : null; }
+  function streamLive() { var s = stream(); return s && s.status === "live" ? s : null; }
+  function streamPref() { var p = S.prefs.stream; return p === "video" || p === "off" ? p : "badge"; }
+  function lobbyOn(f, t) {
+    var id = S.prefs.lobby; if (!id || !/^[A-Za-z0-9_-]{12,64}$/.test(id)) return null;
+    var ph = phaseInfo(f, t).phase; return ph === "before" || ph === "during" ? null : id;
+  }
+  // what takes the whole hall right now, above the rotating slides (a Church UA live item still comes first)
+  function hallExtra(f, t) {
+    var x = S.extras || {};
+    var q = x.quiz;
+    if (isObj(q) && q.state && (q.state !== "ended" || (S.quizEndSeen || 0) + 120000 > Date.now() || !S.quizEndSeen)) {
+      if (q.state === "ended" && !S.quizEndSeen) S.quizEndSeen = Date.now();
+      if (q.state !== "ended") S.quizEndSeen = 0;
+      return { key: "quiz:" + q.id + ":" + q.state + ":" + q.index, html: quizHtml(q, t), keep: true, quiz: q };
+    }
+    var p = x.presentation;
+    if (isObj(p) && p.slides && p.slides.length) return { key: "pres:" + p.id + ":" + p.index, html: presHtml(p) };
+    var s = streamLive();
+    if (s && streamPref() === "video" && role() !== "kids" && ytOk()) return { key: "yt:" + s.video_id, html: videoHtml({ v: s.video_id }, "Наживо · " + (s.title || "Трансляція")), keep: true };
+    var lb = ytOk() ? lobbyOn(f, t) : null;
+    if (lb) return { key: "lobby:" + lb, html: lobbyHtml(f, t, lb), keep: true };
+    return null;
+  }
+  function lobbyHtml(f, t, id) {
+    var next = upcomingServices(f, t, 3).map(function (u) {
+      var when = u.d === 0 ? "Сьогодні" : u.d === 1 ? "Завтра" : cap(WD_LONG[u.s.weekday]);
+      return '<div class="lb-s"><b>' + esc(when) + " · " + esc(trimTime(u.s.start_time)) + "</b><span>" + esc(sc(u.s.title)) + "</span></div>";
+    }).join("");
+    var gu = giveUrl(f);
+    return '<div class="lobby"><div class="lb-v">' + videoHtml({ list: id }, "") + '</div><div class="lb-side glass"><div class="eyebrow">Найближчі зібрання</div>' + (next || '<div class="lead">Розклад з\'явиться тут</div>') +
+      (gu ? '<div class="lb-give"><div class="qr">' + qrSvg(gu, 190) + '</div><div><b>Підтримати служіння</b><span>Наведіть камеру телефону</span></div></div>' : "") + "</div></div>";
+  }
+  function streamSlideHtml(s) {
+    var live = s.status === "live", st = Date.parse(s.starts_at || "");
+    return '<div class="ytc"><div class="ytc-img"><div class="ytc-ph"></div><div class="ytc-pic" style="background-image:url(\'' + esc(ytThumb(s.video_id)) + '\')"></div>' + (live ? '<div class="ytc-live"><i></i>Наживо</div>' : "") + '</div><div class="ytc-t"><div class="eyebrow">' + (live ? "Трансляція зараз" : "Трансляція") + '</div><div class="h1" data-fit="96" data-min="56" data-h="300">' + esc(sc(s.title || "Служіння онлайн")) + '</div><div class="lead" style="margin-top:22px">' +
+      (live ? "Дивіться з телефону — наведіть камеру на код" : isFinite(st) ? "Початок о " + hhmm(st) + (st > Date.now() && st - Date.now() < 3600000 ? " · через " + Math.max(1, Math.round((st - Date.now()) / 60000)) + " хв" : "") + " на YouTube" : "На YouTube") + "</div></div>" + qrBlock(ytWatch(s.video_id), 300) + "</div>";
+  }
+  function presHtml(p) {
+    var sl = p.slides[0], img = sl.image_url ? '<div class="ps-img" style="background-image:url(\'' + esc(sl.image_url) + '\')"></div>' : "";
+    var body = String(sl.body || "").replace(/\r/g, "").trim();
+    var bullets = body.split(/\n+/).filter(Boolean);
+    var bodyHtml = bullets.length > 1 && bullets.length <= 7 ? '<ul class="ps-ul" data-fit="' + (img ? 60 : 76) + '" data-min="40" data-h="' + (sl.title ? 560 : 780) + '">' + bullets.map(function (b) { return "<li>" + esc(polish(b.replace(/^[-•*]\s*/, ""))) + "</li>"; }).join("") + "</ul>" : (body ? '<div class="ps-b" data-fit="' + (img ? 64 : 84) + '" data-min="34" data-h="' + (sl.title ? 560 : 780) + '">' + esc(polish(body)) + "</div>" : "");
+    var pre = p.slides[1] && p.slides[1].image_url ? '<link rel="prefetch" href="' + esc(p.slides[1].image_url) + '">' : "";
+    return '<div class="pres' + (img ? " has-img" : "") + '">' + img + '<div class="ps-t"><div class="eyebrow">' + esc(p.title || "Проповідь") + '</div>' + (sl.title ? '<div class="h1" data-fit="' + (img ? 100 : 124) + '" data-min="52" data-h="300">' + esc(polish(sl.title)) + "</div>" : "") + bodyHtml + '</div><div class="ps-n">' + (p.index + 1) + " / " + p.count + "</div>" + pre + "</div>";
+  }
+  var QZ_COL = ["#e5484d", "#3e63dd", "#f5a524", "#30a46c"], QZ_SH = ["▲", "◆", "●", "■"];
+  function quizChoices(q) { var c = q.question && q.question.choices; if (Array.isArray(c)) return c.map(function (x) { return isObj(x) ? (x.text || x.label || "") : String(x); }); return []; }
+  function quizCorrect(q) { var c = q.question && q.question.correct; if (Array.isArray(c)) return c; if (typeof c === "number") return [c]; if (isObj(c) && Array.isArray(c.indexes)) return c.indexes; return []; }
+  // the quiz is a game: shapes and colours like a game show, a live «answered» counter, a ticking ring,
+  // a dramatic reveal, streaks, a leaderboard that climbs and a podium with confetti
+  function quizShapes() { var o = '<div class="qz-bgs" aria-hidden="true">'; for (var i = 0; i < 8; i++) o += '<i class="qs' + (i % 4) + '" style="left:' + ((i * 13 + 4) % 96) + "%;animation-delay:-" + (i * 2.3).toFixed(1) + "s;animation-duration:" + (16 + (i * 3) % 9) + 's">' + QZ_SH[i % 4] + "</i>"; return o + "</div>"; }
+  function quizHtml(q, t) {
+    var join = ORIGIN + "/quiz-join/" + encodeURIComponent(q.pin || "");
+    if (q.state === "lobby") return '<div class="qz qz-lobby">' + quizShapes() + '<div class="tx"><div class="eyebrow">Вікторина · грайте з телефону</div><div class="h1" data-fit="110" data-min="60" data-h="260">' + esc(q.title || "Вікторина") + '</div><div class="qz-pin"><span>Код</span>' + esc(String(q.pin || "").replace(/^(\d{3})(\d{3})$/, "$1 $2")) + '</div><div class="qz-pl"><b class="bump" data-n="' + (q.players || 0) + '">' + (q.players || 0) + "</b> " + plural(q.players || 0, "гравець", "гравці", "гравців") + ' уже з нами · скануйте код камерою' + (q.audience === "anyone" ? ", можна без акаунта" : "") + '</div></div>' + qrBlock(join, 380) + "</div>";
+    var ch = quizChoices(q), ok = quizCorrect(q), reveal = q.state === "reveal" || q.state === "leaderboard" || q.state === "ended";
+    if (q.state === "leaderboard" || q.state === "ended") {
+      var all = q.top || [];
+      if (q.state === "ended") {
+        var top = all.slice(0, 3).map(function (p, i) { return '<div class="qz-p p' + (i + 1) + '"><div class="qz-m">' + (i + 1) + "</div><b>" + esc(p.name) + "</b><span>" + (p.score || 0) + "</span></div>"; }).join("");
+        return '<div class="qz qz-top cel">' + celFx(true) + '<div class="eyebrow">Підсумок вікторини</div><div class="h1">Вітаємо переможців!</div><div class="qz-podium">' + (top || '<div class="lead">Ще немає відповідей</div>') + "</div></div>";
+      }
+      var rows = all.slice(0, 5).map(function (p, i) { return '<div class="qz-r" style="animation-delay:' + (0.12 * (5 - i)).toFixed(2) + 's"><i>' + (i + 1) + "</i><b>" + esc(p.name) + "</b>" + (p.streak >= 3 ? '<em class="qz-fire">' + p.streak + " поспіль</em>" : "") + "<span>" + (p.score || 0) + "</span></div>"; }).join("");
+      return '<div class="qz qz-lb">' + quizShapes() + '<div class="eyebrow">Після питання ' + ((q.index || 0) + 1) + '</div><div class="h1">Таблиця лідерів</div><div class="qz-rows">' + (rows || '<div class="lead">Ще немає відповідей</div>') + "</div>" +
+        (q.hot ? '<div class="qz-hot"><b>' + esc(q.hot.name) + "</b> відповідає правильно " + q.hot.streak + " рази поспіль!</div>" : "") + "</div>";
+    }
+    var left = 0, total = q.seconds || 20, started = Date.parse(q.started_at || "");
+    if (isFinite(started)) left = Math.max(0, total - (t - started) / 1000);
+    var R = 54, C = 2 * Math.PI * R;
+    var ring = q.state === "question" && isFinite(started) ? '<div class="qz-ring' + (left <= 5 ? " hurry" : "") + '"><svg viewBox="0 0 128 128"><circle cx="64" cy="64" r="' + R + '" stroke="rgba(255,255,255,.12)" stroke-width="10" fill="none"/><circle cx="64" cy="64" r="' + R + '" stroke="#f7e2ae" stroke-width="10" fill="none" stroke-linecap="round" stroke-dasharray="' + C.toFixed(1) + '" style="animation-duration:' + total + "s;animation-delay:-" + (total - left).toFixed(1) + 's"/></svg><b id="qzleft" data-end="' + (started + total * 1000) + '">' + Math.ceil(left) + "</b></div>" : "";
+    var opts = ch.map(function (c, i) { var right = reveal && ok.indexOf(i) >= 0, dim = reveal && !right; return '<div class="qz-o' + (right ? " right" : "") + (dim ? " dim" : "") + '" style="--c:' + QZ_COL[i % 4] + ";animation-delay:" + (0.25 + i * 0.12).toFixed(2) + 's"><i>' + QZ_SH[i % 4] + "</i><span>" + esc(polish(c)) + "</span></div>"; }).join("");
+    var status = reveal ? (q.right != null ? '<div class="qz-st ok">Правильно відповіли: <b>' + q.right + "</b> з " + (q.answered || 0) + "</div>" : "") :
+      '<div class="qz-st">Відповіли: <b>' + (q.answered || 0) + "</b> з " + (q.players || 0) + "</div>";
+    return '<div class="qz qz-q' + (reveal ? " rv" : "") + '"><div class="qz-h"><span class="eyebrow">Питання ' + ((q.index || 0) + 1) + (q.count ? " з " + q.count : "") + "</span>" + (q.question && q.question.verse_ref ? '<span class="qz-ref">' + esc(q.question.verse_ref) + "</span>" : "") + status + "</div>" +
+      '<div class="qz-mid"><div class="h1" data-fit="96" data-min="48" data-h="300">' + esc(polish((q.question && q.question.prompt) || "")) + "</div>" + ring + '</div><div class="qz-grid">' + opts + "</div></div>";
+  }
+  function patchQuiz(q) {
+    var m = $("main"), st = m.querySelector(".slide.on .qz-st b"), pl = m.querySelector(".slide.on .qz-pl b");
+    if (st && q.state === "question" && st.textContent !== String(q.answered || 0)) { st.textContent = q.answered || 0; st.parentNode.lastChild.textContent = " з " + (q.players || 0); bump(st); }
+    if (pl && pl.textContent !== String(q.players || 0)) { pl.textContent = q.players || 0; bump(pl); }
+  }
+  function bump(el) { el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump"); }
+  // the ring's number counts down every second without rebuilding the page
+  setInterval(function () { var el = $("qzleft"); if (!el) return; var l = Math.max(0, Math.ceil((+el.getAttribute("data-end") - now()) / 1000)); if (String(l) !== el.textContent) { el.textContent = l; if (l <= 5) el.parentNode.classList.add("hurry"); } }, 250);
+  var CEL = { birthday: ["День народження", "З днем народження!"], baptism: ["Духовний день народження", "Зі днем хрещення!"], wedding: ["Річниця весілля", "З річницею весілля!"] };
+  function celName(c) {
+    var ln = c.last_name || (c.last_initial ? c.last_initial + "." : "");
+    return c.with_name ? c.first_name + " і " + c.with_name + (ln ? " " + ln : "") : c.first_name + (ln ? " " + ln : "");
+  }
+  function celWhen(c) { return c.is_today ? "Сьогодні" : c.days_until === 1 ? "Завтра" : c.day + " " + MONTHS_GEN[c.month - 1]; }
+  function celAv(c, cls) {
+    var ini = cls.indexOf("big") >= 0 && !c.with_name ? String(c.first_name || "").charAt(0).toUpperCase() : (String(c.first_name || "").charAt(0) + String(c.with_name ? c.with_name : c.last_name || c.last_initial || "").charAt(0)).toUpperCase();
+    var ph = c.photo && /^https:\/\//.test(c.photo) ? '<b style="background-image:url(\'' + esc(c.photo) + '\')"></b>' : "";
+    return '<div class="' + cls + " k-" + esc(c.kind) + '"><span>' + esc(ini) + "</span>" + ph + "</div>";
+  }
+  // a festive layer: one burst of confetti when the page arrives, then slow golden lights that keep rising
+  function celFx(burst) {
+    var cols = ["#f7e2ae", "#e8c27a", "#ffb3c7", "#9fd3ff", "#b9f0d4"], out = '<div class="fx" aria-hidden="true">';
+    for (var i = 0; i < 26; i++) {
+      var x = (i * 37 + 11) % 100, d = 9 + (i * 7) % 8, dl = -((i * 1.7) % d), sz = 6 + (i * 5) % 9;
+      out += '<i class="sp" style="left:' + x + "%;width:" + sz + "px;height:" + sz + "px;animation-duration:" + d + "s;animation-delay:" + dl.toFixed(1) + 's"></i>';
+    }
+    if (burst) for (var j = 0; j < 30; j++) {
+      var ang = j / 30 * Math.PI * 2, r = 380 + (j * 53) % 320;
+      out += '<i class="cf" style="--x:' + Math.round(Math.cos(ang) * r) + "px;--y:" + Math.round(Math.sin(ang) * r * 0.6 - 120) + "px;--r:" + (j * 47 % 360) + "deg;background:" + cols[j % 5] + ";animation-delay:" + (j % 6) * 0.04 + 's"></i>';
+    }
+    return out + "</div>";
+  }
+  function celebrateHtml(list) {
+    var today = list.filter(function (c) { return c.is_today; }), rest = list.filter(function (c) { return !c.is_today; });
+    if (today.length) {
+      var h = today[0], more = today.slice(1).concat(rest).slice(0, 4);
+      var heroAv = h.photo && /^https:\/\//.test(h.photo) ? celAv(h, "cav big") : '<div class="cav big k-' + esc(h.kind) + '"><div class="ch-d"><b>' + h.day + "</b><span>" + esc(MONTHS_GEN[h.month - 1]) + "</span></div></div>";
+      return '<div class="cel cel-hero">' + celFx(true) + '<div class="ch-l">' + heroAv + '</div><div class="ch-t"><div class="eyebrow">' + esc(CEL[h.kind][0]) + " · сьогодні</div>" +
+        '<div class="ch-h serif">' + esc(CEL[h.kind][1]) + '</div><div class="ch-n" data-fit="120" data-min="64" data-h="300">' + esc(celName(h)) + "</div>" +
+        (more.length ? '<div class="ch-more">' + more.map(function (c) { return '<div class="chm">' + celAv(c, "cav sm") + "<div><b>" + esc(celName(c)) + "</b><span>" + esc(CEL[c.kind][0]) + " · " + esc(celWhen(c)) + "</span></div></div>"; }).join("") + "</div>" : "") + "</div></div>";
+    }
+    var items = rest.slice(0, 6).map(function (c) {
+      return '<div class="cl glass k-' + esc(c.kind) + '">' + celAv(c, "cav") + '<div class="cl-x"><div class="cl-k">' + esc(CEL[c.kind][0]) + "</div><b>" + esc(celName(c)) + "</b><span>" + esc(celWhen(c)) + "</span></div></div>";
+    }).join("");
+    return '<div class="people cel cel-p">' + celFx(false) + '<div class="eyebrow">Цього тижня</div><div class="h1">Радіємо разом</div><div class="cl-row n' + Math.min(rest.length, 6) + '">' + items + "</div></div>";
+  }
+
+  // ------------------------------------------------------------------ screen covers (from the home TV's «Церква» tab)
+  var COVERS = [["auto", "Зал"], ["church", "Церква"], ["supper", "Спомин"], ["prayer", "Молитва"], ["word", "Писання"], ["week", "Розклад"], ["give", "Пожертва"], ["dark", "Темно"]];
+  // the church's YouTube broadcast joins the covers: «Наживо» while it runs, «Запис» afterwards
+  function covers() {
+    var s = stream(); if (!s || s.status === "upcoming") return COVERS;
+    return COVERS.slice(0, 7).concat([["video", s.status === "live" ? "Наживо" : "Запис"]], COVERS.slice(7));
+  }
+  function coverHtml(c, f, t) {
+    if (c === "week") return weekHtml(f, t);
+    if (c === "give") return f.giving ? giveHtml(f.giving, f) : '<div class="give"><div class="tx"><div class="eyebrow">Пожертва</div><div class="h1">Підтримати служіння</div></div>' + (giveUrl(f) ? qrBlock(giveUrl(f), 400) : "") + "</div>";
+    if (c === "video") { var sv = stream(); if (sv) return videoHtml({ v: sv.video_id, sound: sv.status !== "live" }, (sv.status === "live" ? "Наживо · " : "Запис · ") + (sv.title || "Служіння")); }
+    if (c === "supper") return supperHtml(f);
+    if (c === "offering") return offeringHtml(f);
+    if (c === "word") { var wr = S.wordRef || sermonRef(f); return wr ? scriptureHtml(wr, S.wordRef ? "Писання" : "Текст проповіді") : '<div class="state"><div class="eyebrow">Писання</div><div class="h1">Текст ще не вибрано</div><div class="lead">Додайте посилання до проповіді в порядку служіння в Church UA або надішліть його з телефону через «Пульт».</div></div>'; }
+    if (c === "prayer") return '<div class="live cov silence"><div class="glow"></div><div class="h1 serif" style="font-size:120px;font-weight:500;font-style:italic;margin-top:10px">Помолімося</div><div class="lead" style="margin-top:28px">Молитва</div></div>';
+    var nxt = nextServiceText(f, t);
+    return '<div class="live cov">' + logoHtml("logo-big") + '<div class="h1" style="margin-top:56px;font-size:104px">' + esc(f.congregation.name) + '</div><div class="lead" style="margin-top:22px">' + esc(nxt || "Ласкаво просимо!") + "</div></div>";
+  }
+  function openDock() {
+    if (S.dock || (S.screen !== "hall" && S.screen !== "song") || S.phase !== "active") return;
+    S.dock = true; document.body.classList.add("docked"); renderCover();
+    // from a song (or a cover opened from one) the first button goes back to the words, at the same verse
+    var inSong = S.screen === "song" || !!(S.cover && S.returnSong);
+    var d = $("dock"), cur = S.screen === "song" ? "auto" : S.cover || "auto";
+    d.innerHTML = '<div class="dock-in"><button class="dk f" data-act="go" data-arg="songs"><i class="ci ci-songs">♪</i>Пісні</button><span class="dk-sep"></span>' + covers().map(function (c) { var name = c[0] === "auto" && inSong ? "Пісня" : c[1]; return '<button class="dk f' + (cur === c[0] ? " cur" : "") + '" data-act="cover" data-arg="' + c[0] + '"><i class="ci ci-' + (c[0] === "auto" && inSong ? "song" : c[0]) + '"></i>' + name + "</button>"; }).join("") +
+      '<span class="dk-sep"></span><button class="dk f sm" data-act="textsize" data-arg="-1">A−</button><button class="dk f sm" data-act="textsize" data-arg="1">A+</button></div>';
+    d.hidden = false;
+    setFocus(d.querySelector(".dk.cur") || d.querySelector(".dk"));
+    dockTimer();
+  }
+  var dockT;
+  function dockTimer() { clearTimeout(dockT); dockT = setTimeout(closeDock, 10000); }
+  function closeDock() { if (!S.dock) return; S.dock = false; document.body.classList.remove("docked"); clearTimeout(dockT); $("dock").hidden = true; setFocus(null); renderCover(); }
+  function setCoverTo(c) {
+    if (S.screen === "song") {
+      if (c === "auto") { closeDock(); return; }
+      S.returnSong = { id: SONG.id, i: SONG.i, size: SONG.size, plan: SONG.plan };
+      S.screen = "hall"; closeMenu(true); $("urgent").hidden = true; renderChrome();
+    } else if (c === "auto" && S.returnSong) { S.cover = null; closeDock(); backToSong(); return; }
+    S.cover = c === "auto" ? null : c; closeDock(); H.sig = ""; $("main").innerHTML = ""; renderHall(true);
+    toast(c === "auto" ? "Автопілот залу" : "Обкладинка: " + (covers().filter(function (x) { return x[0] === c; })[0] || ["", "Відео"])[1]);
+  }
+  function backToSong() {
+    var r = S.returnSong; S.returnSong = null; S.cover = null; H.sig = "";
+    if (!r || !S.songs.all[r.id] && !S.demo) { go("hall"); return; }
+    SONG = { id: r.id, i: r.i, size: r.size, plan: r.plan }; go("song");
+  }
+  function textSize(d) {
+    if (S.screen === "song") { SONG.size = clamp(SONG.size + d, -3, 4); S.prefs.songSize = SONG.size; savePrefs(); renderSong(); return; }
+    S.prefs.ts = clamp((S.prefs.ts || 0) + d, -2, 2); savePrefs();
+    var on = $("main").querySelector(".slide.on"); if (on) fitText(on);
+    toast("Розмір тексту " + (S.prefs.ts > 0 ? "+" : "") + S.prefs.ts);
+  }
+
+  // quick number picker: digits anywhere in the hall or the song view, long-press OK in the song view
+  var quickT;
+  function quickOpen(digit) {
+    loadSongsCache();
+    S.quick = { typed: digit || "", pad: digit ? 11 : 0 }; S.capFocus = false; renderQuick(); quickTimer();
+  }
+  function quickTimer() {
+    clearTimeout(quickT);
+    quickT = setTimeout(function () {
+      if (!S.quick) return;
+      var m = quickMatch(); if (m) { S.quickAutoAt = Date.now(); quickGo(); } else quickClose();
+    }, S.quick && S.quick.typed ? (S.quick.padUsed ? 9000 : 3200) : 15000);
+  }
+  function quickMatch() {
+    var q = S.quick; if (!q || !q.typed) return null; var bk = books(), set = todaySet();
+    var list = currentList(); var m = list.filter(function (x) { return String(x.number) === q.typed; })[0];
+    for (var i = 0; i < bk.length && !m; i++) m = bk[i].songs.filter(function (x) { return String(x.number) === q.typed; })[0];
+    return m || null;
+  }
+  function renderQuick() {
+    var el = $("quick"), q = S.quick; if (!q) { el.hidden = true; return; }
+    var m = quickMatch();
+    var keys = PAD.map(function (k, i) { return '<b class="pk' + (i === q.pad ? " on" : "") + (k === "ok" ? " go" : k === "del" ? " del" : "") + '">' + (k === "ok" ? "Відкрити" : k === "del" ? "⌫" : k) + "</b>"; }).join("");
+    var fl = m ? firstLine(m.id) : "";
+    el.innerHTML = '<div class="qk-a"><div class="qk-l">♪ Пісня №</div><div class="qk-n">' + (q.typed ? esc(q.typed) : "<i>—</i>") + '<span class="caret"></span></div><div class="qk-t">' + (m ? esc(m.title) : q.typed ? "Немає такого номера" : "Оберіть цифри стрілками") + "</div>" +
+      (fl && fl !== m.title ? '<div class="qk-f">' + esc(fl) + "</div>" : "") + '<div class="qk-h"><span class="key">OK</span>Ввести<span class="key">BACK</span>Скасувати</div></div><div class="qk-pad">' + keys + "</div>";
+    el.hidden = false;
+  }
+  var PAD = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "del", "0", "ok"];
+  function quickPad(dir) {
+    var i = S.quick.pad, r = Math.floor(i / 3), c = i % 3;
+    if (dir === "left") c = (c + 2) % 3; else if (dir === "right") c = (c + 1) % 3; else if (dir === "up") r = (r + 3) % 4; else if (dir === "down") r = (r + 1) % 4;
+    S.quick.pad = r * 3 + c; renderQuick(); quickTimer();
+  }
+  function quickPress() {
+    var k = PAD[S.quick.pad]; S.quick.padUsed = true;
+    if (k === "ok") { if (S.quick.typed) quickGo(); return; }
+    if (k === "del") { S.quick.typed = S.quick.typed.slice(0, -1); renderQuick(); quickTimer(); return; }
+    quickKey(k);
+  }
+  function quickKey(digit) { if (S.quick.typed.length < 4) S.quick.typed += digit; renderQuick(); quickTimer(); }
+  function quickGo() {
+    var m = quickMatch(); quickClose();
+    // the OK that pressed «Відкрити» must not also turn the new song to its next screen
+    if (m) { S.quickAutoAt = Date.now(); okDown = 0; SB.list = currentList(); openSong(m.id); } else toast("Пісні з таким номером немає");
+  }
+  function quickClose() { clearTimeout(quickT); S.quick = null; $("quick").hidden = true; }
+
+
+  // ------------------------------------------------------------------ city, weather, air-raid alerts
+  // Oblast-level alert source (free, no key): ubilling.net.ua/aerialalerts → {states: {"<oblast>": {alertnow, changed}}}.
+  // The strip is deliberately calm: no sound, no flashing, no source line, shown once and left alone.
+  var CITIES = [
+    ["kyiv", "Київ", 50.45, 30.52, "м. Київ", /ки[їє]в/i], ["dnipro", "Дніпро", 48.46, 35.04, "Дніпропетровська область", /дніпр(?!опетровськ)|дніпро/i],
+    ["kryvyirih", "Кривий Ріг", 47.91, 33.39, "Дніпропетровська область", /кривого рогу|кривий ріг|кривом/i], ["kamianske", "Кам'янське", 48.51, 34.61, "Дніпропетровська область", /кам.янськ/i],
+    ["kharkiv", "Харків", 49.99, 36.23, "Харківська область", /харк/i], ["lviv", "Львів", 49.84, 24.03, "Львівська область", /льв[іо]в/i],
+    ["odesa", "Одеса", 46.48, 30.72, "Одеська область", /одес/i], ["zaporizhzhia", "Запоріжжя", 47.84, 35.14, "Запорізька область", /запоріж/i],
+    ["vinnytsia", "Вінниця", 49.23, 28.47, "Вінницька область", /вінниц/i], ["poltava", "Полтава", 49.59, 34.55, "Полтавська область", /полтав/i],
+    ["kremenchuk", "Кременчук", 49.07, 33.42, "Полтавська область", /кременчу/i], ["cherkasy", "Черкаси", 49.44, 32.06, "Черкаська область", /черкас/i],
+    ["chernihiv", "Чернігів", 51.49, 31.29, "Чернігівська область", /черніг[іо]в/i], ["chernivtsi", "Чернівці", 48.29, 25.94, "Чернівецька область", /чернівц/i],
+    ["zhytomyr", "Житомир", 50.25, 28.66, "Житомирська область", /житомир/i], ["rivne", "Рівне", 50.62, 26.25, "Рівненська область", /рівн[еоу]/i],
+    ["lutsk", "Луцьк", 50.75, 25.33, "Волинська область", /луцьк/i], ["uzhhorod", "Ужгород", 48.62, 22.29, "Закарпатська область", /ужгород/i],
+    ["ivanofrankivsk", "Івано-Франківськ", 48.92, 24.71, "Івано-Франківська область", /франківськ/i], ["ternopil", "Тернопіль", 49.55, 25.59, "Тернопільська область", /терноп[іо]л/i],
+    ["khmelnytskyi", "Хмельницький", 49.42, 26.99, "Хмельницька область", /хмельницьк/i], ["kropyvnytskyi", "Кропивницький", 48.51, 32.26, "Кіровоградська область", /кропивницьк/i],
+    ["mykolaiv", "Миколаїв", 46.98, 31.99, "Миколаївська область", /микола[їє]в/i], ["kherson", "Херсон", 46.64, 32.62, "Херсонська область", /херсон/i],
+    ["sumy", "Суми", 50.91, 34.8, "Сумська область", /\bсум(и|ах|ськ)/i], ["kramatorsk", "Краматорськ", 48.72, 37.56, "Донецька область", /краматорськ|слов.янськ/i],
+    ["bilatserkva", "Біла Церква", 49.8, 30.12, "Київська область", /біл(а|ій) церкв/i], ["brovary", "Бровари", 50.51, 30.79, "Київська область", /бровар/i],
+    ["irpin", "Ірпінь", 50.52, 30.25, "Київська область", /ірп[іе]н/i], ["boryspil", "Бориспіль", 50.35, 30.95, "Київська область", /борисп[іо]л/i]
+  ];
+  function cityById(id) { for (var i = 0; i < CITIES.length; i++) if (CITIES[i][0] === id) return CITIES[i]; return null; }
+  function guessCity() {
+    var f = S.feed; if (!f) return null;
+    var n = f.newcomer || {}, txt = [n.city, n.address, f.congregation.name, f.screen.room, f.screen.name, f.congregation.city].filter(Boolean).join(" · ");
+    for (var i = 0; i < CITIES.length; i++) if (CITIES[i][5].test(txt)) return CITIES[i];
+    return null;
+  }
+  // The church's own place from its Church UA profile (address, oblast, map point): weather uses the exact point,
+  // alerts use its oblast. Kept on the TV so it works offline; a city picked in the screen's settings still wins.
+  var OBLAST_STEMS = [["вінниц", "Вінницька область"], ["волин", "Волинська область"], ["дніпропетров", "Дніпропетровська область"], ["донец", "Донецька область"], ["житомир", "Житомирська область"], ["закарпат", "Закарпатська область"], ["запор", "Запорізька область"], ["івано-франків", "Івано-Франківська область"], ["київськ", "Київська область"], ["кіровоград", "Кіровоградська область"], ["луган", "Луганська область"], ["львів", "Львівська область"], ["миколаїв", "Миколаївська область"], ["одес", "Одеська область"], ["полтав", "Полтавська область"], ["рівнен", "Рівненська область"], ["сум", "Сумська область"], ["терноп", "Тернопільська область"], ["харків", "Харківська область"], ["херсон", "Херсонська область"], ["хмельниц", "Хмельницька область"], ["черкас", "Черкаська область"], ["чернівец", "Чернівецька область"], ["чернігів", "Чернігівська область"]];
+  function oblastOf(t) { t = String(t || "").toLowerCase(); if (/^\s*(м\.?\s*)?київ\s*$/.test(t)) return "м. Київ"; for (var i = 0; i < OBLAST_STEMS.length; i++) if (t.indexOf(OBLAST_STEMS[i][0]) >= 0) return OBLAST_STEMS[i][1]; return ""; }
+  var TZ_NAMES = { "Europe/Kyiv": "Київ", "Europe/Warsaw": "Варшава", "Europe/Berlin": "Берлін", "Europe/London": "Лондон", "America/New_York": "Нью-Йорк", "America/Chicago": "Чикаго", "America/Los_Angeles": "Лос-Анджелес" };
+  function placeCity() {
+    var pl = (S.extras && S.extras.place) || store.get("place"); if (!isObj(pl)) return null;
+    if (S.extras && S.extras.place && JSON.stringify(S.extras.place) !== JSON.stringify(store.get("place"))) store.set("place", S.extras.place);
+    var txt = [pl.address, pl.region].filter(Boolean).join(" · "), named = null, near = null, best = 1e9;
+    for (var i = 0; i < CITIES.length; i++) if (pl.address && CITIES[i][5].test(pl.address)) { named = CITIES[i]; break; }
+    var lat = +pl.lat, lng = +pl.lng, hasPt = isFinite(lat) && isFinite(lng) && pl.lat !== null && pl.lng !== null && (lat || lng);
+    if (hasPt) for (var j = 0; j < CITIES.length; j++) { var dy = CITIES[j][2] - lat, dx = (CITIES[j][3] - lng) * Math.cos(lat * Math.PI / 180), d = dx * dx + dy * dy; if (d < best) { best = d; near = CITIES[j]; } }
+    var nearOk = near && Math.sqrt(best) * 111 < 30, base = named || (nearOk ? near : null);
+    var obl = oblastOf(pl.region) || (base ? base[4] : "") || oblastOf(txt);
+    if (!hasPt && !base) return null;
+    var town = /(?:^|[,\s])(?:м\.|місто|смт\.?|с\.|село)\s*([А-ЯІЇЄҐ][А-Яа-яІіЇїЄєҐґ'’\- ]{1,30}?)(?=,|$)/.exec(pl.address || "");
+    return ["place", base ? base[1] : town ? town[1] : (pl.region || ""), hasPt ? lat : base[2], hasPt ? lng : base[3], obl || (near ? near[4] : ""), null];
+  }
+  function city() { var p = S.prefs.city; if (p === "off") return null; return (p && cityById(p)) || placeCity() || guessCity(); }
+
+  var WX_CODES = [[0, "ясно"], [2, "мінлива хмарність"], [3, "хмарно"], [48, "туман"], [57, "мряка"], [67, "дощ"], [77, "сніг"], [82, "злива"], [86, "снігопад"], [99, "гроза"]];
+  function wxText(code) { for (var i = 0; i < WX_CODES.length; i++) if (code <= WX_CODES[i][0]) return WX_CODES[i][1]; return ""; }
+  var WX = store.get("wx");
+  function pollWeather() {
+    clearTimeout(timers.wx);
+    var c = city();
+    if (S.demo) { WX = { city: c ? c[0] : "dnipro", at: Date.now(), t: -3, code: 3 }; renderChrome(); return; }
+    if (!c) { WX = null; return; }
+    http("GET", "https://api.open-meteo.com/v1/forecast?latitude=" + c[2] + "&longitude=" + c[3] + "&current=temperature_2m,weather_code&timezone=auto", { Accept: "application/json" }).then(function (r) {
+      var b = r.status === 200 ? parse(r) : null, cur = b && b.current;
+      if (cur && typeof cur.temperature_2m === "number") { WX = { city: c[0], at: Date.now(), t: Math.round(cur.temperature_2m), code: cur.weather_code }; store.set("wx", WX); renderChrome(); applyAmbient(); }
+      later("wx", pollWeather, (cur ? 30 : 10) * 60000);
+    });
+  }
+  function wxHtml() {
+    var c = city(); if (!WX || !c || WX.city !== c[0] || Date.now() - WX.at > 3 * 3600000) return "";
+    var t = WX.t === 0 ? "0°" : (WX.t < 0 ? "−" : "+") + Math.abs(WX.t) + "°";
+    return ' · <span class="wx">' + t + " " + esc(wxText(WX.code)) + "</span>";
+  }
+
+  // KIOSK-ALERTS-SAFETY: every change of AL goes through alert-state.js (yellow ≠ alert, «Відбій» only when official)
+  var ALS = window.AlertState;
+  var AL = ALS.restore(store.get("alert"));
+  function setAlert(input, c) { AL = ALS.next(AL, input, Date.now(), c ? c[4] : ""); store.set("alert", AL); renderChrome(); }
+  // alerts follow the church's oblast; «Область тривог» in the screen's settings can pick another one or switch them off
+  function alertCity() {
+    var r = S.prefs.alertRegion; if (r === "off") return null;
+    if (r) return ["region", r, 0, 0, r];
+    return city();
+  }
+  // KIOSK-ALERTS-01: alerts.in.ua through Church UA (to the hromada, with the kind of threat); the public
+  // oblast-only source stays as the fallback when Church UA has no token or the service is down
+  var ALERT_KIND = { air_raid: "Повітряна тривога", artillery_shelling: "Загроза артобстрілу", urban_fights: "Загроза вуличних боїв", chemical: "Хімічна загроза", nuclear: "Радіаційна загроза" };
+  function stem5(x) { return normWords(x).replace(/^(м|смт|с|місто|село) /, "").split(" ")[0].slice(0, 5); }
+  function alertHits(a, c) {
+    if (a.level === "oblast") return true;
+    if (c[0] === "region") return false; // a region chosen by hand: the whole oblast only
+    var cs = stem5(c[1]); if (!cs || cs.length < 4) return false;
+    if (a.level === "city" || a.level === "hromada") return stem5(a.title) === cs;
+    if (a.level === "raion") return stem5(a.title) === cs || (S.extras && S.extras.place && normWords(S.extras.place.address).indexOf(stem5(a.title)) >= 0);
+    return false;
+  }
+  function applyAlertList(b, c) {
+    function mine(x) { return (Array.isArray(x) ? x : []).filter(function (a) { return isObj(a) && ALERT_KIND[a.type] && alertHits(a, c); }); }
+    // only a fresh and complete answer can clear an alert; "stale" or partial data keeps what is on screen
+    // an answer without `complete` comes from an older Church UA: never reliable enough to end anything
+    setAlert({ kind: "ain", reliable: b.status === "ok" && b.complete === true, alerts: mine(b.alerts), ended: mine(b.ended) }, c);
+  }
+  function pollAlert() {
+    clearTimeout(timers.alert);
+    var c = alertCity();
+    if (Q.alert) {
+      // test views only (?alert=…): synthetic rows, nothing is fetched
+      var tp = "Тестова громада", t0 = new Date(now() - 7 * 60000).toISOString(), row = { type: "air_raid", level: "hromada", title: tp, uid: "test-1", raion: "Тестовий район", since: t0 };
+      var demoRow = function (o) { var x = {}; for (var k in row) x[k] = row[k]; for (var j in o) x[j] = o[j]; return x; };
+      AL = { on: false };
+      if (Q.alert === "end") { AL = ALS.next(ALS.next(AL, { kind: "ain", reliable: true, alerts: [row] }, now() - 60000, tp), { kind: "ain", reliable: true, alerts: [], ended: [demoRow({ finished_at: new Date().toISOString() })] }, now(), tp); }
+      else if (Q.alert === "yellow") AL = ALS.next(AL, { kind: "ain", reliable: true, alerts: [demoRow({ alert_level: "yellow", reasons: ["drones"] })] }, now(), tp);
+      else if (Q.alert === "unavailable") AL = ALS.next(AL, { kind: "unavailable" }, now(), tp);
+      else if (Q.alert === "stale") AL = ALS.next(ALS.next(AL, { kind: "ain", reliable: true, alerts: [row] }, now() - 60000, tp), { kind: "ain", reliable: true, alerts: [] }, now(), tp);
+      else if (Q.alert === "ain" || Q.alert === "red") AL = ALS.next(AL, { kind: "ain", reliable: true, alerts: [demoRow({ alert_level: "red", reasons: Q.alert === "red" ? [] : ["ballistic_missiles", "drones"] })] }, now(), tp);
+      else AL = ALS.next(AL, { kind: "public", on: true, since: now() - 12 * 60000 }, now(), c ? c[4] : tp);
+      renderAlert(); renderChrome(); return;
+    }
+    if (S.prefs.alerts === false || !c || S.demo) { AL = { on: false }; store.set("alert", AL); renderAlert(); return; }
+    if (S.token && S.phase === "active" && !(S.ainOffUntil > Date.now())) {
+      var held = ALS.heldParam(AL);
+      // v=2: this app reads alert levels and official ends (older apps are answered "off");
+      // held: the alert on screen, so the server can look up its official end
+      http("GET", ORIGIN + "/api/public/v1/screen-alerts?v=2&oblast=" + encodeURIComponent(c[4]) + (held ? "&held=" + encodeURIComponent(held) : ""), { Authorization: "Screen " + S.token, Accept: "application/json" }).then(function (r) {
+        var b = r.status === 200 ? parse(r) : null;
+        if (isObj(b) && (b.status === "ok" || b.status === "stale") && Array.isArray(b.alerts)) { applyAlertList(b, c); later("alert", pollAlert, 30000); return; }
+        // no token in Church UA, an older Church UA, or the service is down: the public source, and ask again later
+        // a passing failure (no network, the service down) asks again in 3 min; anything else (off, 404, an HTML page
+        // or 406 from a Church UA without this route, a refused token) in 30 min
+        S.ainOffUntil = Date.now() + ((isObj(b) && b.status === "down") || r.net || !r.status || r.status >= 500 ? 3 : 30) * 60000;
+        pollPublicAlert(c);
+      });
+      return;
+    }
+    pollPublicAlert(c);
+  }
+  function pollPublicAlert(c) {
+    http("GET", "https://ubilling.net.ua/aerialalerts/", { Accept: "application/json" }).then(function (r) {
+      var b = r.status === 200 ? parse(r) : null, row = b && isObj(b.states) ? b.states[c[4]] : null;
+      if (isObj(row)) {
+        var since = Date.parse(String(row.changed || "").replace(" ", "T") + "+02:00");
+        setAlert({ kind: "public", on: !!row.alertnow, since: isFinite(since) ? since : null }, c);
+      } else setAlert({ kind: "unavailable" }, c);
+      later("alert", pollAlert, AL.on ? 30000 : 60000);
+    });
+  }
+  function shortPlace(p) { return p === "м. Київ" ? "Київ" : String(p || "").replace(" область", " обл.").replace(" територіальна громада", " громада").replace(" міська громада", " громада"); }
+  function renderAlert() {
+    var el = $("alert"); if (!el) return;
+    var v = ALS.view(AL, now());
+    var show = !!v && S.phase === "active" && S.screen === "hall" && !document.body.classList.contains("calm") && !S.menu;
+    if (!show) { el.hidden = true; return; }
+    var compact = S.screen === "song" || (S.screen === "hall" && (S.cover || (S.live && S.live.mode === "live" && S.live.kind !== "other")));
+    el.className = "alert t-" + v.tone + (compact ? " compact" : "");
+    var head = '<div class="al-row"><i></i><b>' + esc(v.title) + "</b>" + (v.place || v.since ? '<span>' + esc(shortPlace(v.place)) + (v.since ? " · з " + v.since : "") + "</span>" : "") + (v.source && !compact && !v.lines.length ? "<em>" + esc(v.source) + "</em>" : "") + "</div>";
+    // the shelter line stays even in the compact form; the other lines only on the full pill
+    // on a card with lines the source rides on the time line (or goes last), so the head row never runs past the card
+    var srcIn = v.source && !compact && v.lines.length, hasWhen = v.lines.some(function (l) { return l.cls === "when"; });
+    var lines = v.lines.filter(function (l) { return !compact || l.cls === "shelter"; }).map(function (l) {
+      return '<div class="al-ln ' + l.cls + '">' + esc(l.text) + (srcIn && l.cls === "when" ? '<small class="src">' + esc(v.source) + "</small>" : "") + "</div>";
+    }).join("");
+    if (srcIn && !hasWhen) lines += '<div class="al-ln src">' + esc(v.source) + "</div>";
+    el.innerHTML = head + lines;
+    el.hidden = false;
+  }
+
+  // ------------------------------------------------------------------ Bible text (public Church UA Bible, the church's translation)
+  var BK = window.BOOKS_UA || { names: {}, books: [] };
+  function bookNorm(s) { return String(s).trim().toLowerCase().replace(/[ʼ’'`]/g, "").replace(/[\s_.\-]/g, ""); }
+  function bookCode(name) {
+    var k = bookNorm(name).replace(/^(від|до)/, ""); if (!k) return null;
+    if (BK.names[k]) return BK.names[k];
+    if (/^[1-3]?[a-z]{2,3}$/i.test(name.trim())) { var up = name.trim().toUpperCase(); for (var i = 0; i < BK.books.length; i++) if (BK.books[i][0] === up) return up; }
+    var hit = null, n = 0;
+    for (var key in BK.names) if (k.length >= 4 && key.slice(0, k.length >= 5 ? 5 : 4) === k.slice(0, k.length >= 5 ? 5 : 4) && BK.names[key] !== hit) { hit = BK.names[key]; n++; }
+    return n === 1 ? hit : null;
+  }
+  function bookLabel(code) { for (var i = 0; i < BK.books.length; i++) if (BK.books[i][0] === code) return BK.books[i][1]; return code; }
+  // «Івана 10:11–18», «1 Коринтян 11:23-26», «Псалом 23», «JHN 3:16»
+  function parseRef(s) {
+    var m = /^\s*((?:[1-3]\s*)?[^\d:]+?)\s*(\d{1,3})(?::(\d{1,3})(?:\s*[-–—]\s*(\d{1,3}))?)?\s*$/.exec(String(s || "").replace(/^(євангеліє\s+)?(від|до)\s+/i, ""));
+    if (!m) return null;
+    var code = bookCode(m[1]); if (!code) return null;
+    var from = m[3] ? +m[3] : 1, to = m[4] ? +m[4] : m[3] ? +m[3] : 0;
+    return { book: code, chapter: +m[2], from: from, to: to, label: String(s).trim().replace(/-/g, "–") };
+  }
+  function trId() { return S.prefs.bible || (store.get("bibletr") || {}).def || "UBIO"; }
+  var BIB = store.get("bible") || {}, bibWait = {};
+  function bibKey(r) { return trId() + ":" + r.book + ":" + r.chapter + ":" + r.from + "-" + (r.to || "*"); }
+  function bibleGet(r) {
+    if (!r) return null;
+    var k = bibKey(r); if (BIB[k]) return BIB[k];
+    if (S.demo && window.DEMO && window.DEMO.bible) return window.DEMO.bible(r);
+    if (!bibWait[k]) {
+      bibWait[k] = 1;
+      var q = "translation_id=eq." + encodeURIComponent(trId()) + "&book_code=eq." + r.book + "&chapter=eq." + r.chapter + "&verse=gte." + r.from + (r.to ? "&verse=lte." + r.to : "&verse=lte." + (r.from + 40)) + "&select=verse,text&order=verse";
+      http("GET", SUPA_URL + "/rest/v1/bible_verses?" + q, { apikey: SUPA_KEY, Authorization: "Bearer " + SUPA_KEY, Accept: "application/json" }).then(function (x) {
+        var rows = x.status === 200 ? parse(x) : null;
+        setTimeout(function () { delete bibWait[k]; }, rows && rows.length ? 0 : 60000);
+        if (!Array.isArray(rows) || !rows.length) return;
+        BIB[k] = rows.map(function (v) { return [v.verse, String(v.text || "").replace(/\s+/g, " ").trim()]; });
+        var keys = Object.keys(BIB); if (keys.length > 160) delete BIB[keys[0]];
+        store.set("bible", BIB);
+        if (S.screen === "hall") { H.sig = ""; renderHall(true); }
+      });
+    }
+    return null;
+  }
+  function loadTranslations() {
+    if (S.demo) return;
+    http("GET", SUPA_URL + "/rest/v1/bible_translations?is_active=eq.true&select=id,short_name,name,language,is_default&order=is_default.desc,language", { apikey: SUPA_KEY, Authorization: "Bearer " + SUPA_KEY, Accept: "application/json" }).then(function (x) {
+      var rows = x.status === 200 ? parse(x) : null; if (!Array.isArray(rows) || !rows.length) return;
+      var list = rows.filter(function (t) { return t.language === "uk" || t.language === "ru"; }).slice(0, 12);
+      var def = (rows.filter(function (t) { return t.is_default; })[0] || list[0] || rows[0]).id;
+      store.set("bibletr", { def: def, list: list.map(function (t) { return [t.id, t.short_name || t.name]; }) });
+      if (S.screen === "settings") renderSettings();
+    });
+  }
+  function trName() { var l = (store.get("bibletr") || {}).list || [], id = trId(); for (var i = 0; i < l.length; i++) if (l[i][0] === id) return l[i][1]; return id === "UBIO" ? "Огієнко" : id; }
+  // verses → pages that stay readable from the back row
+  function scripturePages(verses, limit) {
+    var pages = [], cur = [], len = 0;
+    for (var i = 0; i < verses.length; i++) {
+      var v = verses[i];
+      if (cur.length && len + v[1].length > (limit || 300)) { pages.push(cur); cur = []; len = 0; }
+      cur.push(v); len += v[1].length;
+    }
+    if (cur.length) pages.push(cur);
+    return pages;
+  }
+  var SCR = { key: "", page: 0, n: 1 };
+  function scriptureHtml(ref, eyebrow) {
+    var r = parseRef(ref), verses = r ? bibleGet(r) : null;
+    if (!verses) return '<div class="live"><div class="eyebrow">' + esc(eyebrow || "Читаємо Писання") + '</div><div class="h1 serif" style="font-size:140px;margin-top:30px;font-weight:500">' + esc(ref || "") + '</div><div class="lead" style="margin-top:36px">Відкрийте свою Біблію</div></div>';
+    var pages = scripturePages(verses), key = bibKey(r);
+    if (SCR.key !== key) { SCR = { key: key, page: 0, n: pages.length }; }
+    SCR.n = pages.length; SCR.page = clamp(SCR.page, 0, pages.length - 1);
+    var pg = pages[SCR.page];
+    var first = pg[0][0], last = pg[pg.length - 1][0];
+    var label = bookLabel(r.book) + " " + r.chapter + ":" + first + (last !== first ? "–" + last : "");
+    var body = pg.map(function (v) { return "<sup>" + v[0] + "</sup>" + esc(typeset([v[1]])[0]); }).join(" ");
+    var pips = pages.length > 1 ? '<div class="pips">' + pages.map(function (x, k) { return '<div class="pip' + (k === SCR.page ? " on" : "") + '"></div>'; }).join("") + "</div>" : "";
+    return '<div class="scr"><div class="scr-h"><span class="eyebrow">' + esc(eyebrow || "Читаємо Писання") + '</span><span class="scr-r">' + esc(label) + ' <i>' + esc(trName()) + '</i></span></div><div class="scr-t" data-fit="76" data-min="44" data-h="720" data-w="1720">' + body + "</div>" + pips + "</div>";
+  }
+  function scripturePage(d) { if (SCR.n < 2) return false; SCR.page = clamp(SCR.page + d, 0, SCR.n - 1); H.sig = ""; renderHall(true); return true; }
+  // the sermon text: the order's scripture or sermon reference (the current one when the service is on)
+  function sermonRef(f) {
+    var o = f && f.order_of_service; if (!o) return null;
+    var items = o.items || [], ph = phaseInfo(f, now()), cur = ph.phase === "during" ? orderCurrent(o, ph, now()) : -1;
+    if (cur >= 0 && items[cur] && items[cur].reference && /scripture|reading|sermon/.test(items[cur].kind)) return items[cur].reference;
+    for (var i = 0; i < items.length; i++) if (items[i].reference && items[i].kind === "sermon") return items[i].reference;
+    for (var j = 0; j < items.length; j++) if (items[j].reference && /scripture|reading/.test(items[j].kind)) return items[j].reference;
+    return null;
+  }
+
+  // ------------------------------------------------------------------ the church's Bible reading («Читаємо разом»)
+  var RD = store.get("reading");
+  function pollReading() {
+    clearTimeout(timers.reading);
+    if (S.demo) { RD = window.DEMO.reading ? window.DEMO.reading(dayKey(now())) : null; return; }
+    if (S.phase !== "active" || !S.token) { later("reading", pollReading, 60000); return; }
+    http("GET", ORIGIN + "/api/public/v1/screen-reading?date=" + dayKey(now()), { Authorization: "Screen " + S.token, Accept: "application/json" }).then(function (r) {
+      var b = r.status === 200 ? parse(r) : null;
+      if (b && b.ok) { RD = { at: Date.now(), reading: b.reading || null }; store.set("reading", RD); }
+      later("reading", pollReading, b ? 6 * 3600000 : 20 * 60000);
+    });
+  }
+  function readingToday() {
+    var rd = RD && RD.reading; if (!rd || !rd.days) return null;
+    var k = dayKey(now());
+    for (var i = 0; i < rd.days.length; i++) if (rd.days[i].date === k) return { group: rd.group, plan: rd.plan, total: rd.days_total, day: rd.days[i] };
+    return null;
+  }
+  function readingHtml(r) {
+    var refs = r.day.refs || [], first = refs[0], verses = null, ref = null;
+    if (first && first.book) { ref = { book: first.book, chapter: first.chapter, from: first.from || 1, to: first.from ? Math.min(first.to || first.from, first.from + 2) : 2 }; verses = bibleGet(ref); }
+    var txt = verses ? verses.map(function (v) { return v[1]; }).join(" ") : "";
+    if (txt.length > 260) txt = "";
+    return '<div class="welcome rd"><div class="eyebrow">Читаємо разом · день ' + r.day.day + " із " + r.total + '</div><div class="rd-refs serif">' + refs.slice(0, 3).map(function (x) { return esc(x.label); }).join("<br>") + "</div>" +
+      (txt ? '<div class="rule"></div><div class="verse-t" data-fit="80" data-min="40" data-h="420">«' + esc(txt) + '»</div><div class="verse-r">' + esc(bookLabel(ref.book) + " " + ref.chapter + ":" + verses[0][0] + (verses.length > 1 ? "–" + verses[verses.length - 1][0] : "")) + "</div>" : '<div class="lead" style="margin-top:30px">' + esc(r.day.title || r.group || r.plan) + "</div>") + "</div>";
+  }
+
+  // ------------------------------------------------------------------ guest welcome card
+  function guestHtml(f) {
+    var slug = f.congregation.slug; if (!slug) return "";
+    var a = ORIGIN + "/visit/" + encodeURIComponent(slug), b = ORIGIN + "/c/" + encodeURIComponent(slug) + "/bible-study";
+    return '<div class="guest"><div class="tx"><div class="eyebrow">Вперше у нас?</div><div class="h1">Раді, що ви тут!</div><div class="lead" style="margin-top:26px">Скануйте камерою телефону. Це займе хвилину.</div></div>' +
+      '<div class="gq"><div class="qr">' + qrSvg(a, 250) + '</div><b>Залишити контакт</b><span>Ми зателефонуємо чи напишемо</span></div>' +
+      '<div class="gq"><div class="qr">' + qrSvg(b, 250) + '</div><b>Вивчати Біблію</b><span>Особисто або онлайн</span></div></div>';
+  }
+
+  // ------------------------------------------------------------------ calm moments (Спомин, пожертва)
+  var SUPPER_REFS = ["Матвія 26:26–29", "Луки 22:19–20", "1 Коринтян 11:23–26"];
+  function supperRefs(f) {
+    var o = f && f.order_of_service, own = null;
+    if (o) (o.items || []).forEach(function (it) { if (!own && /communion|lords_supper/.test(it.kind) && it.reference) own = it.reference; });
+    var out = own ? [own] : [];
+    SUPPER_REFS.forEach(function (r) { if (out.length < 3 && (!own || bookNorm(r) !== bookNorm(own))) out.push(r); });
+    return out;
+  }
+  function calmVerse(ref) { var r = parseRef(ref), v = r ? bibleGet(r) : null; if (!v) return ""; var t = v.map(function (x) { return x[1]; }).join(" "); return t.length <= 240 ? t : ""; }
+  function supperHtml(f) {
+    var refs = supperRefs(f), v = calmVerse("1 Коринтян 11:24");
+    return '<div class="live cov"><div class="halo"></div><div class="eyebrow">Спомин</div><div class="h1 serif" style="font-size:124px;font-weight:500;margin-top:22px">Вечеря Господня</div>' +
+      (v ? '<div class="cv serif">«' + esc(v) + '»<span>1 Коринтян 11:24</span></div>' : "") +
+      '<div class="refs">' + refs.map(function (r) { return "<span>" + esc(r) + "</span>"; }).join("") + "</div></div>";
+  }
+  function offeringHtml(f) {
+    var v = calmVerse("2 Коринтян 9:7"), url = giveUrl(f);
+    return '<div class="live cov calmgive"><div class="halo"></div><div class="eyebrow">Пожертва</div><div class="h1 serif" style="font-size:112px;font-weight:500;margin-top:22px">З вдячністю Богові</div>' +
+      (v ? '<div class="cv serif">«' + esc(v) + '»<span>2 Коринтян 9:7</span></div>' : "") +
+      (url ? '<div class="mini-qr"><div class="qr">' + qrSvg(url, 340) + "</div><span>Пожертва онлайн · наведіть камеру</span></div>" : "") + "</div>";
+  }
+  // during the service, the hall follows the order: a calm screen while the church remembers the Lord or gives
+  function calmMoment(f, ph, t) {
+    if (S.prefs.calm === false || ph.phase !== "during" || !f.order_of_service) return null;
+    var o = f.order_of_service, i = orderCurrent(o, ph, t), it = i >= 0 ? o.items[i] : null;
+    if (!it) return null;
+    if (/communion|lords_supper/.test(it.kind)) return "supper";
+    if (/offering|giving/.test(it.kind)) return "offering";
+    return null;
+  }
+
+  // ------------------------------------------------------------------ auto night mode between services
+  function occurrences(f, t) {
+    var out = [], nw = f.next_week || { services: [], events: [] }, today = wdIdx(t), m = minOfDay(t);
+    (nw.services || []).forEach(function (s) {
+      var st = toMin(s.start_time); if (st == null) return;
+      var en = toMin(s.end_time); if (en == null || en <= st) en = st + 120;
+      for (var d = -1; d <= 1; d++) {
+        if ((today + d + 7) % 7 !== s.weekday) continue;
+        out.push([t + (d * 1440 + st - m) * 60000, t + (d * 1440 + en - m) * 60000]);
+      }
+    });
+    (f.events || []).concat(nw.events || []).forEach(function (e) { var a = Date.parse(e.starts_at); if (!isFinite(a)) return; var b = Date.parse(e.ends_at); out.push([a, isFinite(b) && b > a ? b : a + 2 * 3600000]); });
+    var o = f.order_of_service; if (o) { var ph = phaseInfo(f, t); if (ph.start) out.push([ph.start, ph.end]); }
+    return out;
+  }
+  function autoAsleep(f, t) {
+    if (Q.sleep === "1") return true;
+    if (S.demo) return false;
+    if (S.prefs.autosleep === false || !f || S.screen !== "hall" || S.cover || S.live || (S.wakeUntil && Date.now() < S.wakeUntil)) return false;
+    if (phaseInfo(f, t).phase !== "weekday") return false;
+    var occ = occurrences(f, t);
+    for (var i = 0; i < occ.length; i++) if (t >= occ[i][0] - 60 * 60000 && t <= occ[i][1] + 60 * 60000) return false;
+    return true;
+  }
+  function wake() { S.wakeUntil = Date.now() + 15 * 60000; if (document.body.classList.contains("dim")) { renderCover(); renderHall(true); } }
+  function setDim(on) { if (S.dimOn === on) return; S.dimOn = on; document.body.classList.toggle("dim", on); try { if (NATIVE && NATIVE.setDim) NATIVE.setDim(on); } catch (e) { /* old app */ } }
+
+  // ------------------------------------------------------------------ screens in step: the deck follows the wall clock
+  // Every screen of a church gets the same feed, so with the same tiles they build the same deck; placing it on
+  // the wall clock puts hall, foyer and children's room on the same slide at the same moment.
+  function syncedIdx(deck, t) {
+    var total = 0; for (var i = 0; i < deck.length; i++) total += deck[i].ms;
+    if (!total) return { idx: 0, until: t };
+    var pos = t % total, acc = 0;
+    for (var j = 0; j < deck.length; j++) { acc += deck[j].ms; if (pos < acc) return { idx: j, until: t + (acc - pos) }; }
+    return { idx: 0, until: t + deck[0].ms };
+  }
+  var ROLES = [["hall", "Зал"], ["foyer", "Фойє"], ["kids", "Дитяча кімната"]];
+  function role() { return S.prefs.role || "hall"; }
+  var LAYOUTS = [["full", "Усе разом"], ["lyrics", "Лише пісні й Писання"], ["ann", "Пісні й оголошення"], ["foyer", "Фойє: гості й події"]];
+  function layout() { var l = S.prefs.layout; return l === "lyrics" || l === "ann" || l === "foyer" ? l : "full"; }
+  function layoutName() { for (var i = 0; i < LAYOUTS.length; i++) if (LAYOUTS[i][0] === layout()) return LAYOUTS[i][1]; return LAYOUTS[0][1]; }
+  function roleName() { for (var i = 0; i < ROLES.length; i++) if (ROLES[i][0] === role()) return ROLES[i][1]; return "Зал"; }
+
+  // ------------------------------------------------------------------ phone remote and song leader view
+  // The Android app serves remote.html on the church Wi-Fi (PIN in the QR). The page reads __kioskState and sends
+  // commands to __kioskRemote; the same page with ?view=leader is the song leader's screen.
+  var NOTE_UK = { C: "до", D: "ре", E: "мі", F: "фа", G: "соль", A: "ля", B: "сі", H: "сі" };
+  function keyInfo(k) {
+    var m = /^\s*([A-H])([#b♯♭]?)\s*(m|min|moll)?/i.exec(k || ""); if (!m) return null;
+    var L = m[1].toUpperCase(), acc = m[2] === "#" || m[2] === "♯" ? "♯" : m[2] === "b" || m[2] === "♭" ? "♭" : "";
+    return { key: L + acc + (m[3] ? "m" : ""), note: NOTE_UK[L] + (acc === "♯" ? "-дієз" : acc === "♭" ? "-бемоль" : "") + (m[3] ? " мінор" : " мажор"), tonic: L === "H" ? "B" : L, acc: acc };
+  }
+  function songKey(id) {
+    var set = todaySet(); if (set) for (var i = 0; i < set.items.length; i++) if (set.items[i].song_id === id && set.items[i].key) return set.items[i].key;
+    var s = S.songs.all[id]; return s && s.key || null;
+  }
+  function stanzaOut(s) { return s ? { label: s.label || null, chorus: !!s.chorus, lines: s.lines.slice(0, 12) } : null; }
+  function kioskState() {
+    var f = S.feed, out = { church: churchName(), screen: S.screen, role: role(), cover: S.cover || "auto", covers: covers(), time: hhmm(now()), alert: AL.on ? shortPlace(AL.place) : null, song: null, live: null, scripture: null, controlled: false };
+    if (S.screen === "song" && S.songs.all[SONG.id]) {
+      var song = S.songs.all[SONG.id], st = stanzasOfSong(song, SONG.plan), meta = findSong(SONG.id) || {}, ki = keyInfo(songKey(SONG.id));
+      out.song = { id: SONG.id, no: meta.number != null ? meta.number : null, title: song.title, i: SONG.i, n: st.length, cur: stanzaOut(st[SONG.i]), next: stanzaOut(st[SONG.i + 1]), key: ki };
+    } else if (S.live && S.live.kind === "song" && S.live.mode === "live") {
+      var lst = sungFromSections(sections(wordsOnly(S.live.lyrics || "")), S.live.verse_plan), li = clamp(S.live.sub_index || 0, 0, Math.max(0, lst.length - 1));
+      out.song = { id: null, no: null, title: S.live.title, i: li, n: lst.length, cur: stanzaOut(lst[li]), next: stanzaOut(lst[li + 1]), key: null }; out.controlled = true;
+    }
+    if (S.live) out.live = { kind: S.live.kind, title: S.live.title || S.live.reference || "" };
+    var sref = S.screen === "hall" ? (S.cover === "word" ? (S.wordRef || sermonRef(f)) : S.live && S.live.kind === "scripture" ? S.live.reference : null) : null;
+    if (sref) out.scripture = { ref: sref, page: SCR.page, pages: SCR.n };
+    out.sermon = sermonRef(f);
+    var set = todaySet(); out.set = set ? currentListFor("today").slice(0, 12) : [];
+    if (S.found && Date.now() - S.found.at < 120000) out.found = S.found;
+    if ($("main").querySelector(".yt-f")) out.video = { sound: !!S.ytSound };
+    if ($("main").querySelector(".pres")) out.pres = { full: !!S.prefs.presFull };
+    return out;
+  }
+  // the phone remote finds a song by any words of its title or lyrics (offline, in the songs this screen keeps)
+  function normWords(x) { return String(x || "").toLowerCase().replace(/[’ʼ'`]/g, "").replace(/[^a-zа-яєіїґ0-9]+/g, " ").trim(); }
+  function findSongs(q) {
+    loadSongsCache();
+    var nq = normWords(q);
+    if (/^\d{1,4}$/.test(nq)) {
+      var byNo = [], bk0 = books();
+      for (var b0 = 0; b0 < bk0.length; b0++) for (var j0 = 0; j0 < bk0[b0].songs.length; j0++) { var s0 = bk0[b0].songs[j0]; if (String(s0.number || "").indexOf(nq) === 0) byNo.push({ id: s0.id, no: s0.number, title: s0.title, line: firstLine(s0.id), book: bk0[b0].title }); }
+      byNo.sort(function (a, b) { return String(a.no).length - String(b.no).length || a.no - b.no; });
+      return byNo.slice(0, 8);
+    }
+    if (nq.length < 2) return [];
+    var words = nq.split(" "), seen = {}, out = [], bk = books();
+    for (var b = 0; b < bk.length; b++) for (var j = 0; j < bk[b].songs.length; j++) {
+      var m = bk[b].songs[j]; if (seen[m.id]) continue;
+      var t = normWords(m.title), so = S.songs.all[m.id], body = so && so.lyrics_allowed && so.sections ? normWords(so.sections.map(function (x) { return (x.lines || []).join(" ") || x.text || ""; }).join(" ")) : "";
+      var all = t + " " + body, ok = true; for (var w = 0; w < words.length; w++) if (all.indexOf(words[w]) < 0) { ok = false; break; }
+      if (!ok) continue;
+      seen[m.id] = 1;
+      var score = (t.indexOf(nq) === 0 ? 0 : t.indexOf(nq) >= 0 ? 1 : body.indexOf(nq) >= 0 ? 2 : 3);
+      out.push({ id: m.id, no: m.number, title: m.title, line: firstLine(m.id), book: bk[b].title, s: score });
+    }
+    out.sort(function (a, b) { return a.s - b.s || (a.no || 9999) - (b.no || 9999); });
+    return out.slice(0, 10).map(function (x) { delete x.s; return x; });
+  }
+  function currentListFor(sel) { var keep = S.songs.book; S.songs.book = sel; var l = currentList(); S.songs.book = keep; return l.map(function (x) { return { id: x.id, no: x.number, title: x.title, key: x.tag || "" }; }); }
+  function remoteCmd(c) {
+    if (!isObj(c)) return;
+    wake();
+    if (c.cmd === "next" || c.cmd === "prev") {
+      var d = c.cmd === "next" ? 1 : -1;
+      if (S.screen === "song") songStep(d);
+      else if (S.screen === "hall" && (S.cover === "word" || (S.live && S.live.kind === "scripture"))) scripturePage(d);
+      else if (S.screen === "hall") nextSlide(d);
+    } else if (c.cmd === "stanza" && S.screen === "song") { SONG.i = clamp(+c.i || 0, 0, Math.max(0, (SONG.n || 1) - 1)); renderSong(); }
+    else if (c.cmd === "sound") ytSound(!S.ytSound);
+    else if (c.cmd === "presfull") { S.prefs.presFull = !S.prefs.presFull; savePrefs(); if (S.screen === "hall") renderHall(true); toast(S.prefs.presFull ? "Слайди на весь екран" : "Слайди із заголовком"); }
+    else if (c.cmd === "find") { S.found = { q: String(c.q || "").slice(0, 40), at: Date.now(), list: findSongs(String(c.q || "")) }; }
+    else if (c.cmd === "song") {
+      loadSongsCache();
+      var hit = null, no = String(c.no || "").trim();
+      if (c.id) hit = { id: String(c.id) };
+      else { S.quick = { typed: no }; hit = quickMatch(); S.quick = null; }
+      if (hit) { closeMenu(true); SB.list = currentList(); openSong(hit.id, c.plan || null); } else toast("Пісні № " + no + " немає у збірнику");
+    } else if (c.cmd === "cover") { if (S.screen !== "hall" && S.screen !== "song") go("hall"); setCoverTo(String(c.c || "auto")); }
+    else if (c.cmd === "scripture") {
+      var r = parseRef(c.ref);
+      if (!r) { toast("Не впізнали посилання: " + String(c.ref || "").slice(0, 40)); return; }
+      S.wordRef = r.label; SCR.page = 0; if (S.screen !== "hall") go("hall"); setCoverTo("word");
+    } else if (c.cmd === "size") { if (S.screen === "song") { SONG.size = clamp(SONG.size + (+c.d || 0), -3, 4); S.prefs.songSize = SONG.size; savePrefs(); renderSong(); } else textSize(+c.d || 0); }
+    else if (c.cmd === "hall") { closeMenu(true); go("hall"); setCoverTo("auto"); }
+    else if (c.cmd === "black") { if (S.screen !== "hall") go("hall"); setCoverTo(S.cover === "dark" ? "auto" : "dark"); }
+  }
+  window.__kioskState = function () { try { return JSON.stringify(kioskState()); } catch (e) { return "{}"; } };
+  window.__kioskRemote = function (json) { try { remoteCmd(typeof json === "string" ? JSON.parse(json) : json); } catch (e) { /* ignore a bad command */ } return window.__kioskState(); };
+  function remoteInfo() { try { return NATIVE && NATIVE.remoteInfo ? JSON.parse(NATIVE.remoteInfo()) : (S.demo || Q.remote ? { on: true, url: "http://192.168.1.24:8765/?k=481937", pin: "481937", host: "192.168.1.24:8765" } : null); } catch (e) { return null; } }
+  function renderRemote() {
+    setH($("foot"), '<div class="dots"></div><div class="hint"><span class="key">BACK</span>Назад</div>');
+    var ri = remoteInfo();
+    var body = ri && ri.on && ri.url ?
+      '<div class="give"><div class="tx"><div class="eyebrow">Пульт з телефону</div><div class="h1" style="font-size:84px">Керуйте екраном<br>з\u00a0телефону</div><div class="lead" style="margin-top:22px">Телефон у тій самій мережі Wi-Fi: скануйте код. Куплети, номер пісні й Писання, а також екран ведучого співу з наступним куплетом і нотою.</div>' +
+      '<div class="glass card" style="margin-top:34px"><div class="kv"><span>Адреса</span><b>' + esc(ri.host || "") + '</b></div><div class="kv"><span>PIN</span><b class="pin">' + esc(ri.pin || "") + '</b></div><div class="kv"><span>Екран ведучого</span><b>' + esc((ri.host || "") + "/leader") + "</b></div></div>" +
+      '<div class="btns" style="margin-top:26px;justify-content:flex-start"><button class="btn f" data-act="newpin">Новий PIN</button></div></div>' + qrBlock(ri.url, 380) + "</div>"
+      : '<div class="state"><div class="eyebrow">Пульт з телефону</div><div class="h1">' + (ri ? "Немає мережі Wi-Fi" : "Лише в застосунку Android") + '</div><div class="lead">' + (ri ? "Під'єднайте приставку до Wi-Fi церкви, і тут з'явиться код для телефону." : "Пульт працює, коли Church UA Екран встановлено на телевізор чи приставку.") + "</div></div>";
+    setMain(body, "remote:" + (ri && ri.pin));
+  }
+
+  // ------------------------------------------------------------------ typesetting and the back row
+  // Short Ukrainian words stay with the next word and the last two words of a line stay together, so a line
+  // never ends on «і» or leaves one word alone on the last row.
+  var SHORT_W = /(^|[\s«(—–-])(і|й|в|у|з|а|о|на|до|за|по|не|ні|та|як|що|чи|ж|бо|же|без|під|над|від|при|про|для|Я|я)\s+/g;
+  // screen typography: a real dash, «ялинки», a proper apostrophe, an ellipsis and ×2
+  function polish(t) {
+    return t.replace(/\s+[-–—]\s+/g, "\u00a0— ").replace(/^[-–—]\s+/, "— ")
+      .replace(/"([^"]*)"/g, "«$1»").replace(/[\u201c\u201e\u201d]([^\u201c\u201d\u201e]*)[\u201d\u201c]/g, "«$1»")
+      .replace(/([A-Za-zА-Яа-яІіЇїЄєҐґ])'(?=[A-Za-zА-Яа-яІіЇїЄєҐґ])/g, "$1\u2019").replace(/\.\.\./g, "…")
+      .replace(/\(\s*[xхXХ×]\s*(\d)\s*\)/g, "(×$1)").replace(/\(\s*(\d)\s*[xхXХ×]\s*\)/g, "(×$1)").replace(/\s{2,}/g, " ");
+  }
+  function typeset(lines) {
+    return lines.map(function (l) {
+      var fix = function (m, a, w) { return a + w + "\u00a0"; }, t = polish(String(l || "")).replace(SHORT_W, fix).replace(SHORT_W, fix);
+      var words = t.split(" ");
+      if (words.length > 3) { var last = words.pop(); words[words.length - 1] += "\u00a0" + last; t = words.join(" "); }
+      return t;
+    });
+  }
+  // Letters tall enough for the farthest row: cap height about 1/250 of the distance (≈ 4 mm per metre).
+  function rowFloor() {
+    var sc = S.feed && S.feed.screen; if (!sc || !sc.tv_size_in || !sc.farthest_row_m) return 0;
+    var screenMm = sc.tv_size_in * 25.4 * 0.49, capMm = sc.farthest_row_m * 1000 / 250;
+    return Math.round(capMm / 0.68 / screenMm * 1080);
+  }
+
+  // ------------------------------------------------------------------ light that follows the day and the season
+  // Morning warm and bright, midday clear, evening deep, night very low. Seasons tint it (cool winter, fresh
+  // spring, warm summer, amber autumn). Nature's seasons only: no church calendar.
+  var TOD = [[5, "#c9a46a", "#6d5fd6", .30], [10, "#e8c27a", "#4f7bd9", .24], [16, "#e39a5b", "#6a4fd1", .26], [20, "#8d6bd8", "#2f3f9a", .20], [24, "#6b5aa8", "#1f2a66", .14]];
+  var SEASON = { 12: "#9ec3ff", 1: "#9ec3ff", 2: "#9ec3ff", 3: "#9fe0b8", 4: "#9fe0b8", 5: "#9fe0b8", 6: "#ffd08a", 7: "#ffd08a", 8: "#ffd08a", 9: "#e8a35c", 10: "#e8a35c", 11: "#e8a35c" };
+  function ambient() {
+    var t = now(), h = minOfDay(t) / 60, m = +fmt("en-GB", { month: "numeric" }).format(new Date(t)), row = TOD[TOD.length - 1];
+    for (var i = 0; i < TOD.length; i++) if (h < TOD[i][0]) { row = i ? TOD[i - 1] : TOD[TOD.length - 1]; break; }
+    var r = document.documentElement.style;
+    r.setProperty("--amb1", row[1]); r.setProperty("--amb2", row[2]); r.setProperty("--ambA", row[3]); r.setProperty("--season", SEASON[m] || "#9ec3ff");
+  }
+  // cheap TV sticks: no animated light, no grain (and less GPU work)
+  (function () {
+    var mem = navigator.deviceMemory || 4, cores = navigator.hardwareConcurrency || 4, sdk = (S.device && S.device.sdk) || 30;
+    if (Q.lite === "1" || mem <= 1 || cores <= 2 || sdk < 24) document.body.classList.add("lite");
+  })();
+
+  // frame guard: watch real frames for 4 s; if the TV drops more than ~1 in 8, calm the background (fx-low),
+  // and if it still struggles, turn the moving light off (lite). The level is kept for this build.
+  var FXV = "fx1", fxl = store.get("fxlvl");
+  if (fxl && fxl.v === FXV) { if (fxl.l >= 1) document.body.classList.add("fx-low"); if (fxl.l >= 2) document.body.classList.add("lite"); }
+  function frameGuard() {
+    var b = document.body; if (b.classList.contains("lite") || document.hidden || !window.requestAnimationFrame || S.dimOn || S.screen !== "hall" || S.menu || S.quick) return;
+    var last = 0, d = [], end = 0;
+    function step(ts) { if (!end) end = ts + 4000; if (last) d.push(ts - last); last = ts; if (ts < end) requestAnimationFrame(step); else judge(); }
+    function judge() {
+      if (d.length < 30 || document.hidden) return;
+      var slow = 0; for (var i = 0; i < d.length; i++) if (d[i] > 26) slow++;
+      S.fxSlow = Math.round(slow / d.length * 100);
+      if (slow / d.length <= 0.12) { S.fxBad = 0; return; }
+      // a clearly slow sample acts at once; a borderline one only when the next one agrees
+      S.fxBad = (S.fxBad || 0) + 1; if (S.fxBad < 2 && slow / d.length < 0.25) { setTimeout(frameGuard, 30000); return; }
+      S.fxBad = 0;
+      var lvl = b.classList.contains("fx-low") ? 2 : 1;
+      b.classList.add("fx-low"); if (lvl === 2) b.classList.add("lite");
+      store.set("fxlvl", { v: FXV, l: lvl }); AMB = ""; applyAmbient();
+      setTimeout(frameGuard, 8000);
+    }
+    requestAnimationFrame(step);
+  }
+  setTimeout(frameGuard, 15000); setInterval(frameGuard, 60000);
+  // the church logo is kept on the device, so it shows without internet too
+  function cacheLogo() {
+    var c = S.feed && S.feed.congregation, url = c && c.logo_url; if (!url || S.demo) return;
+    var kept = store.get("logo"); if (kept && kept.url === url) return;
+    var img = new Image(); img.crossOrigin = "anonymous";
+    img.onload = function () {
+      try { var k = Math.min(1, 256 / Math.max(img.width, img.height)), cv = document.createElement("canvas"); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k); cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height); store.set("logo", { url: url, data: cv.toDataURL("image/png") }); } catch (e) { /* no CORS: keep the online image */ }
+    };
+    img.src = url;
+  }
+
+  // ------------------------------------------------------------------ pairing / revoked pages
+  function renderPair() {
+    setH($("foot"), "");
+    var p = S.pair, h;
+    renderChrome();
+    if (!S.prefs.welcomed && !S.demo) { renderWelcome(); return; }
+    if (!p) {
+      h = '<div class="state"><div class="eyebrow">' + (S.offline ? "Немає інтернету" : "Підключення") + '</div><div class="h1">' + (S.offline ? "Чекаємо на мережу" : "Готуємо код для екрана") + '</div><div class="lead">' + (S.offline ? "Під'єднайте пристрій до Wi‑Fi або кабелю. Збірник уже працює без інтернету." : "Кілька секунд…") + '</div><div class="btns"><button class="btn f" data-act="go" data-arg="songs">Збірник</button><button class="btn f" data-act="demo">Демо-режим</button><button class="btn f" data-act="go" data-arg="settings">Налаштування</button></div></div>';
+      setMain(h, "pair0"); return;
+    }
+    var chars = p.code.split("").map(function (c) { return "<b>" + c + "</b>"; }).join("");
+    h = '<div class="pair"><div class="tx"><div class="eyebrow">Під\'єднайте цей екран</div><div class="h1">Код екрана</div><div class="code">' + chars + "</div>" +
+      '<div class="steps"><div class="step"><i>1</i><span>Наведіть камеру телефону на <b>QR-код</b> праворуч</span></div><div class="step"><i>2</i><span>Увійдіть у <b>Church UA</b> і натисніть <b>Додати</b></span></div><div class="step"><i>3</i><span>Готово: розклад, пісні й оголошення з\'являться самі</span></div></div>' +
+      '<div class="expire">Код діє ще <span id="pairleft" style="margin-left:10px;color:var(--ink)"></span><div class="bar"><b id="pairbar"></b></div></div>' +
+      '<div class="waiting"><div class="spin"></div>Чекаємо на підтвердження…</div></div>' + qrBlock(ORIGIN + "/screens/add?code=" + p.code, 420) + "</div>";
+    setMain(h, "pair:" + p.code);
+    setH($("foot"), '<div class="dots"></div><div class="hint"><span class="key">OK</span>Меню · збірник працює й без під\'єднання</div>');
+    renderPairTick();
+  }
+  // first run: one calm screen that says what this is, then pairing
+  function renderWelcome() {
+    setH($("foot"), '<div class="dots"></div><div class="hint"><span class="key">OK</span>Почати</div>');
+    setMain('<div class="hello"><div class="hello-mark">' + ICON_CROSS + '</div><div class="eyebrow">Church UA Екран</div><div class="h1">Екран для вашої церкви</div>' +
+      '<div class="hello-row"><div><b>Розклад і оголошення</b><span>з Church UA, самі собою</span></div><div><b>Збірник і Писання</b><span>великим шрифтом, навіть без інтернету</span></div><div><b>Пульт з телефону</b><span>для ведучого пісні</span></div></div>' +
+      '<div class="btns"><button class="btn pri f" data-act="welcomed">Почати</button><button class="btn f" data-act="demo">Подивитися приклад</button></div></div>', "hello");
+    clearTimeout(timers.hello); timers.hello = setTimeout(function () { if (!S.prefs.welcomed && S.phase !== "active") act("welcomed"); }, 45000);
+  }
+  function renderPairTick() {
+    var p = S.pair, l = $("pairleft"), b = $("pairbar"); if (!p || !l) return;
+    var left = Math.max(0, p.expiresAt - Date.now());
+    l.textContent = Math.floor(left / 60000) + ":" + pad2(Math.floor(left % 60000 / 1000));
+    if (b) b.style.width = (100 * left / 600000).toFixed(1) + "%";
+  }
+  function renderRevoked() {
+    renderChrome();
+    setH($("foot"), "");
+    setMain('<div class="state"><div class="eyebrow">Екран від\'єднано</div><div class="h1">Цей екран вимкнули в Church UA</div><div class="lead">Адміністратор церкви прибрав його зі списку екранів. Щоб під\'єднати знову, отримайте новий код.</div><div class="btns"><button class="btn pri f" data-act="unpair">Отримати новий код</button><button class="btn f" data-act="go" data-arg="songs">Збірник</button></div></div>', "revoked");
+  }
+  function setMain(html, key) {
+    var main = $("main"), cur = main.querySelector(".slide.on");
+    if (cur && cur.getAttribute("data-k") === key) return;
+    main.innerHTML = '<div class="slide on" data-k="' + esc(key) + '">' + html + "</div>";
+    fitText(main);
+    focusFirst();
+  }
+
+  // ------------------------------------------------------------------ songbook
+  var SB = { list: [], top: 0 };
+  function songsKey() { return S.prefs.songsKey || ""; }
+  function loadSongsCache() {
+    if (S.songs.index || S.demo) return;
+    var c = store.get("songs"); if (c && c.index) { S.songs.index = c.index; S.songs.all = c.all || {}; S.songs.at = c.at; }
+  }
+  function saveSongsCache() { store.set("songs", { index: S.songs.index, all: S.songs.all, at: S.songs.at || Date.now() }); }
+  // A paired screen reads its church's songbook with its own screen token (no key needed); a songs:read key
+  // typed in Налаштування still works and wins.
+  function songsAuth() { return songsKey() ? "key" : (S.token && S.phase === "active" && !S.demo ? "screen" : null); }
+  function songsApi(path) {
+    var mode = songsAuth();
+    var url = ORIGIN + (mode === "key" ? "/api/public/v1/songs" : "/api/public/v1/screen-songs") + path;
+    var auth = mode === "key" ? "Bearer " + songsKey() : "Screen " + S.token;
+    return http("GET", url, { Authorization: auth, Accept: "application/json" }).then(function (r) { return { status: r.status, body: parse(r) }; });
+  }
+  function syncSongs(manual) {
+    if (!songsAuth() || S.demo || S.songs.sync === "run") return Promise.resolve(false);
+    S.songs.sync = "run"; if (S.screen === "songs" || S.screen === "settings") renderScreen();
+    return songsApi("").then(function (r) {
+      if (r.status !== 200 || !isObj(r.body) || !Array.isArray(r.body.songbooks)) {
+        S.songs.sync = r.status === 401 || r.status === 403 ? "badkey" : "fail"; renderScreen();
+        if (manual) toast(r.status === 401 || r.status === 403 ? "Ключ не підходить" : "Не вдалося оновити пісні");
+        return false;
+      }
+      S.songs.index = { songbooks: r.body.songbooks, sets: r.body.sets || [] }; S.songs.at = Date.now(); saveSongsCache();
+      var ids = [], seen = {};
+      r.body.songbooks.forEach(function (b) { b.songs.forEach(function (s) { if (!seen[s.id] && !S.songs.all[s.id]) { seen[s.id] = 1; ids.push(s.id); } }); });
+      var i = 0;
+      function next() {
+        if (i >= ids.length) { S.songs.sync = "ok"; saveSongsCache(); renderScreen(); if (manual) toast("Пісні збережено для офлайну"); return true; }
+        var chunk = ids.slice(i, i + 50); i += 50;
+        return songsApi("?ids=" + chunk.join(",")).then(function (x) {
+          if (x.status === 200 && isObj(x.body) && Array.isArray(x.body.songs)) x.body.songs.forEach(function (s) { S.songs.all[s.id] = s; });
+          if (i % 250 === 0) saveSongsCache();
+          S.songs.progress = Math.min(1, i / ids.length); if (S.screen === "settings") renderScreen();
+          return new Promise(function (res) { setTimeout(res, 1200); }).then(next);
+        });
+      }
+      return next();
+    });
+  }
+  function books() { return S.songs.index ? S.songs.index.songbooks.filter(function (b) { return b.songs && b.songs.length; }) : []; }
+  function todaySet() {
+    var idx = S.songs.index; if (!idx || !idx.sets) return null; var k = dayKey(now());
+    var s = idx.sets.filter(function (x) { return x.scheduled_date === k; })[0] || null;
+    return s && s.items && s.items.length ? s : null;
+  }
+  // every Збірка the church keeps (Причастя, Пісні хвали…), besides today's one
+  function otherSets() {
+    var idx = S.songs.index, today = todaySet(); if (!idx || !idx.sets) return [];
+    return idx.sets.filter(function (x) { return x !== today && x.items && x.items.length && x.id; });
+  }
+  // «Часто співаємо»: how often a song stands in the church's Збірки, plus how often this screen opened it
+  function frequentList() {
+    var idx = S.songs.index, sc0 = {}, pl = store.get("plays") || {};
+    ((idx && idx.sets) || []).forEach(function (x) { (x.items || []).forEach(function (it) { if (it.song_id) sc0[it.song_id] = (sc0[it.song_id] || 0) + 2; }); });
+    for (var k in pl) sc0[k] = (sc0[k] || 0) + pl[k];
+    return Object.keys(sc0).filter(function (id) { return sc0[id] >= 3 && findSong(id); }).sort(function (a, b) { return sc0[b] - sc0[a]; }).slice(0, 20)
+      .map(function (id) { var m = findSong(id); return { id: id, number: m.number, title: m.title, tag: "" }; });
+  }
+  function currentList() {
+    var bk = books(), sel = S.songs.book;
+    if (sel === "often") { var fl = frequentList(); if (fl.length) return fl; sel = null; }
+    if (sel === "recent") {
+      var rl = (store.get("recent") || []).map(function (id) { var m = findSong(id); return m ? { id: id, number: m.number, title: m.title, tag: "" } : null; }).filter(Boolean);
+      if (rl.length) return rl;
+      sel = null;
+    }
+    if (sel === "today" || String(sel || "").indexOf("set:") === 0) {
+      var set = sel === "today" ? todaySet() : otherSets().filter(function (x) { return "set:" + x.id === sel; })[0]; if (set) return set.items.slice().sort(function (a, b) { return a.position - b.position; }).map(function (it, i) { var m = findSong(it.song_id); return { id: it.song_id, number: m ? m.number : null, title: m ? m.title : (S.songs.all[it.song_id] || {}).title || "Пісня", tag: it.key || "", plan: it.verse_plan, pos: i + 1 }; });
+      sel = null;
+    }
+    var b = bk.filter(function (x) { return x.id === sel; })[0] || bk[0];
+    if (!b) return [];
+    S.songs.book = b.id;
+    return b.songs.map(function (s) { return { id: s.id, number: s.number, title: s.title, tag: "" }; });
+  }
+  // a number typed in a set or another songbook still shows its song (and the songbook it is from)
+  function anyBook(no) {
+    var bk = books(); for (var i = 0; i < bk.length; i++) for (var j = 0; j < bk[i].songs.length; j++) if (String(bk[i].songs[j].number) === no) { var m = bk[i].songs[j]; return { id: m.id, number: m.number, title: m.title, book: bk[i].title }; }
+    return null;
+  }
+  function findSong(id) { var bk = books(); for (var i = 0; i < bk.length; i++) for (var j = 0; j < bk[i].songs.length; j++) if (bk[i].songs[j].id === id) return bk[i].songs[j]; return null; }
+  // the picker paints the first rows at once and the rest a moment later; typing a number only touches the number box and the list
+  var SB_FIRST = 24, sbFillT;
+  function songRows(list, from, to) {
+    return list.slice(from, to).map(function (s, k) { var i = from + k;
+      return '<button class="srow f" data-act="song" data-arg="' + esc(s.id) + '" data-i="' + i + '"><div class="no">' + (s.pos ? s.pos : (s.number != null ? s.number : "·")) + '</div><div class="ti">' + esc(sc(s.title)) + firstLineHtml(s.id) + "</div>" + (s.tag ? '<div class="tag">' + esc(s.tag) + "</div>" : "") + (!S.songs.all[s.id] && !S.demo ? '<div class="tag">онлайн</div>' : "") + "</button>";
+    }).join("");
+  }
+  function sbFill() {
+    clearTimeout(sbFillT);
+    sbFillT = setTimeout(function () {
+      var inner = $("slist"); if (!inner || S.screen !== "songs") return;
+      var have = inner.children.length, list = SB.list || [];
+      if (have < list.length && have < 600) inner.insertAdjacentHTML("beforeend", songRows(list, have, Math.min(list.length, have + 80)));
+      if (inner.children.length < Math.min(list.length, 600)) sbFill();
+    }, 120);
+  }
+  // the first sung line under a title: people remember songs by their words more than by their names
+  function firstLine(id) {
+    var so = S.songs.all[id]; if (!so || !so.lyrics_allowed || !so.sections || !so.sections[0]) return "";
+    // the first SUNG line: voice and part labels («СОПРАНО:», «Усі:», «Тенор»…) are skipped
+    var cue = /^(сопрано|альт|альти|тенор|тенори|бас|баси|усі|всі|разом|соло|хор|чоловіки|жінки|solo|all|men|women|soprano|alto|tenor|bass)[^a-zа-яєіїґ]*$/i;
+    for (var si = 0; si < so.sections.length && si < 3; si++) {
+      var sec = so.sections[si], ls = sec.lines && sec.lines.length ? sec.lines : String(sec.text || "").split("\n");
+      for (var li = 0; li < ls.length; li++) {
+        var l = String(ls[li] || "").replace(/\s+/g, " ").trim();
+        if (!l || cue.test(l) || (/:$/.test(l) && l.length <= 24) || (l === l.toUpperCase() && l.length <= 14 && /[А-ЯЄІЇҐA-Z]/.test(l))) continue;
+        return polish(l);
+      }
+    }
+    return "";
+  }
+  function firstLineHtml(id) {
+    var l = firstLine(id), so = S.songs.all[id], norm = function (x) { return String(x || "").toLowerCase().replace(/[^a-zа-яєіїґ0-9]/g, ""); };
+    if (!l || (so && norm(l).indexOf(norm(so.title)) === 0 && norm(l).length - norm(so.title).length < 12)) return "";
+    return "<small>" + esc(l) + "</small>";
+  }
+  // digits typed over today's Збірка, «Нещодавні» or «Часто співаємо» are songbook numbers: search every songbook
+  function byNumber(list, typed) {
+    var sel = String(S.songs.book || "");
+    if (!(sel === "today" || sel === "recent" || sel === "often" || sel.indexOf("set:") === 0)) return list.filter(function (s) { return String(s.number || "").indexOf(typed) === 0; });
+    var out = [], bk = books();
+    for (var i = 0; i < bk.length && out.length < 200; i++) for (var j = 0; j < bk[i].songs.length; j++) { var m = bk[i].songs[j]; if (String(m.number || "").indexOf(typed) === 0) out.push({ id: m.id, number: m.number, title: m.title, tag: bk.length > 1 ? bk[i].title : "" }); }
+    return out.sort(function (a, b) { return String(a.number).length - String(b.number).length || a.number - b.number; });
+  }
+  function matchHtml(m) { return esc(sc(m.title)) + (m.book ? "<small>Збірник «" + esc(m.book) + "»</small>" : firstLineHtml(m.id)); }
+  // «Почати»: the first song of today's Збірка in one press of OK
+  function startHtml() {
+    var set = todaySet(); if (!set || S.songs.book !== "today" || S.songs.typed) return "";
+    var first = set.items.slice().sort(function (a, b) { return a.position - b.position; })[0], m = first && findSong(first.song_id);
+    return m ? '<button class="sb-go f" data-act="startset"><span>▶ Почати служіння</span><b>' + (m.number != null ? "№ " + esc(m.number) + " · " : "") + esc(sc(m.title)) + "</b></button>" : "";
+  }
+  function setBook(id) { S.songs.book = id; S.songs.typed = ""; SB.top = 0; S.songs.chosenAt = Date.now(); if (id !== "today" && id !== "often" && id !== "recent" && String(id).indexOf("set:") !== 0) store.set("book", id); }
+  function renderSongs(fast) {
+    var main0 = $("main"), sl = main0.querySelector('.slide[data-k="songs"]');
+    if (fast && sl && $("slist")) {
+      var list0 = currentList(), typed0 = S.songs.typed;
+      var filt0 = typed0 ? byNumber(list0, typed0) : list0;
+      var ex0 = typed0 ? list0.filter(function (s) { return String(s.number) === typed0; })[0] || anyBook(typed0) : null;
+      SB.list = filt0;
+      sl.querySelector(".numbox .val").innerHTML = (typed0 ? esc(typed0) : "<i>—</i>") + '<span class="caret"></span>';
+      sl.querySelector(".numbox .match").innerHTML = ex0 ? matchHtml(ex0) : typed0 ? "Немає пісні з таким номером" : "Наберіть номер на пульті";
+      var cs = sl.querySelectorAll(".chip"); for (var ci = 0; ci < cs.length; ci++) cs[ci].classList.toggle("cur", cs[ci].getAttribute("data-arg") === S.songs.book);
+      var inner0 = $("slist"); inner0.innerHTML = songRows(filt0, 0, SB_FIRST); inner0.style.transform = "translate3d(0,0,0)"; SB.top = 0;
+      if (focused && !document.body.contains(focused)) focusFirst(".srow");
+      sbFill();
+      return;
+    }
+    loadSongsCache();
+    if (todaySet() && S.songs.book !== "today" && !(S.songs.chosenAt && Date.now() - S.songs.chosenAt < 30 * 60000)) { S.songs.book = "today"; prefetchSongs(todaySet().items.map(function (x) { return x.song_id; })); }
+    setH($("foot"), '<div class="dots"></div><div class="hint"><span class="key">0–9</span>Номер<span class="key">OK</span>Відкрити<span class="key">◀</span>Назад</div>');
+    var bk = books(), typed = S.songs.typed, list = currentList(), set = todaySet();
+    var filtered = typed ? byNumber(list, typed) : list;
+    var exact = typed ? list.filter(function (s) { return String(s.number) === typed; })[0] || anyBook(typed) : null;
+    SB.list = filtered;
+    var chips = (set ? '<button class="chip f' + (S.songs.book === "today" ? " cur" : "") + '" data-act="book" data-arg="today"><i class="dot-live"></i>Сьогодні · ' + esc(set.title) + "</button>" : "") +
+      ((store.get("recent") || []).length ? '<button class="chip f' + (S.songs.book === "recent" ? " cur" : "") + '" data-act="book" data-arg="recent">Нещодавні</button>' : "") +
+      (frequentList().length ? '<button class="chip f' + (S.songs.book === "often" ? " cur" : "") + '" data-act="book" data-arg="often">Часто співаємо</button>' : "") +
+      bk.map(function (b) { return '<button class="chip f' + (S.songs.book === b.id ? " cur" : "") + '" data-act="book" data-arg="' + esc(b.id) + '">' + esc(b.title) + '<span class="cnt">' + b.songs.length + "</span></button>"; }).join("") +
+      otherSets().map(function (x) { return '<button class="chip f set' + (S.songs.book === "set:" + x.id ? " cur" : "") + '" data-act="book" data-arg="set:' + esc(x.id) + '">♫ ' + esc(x.title) + "</button>"; }).join("");
+    var rows = songRows(filtered, 0, SB_FIRST);
+    var pad = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(function (n) { return '<button class="btn f" data-act="digit" data-arg="' + n + '">' + n + "</button>"; }).join("") +
+      '<button class="btn f wide" data-act="clear">Стерти</button><button class="btn f" data-act="digit" data-arg="0">0</button><button class="btn pri f wide" data-act="opennum">Відкрити</button>';
+    var empty = !bk.length ? '<div class="empty glass"><div class="h3">Збірник ще порожній</div><div class="lead">Під\'єднайте екран до Church UA — пісні вашої церкви завантажаться самі й працюватимуть без інтернету. Або введіть ключ <b>songs:read</b> у <b>Налаштуваннях</b>.</div><div class="btns" style="justify-content:flex-start"><button class="btn pri f" data-act="go" data-arg="settings">Відкрити налаштування</button><button class="btn f" data-act="demo">Подивитись демо</button></div></div>' : "";
+    var goH = startHtml(), html = '<div class="sb"><div class="sb-l' + (goH ? " go" : "") + '"><div class="numbox glass"><div class="lbl">Пісня №</div><div class="val">' + (typed ? esc(typed) : "<i>—</i>") + '<span class="caret"></span></div><div class="match">' + (exact ? matchHtml(exact) : typed ? "Немає пісні з таким номером" : "Наберіть номер на пульті") + '</div></div>' + goH + '<div class="pad">' + pad + "</div></div>" +
+      '<div class="sb-r"><div class="chips">' + chips + '</div><div class="slist"><div class="slist-in" id="slist">' + rows + "</div></div>" + empty + "</div></div>";
+    var main = $("main"), keepFocus = focusedKey();
+    main.innerHTML = '<div class="slide on" data-k="songs">' + html + "</div>";
+    if (!restoreFocus(keepFocus)) focusFirst(bk.length ? '.srow' : null);
+    sbFill();
+    var crow = main.querySelector(".chips"), ccur = crow && crow.querySelector(".chip.cur"); if (ccur) { crow.style.scrollBehavior = "auto"; chipInView(ccur); crow.style.scrollBehavior = ""; } else chipsEdge(crow);
+  }
+  function openSongNumber() {
+    var list = currentList(), typed = S.songs.typed; if (!typed) return;
+    var m = list.filter(function (s) { return String(s.number) === typed; })[0];
+    if (!m) { var bk = books(); for (var i = 0; i < bk.length && !m; i++) m = bk[i].songs.filter(function (s) { return String(s.number) === typed; })[0]; }
+    if (m) { S.songs.typed = ""; openSong(m.id); } else toast("Пісні № " + typed + " немає");
+  }
+  var SONG = { id: null, i: 0, size: 0, plan: null, setIds: null };
+  function openSong(id, plan) {
+    var it = SB.list.filter(function (s) { return s.id === id; })[0];
+    // opened from today's Збірка (or another one): the last verse leads straight into the next song, in sung order
+    var setL = S.songs.book === "today" || String(S.songs.book || "").indexOf("set:") === 0 ? currentList() : null;
+    var inSet = setL && setL.filter(function (x) { return x.id === id; })[0];
+    if (inSet) it = inSet;
+    SONG = { id: id, i: 0, size: S.prefs.songSize || 0, plan: plan || (it && it.plan) || null, setIds: inSet ? setL.map(function (x) { return x.id; }) : null }; S.returnSong = null;
+    var rc = (store.get("recent") || []).filter(function (x) { return x !== id; }); rc.unshift(id); store.set("recent", rc.slice(0, 12));
+    var pl = store.get("plays") || {}; pl[id] = (pl[id] || 0) + 1; store.set("plays", pl);
+    prefetchSongs([setNextId()]);
+    if (!S.songs.all[id] && songsAuth() && !S.demo) {
+      toast("Завантажуємо пісню…");
+      songsApi("?ids=" + id).then(function (x) { if (x.status === 200 && x.body && x.body.songs && x.body.songs[0]) { S.songs.all[id] = x.body.songs[0]; saveSongsCache(); } go("song"); });
+      return;
+    }
+    go("song");
+  }
+  function setNextId() {
+    if (!SONG.setIds) return null; var k = SONG.setIds.indexOf(SONG.id);
+    return k >= 0 && k < SONG.setIds.length - 1 ? SONG.setIds[k + 1] : null;
+  }
+  // one step through the words: past the last verse of a set song comes the next song; OK alone wraps to verse 1
+  function songStep(d, wrap) {
+    var n = Math.max(1, SONG.n || 1);
+    if (d > 0 && SONG.i >= n - 1) {
+      var nx = setNextId(); if (nx) { openSong(nx); return; }
+      if (wrap) { SONG.i = 0; renderSong(); }
+      return;
+    }
+    SONG.i = clamp(SONG.i + d, 0, n - 1); renderSong();
+  }
+  // lyrics of the songs about to be sung are fetched ahead, so the next song opens at once (also offline)
+  function prefetchSongs(ids) {
+    if (!songsAuth()) return;
+    var miss = (ids || []).filter(function (x) { return x && !S.songs.all[x]; }).slice(0, 40);
+    if (!miss.length) return;
+    songsApi("?ids=" + miss.join(",")).then(function (x) {
+      if (x.status !== 200 || !x.body || !x.body.songs) return;
+      x.body.songs.forEach(function (so) { if (so && so.id) S.songs.all[so.id] = so; }); saveSongsCache();
+    });
+  }
+  function setNextHint() {
+    var nx = setNextId(); if (!nx) return "";
+    var m = findSong(nx), so = S.songs.all[nx];
+    return '<div class="song-nx">Далі: пісня ' + (m && m.number != null ? "№ " + m.number + " · " : "") + esc(sc((m && m.title) || (so && so.title) || "")) + "</div>";
+  }
+  function renderSong() {
+    var song = S.songs.all[SONG.id], meta = findSong(SONG.id) || {};
+    setH($("foot"), '<div class="dots"></div><div class="hint"><span class="key">◀ ▶</span>Куплети<span class="key">▲ ▼</span>' + (S.phase === "active" ? "Обкладинки й розмір" : "Розмір") + '<span class="key">0–9</span>Інша пісня<span class="key">BACK</span>Збірник</div>');
+    $("urgent").hidden = true;
+    var html;
+    if (!song) html = '<div class="state"><div class="h1">' + esc(meta.title || "Пісня") + '</div><div class="lead">Слова ще не завантажені. Під\'єднайте інтернет — і пісня збережеться для офлайну.</div></div>';
+    else if (!song.lyrics_allowed || !song.sections.length) html = '<div class="state"><div class="eyebrow">' + (meta.number != null ? "№ " + meta.number : "") + '</div><div class="h1">' + esc(song.title) + '</div><div class="lead">Слова цієї пісні не показуються на екрані через авторські права.</div></div>';
+    else {
+      var st = stanzasOfSong(song, SONG.plan); SONG.n = st.length; SONG.i = clamp(SONG.i, 0, st.length - 1);
+      var s = st[SONG.i], base = 150 + SONG.size * 12;
+      var credit = [/невідом|unknown|неизвест/i.test(song.author || "") ? "" : song.author, song.credit_line].filter(Boolean).join(" · ");
+      var pips = st.map(function (x, k) { return '<div class="pip' + (k === SONG.i ? " on" : x.chorus ? " ch" : "") + '"></div>'; }).join("");
+      html = '<div class="song"><div class="song-h"><span class="no">' + (meta.number != null ? "№ " + meta.number : "♪") + '</span><span class="ti">' + esc(sc(song.title)) + "</span></div>" +
+        (s.label ? '<div class="lyr-l">' + esc(s.label) + "</div>" : "") + '<div class="lyr" data-fit="' + base + '" data-min="40" data-h="760" data-w="1700">' + linesHtml(s.lines) + '</div><div class="pips">' + pips + "</div>" + (nextHint(st, SONG.i) || (SONG.i === st.length - 1 ? setNextHint() : "")) +
+        (credit ? '<div class="song-c">' + esc(credit) + "</div>" : "") + "</div>";
+    }
+    showSlide(html, "song:" + SONG.id + ":" + SONG.i + ":" + SONG.size, false);
+  }
+
+  // ------------------------------------------------------------------ schedule, events, giving, poll pages
+  function renderPage(kind) {
+    var f = S.feed, t = now();
+    setH($("foot"), '<div class="dots"></div><div class="hint"><span class="key">BACK</span>До залу<span class="key">OK</span>Меню</div>');
+    if (!f) { setMain('<div class="state"><div class="h1">Ще немає даних</div><div class="lead">Під\'єднайте екран до Church UA — розклад, події й пожертви з\'являться тут і залишаться доступними без інтернету.</div><div class="btns"><button class="btn pri f" data-act="go" data-arg="hall">Під\'єднати</button></div></div>', kind + "0"); return; }
+    var h = "";
+    if (kind === "week") h = weekHtml(f, t);
+    else if (kind === "events") h = f.events && f.events.length ? eventsHtml(f.events.slice(0, 3), "Події", "Найближчі події") : '<div class="state"><div class="h1">Поки без подій</div><div class="lead">Коли церква додасть події в Church UA, вони з\'являться тут.</div></div>';
+    else if (kind === "give") h = f.giving ? giveHtml(f.giving, f) : (giveUrl(f) ? '<div class="give"><div class="tx"><div class="eyebrow">Пожертва</div><div class="h1">Підтримати служіння</div><div class="lead" style="margin-top:24px">Скануйте код, щоб відкрити сторінку церкви</div></div>' + qrBlock(giveUrl(f), 400) + "</div>" : '<div class="state"><div class="h1">Пожертви не налаштовані</div></div>');
+    else if (kind === "poll") { var p = activePoll(f, t) || (S.live && S.live.poll); h = p ? pollHtml(p) : '<div class="state"><div class="eyebrow">Опитування</div><div class="h1">Зараз немає опитування</div><div class="lead">Коли ведучий запустить опитування чи запитання із залу в Church UA, воно з\'явиться тут разом із QR-кодом.</div></div>'; }
+    else if (kind === "order") { var ph = phaseInfo(f, t); h = f.order_of_service ? (ph.phase === "before" ? countdownHtml(f, ph, t) : orderHtml(f, ph.start ? ph : { start: Date.parse(f.order_of_service.starts_at), end: 0 }, t)) : '<div class="state"><div class="h1">Порядок служіння ще не додано</div></div>'; }
+    setMain(h, kind + ":" + (f.generated_at || ""));
+  }
+
+  // ------------------------------------------------------------------ settings, locked with the PIN set in Church UA
+  function menuPin() { var k = kioskRemote(); return k && /^\d{4}$/.test(String(k.menu_pin || "")) ? String(k.menu_pin) : ""; }
+  var PIN = "";
+  function renderPinPad() {
+    setH($("foot"), '<div class="dots"></div><div class="hint"><span class="key">0–9</span>PIN<span class="key">BACK</span>Назад</div>');
+    var dots = ""; for (var i = 0; i < 4; i++) dots += "<i" + (i < PIN.length ? ' class="on"' : "") + "></i>";
+    var keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "⌫"].map(function (d) { return d ? '<button class="btn f" data-act="pin" data-arg="' + d + '">' + d + "</button>" : '<span class="btn ghost"></span>'; }).join("");
+    $("main").innerHTML = '<div class="slide on" data-k="pin"><div class="pinpad"><div class="tx"><div class="eyebrow">Налаштування</div><div class="h1">Введіть PIN</div><div class="lead" style="margin-top:20px">PIN задає адміністратор у Church UA → Екрани. Без нього екран працює як звичайно.</div><div class="pdots">' + dots + '</div></div><div class="pad">' + keys + "</div></div></div>";
+    focusFirst();
+  }
+  function pinKey(d) {
+    if (d === "⌫") PIN = PIN.slice(0, -1); else if (PIN.length < 4) PIN += d;
+    if (PIN.length === 4) { var ok = PIN === menuPin(); PIN = ""; if (ok) { S.unlockedUntil = Date.now() + 10 * 60000; renderSettings(); return; } toast("Неправильний PIN"); }
+    var keep = focusedKey(); renderPinPad(); restoreFocus(keep);
+  }
+
+  // ------------------------------------------------------------------ settings from Church UA (screens.settings.look.kiosk)
+  // A manager sets these per screen in Church UA; they win over the TV's own menu. restart_at restarts the app once.
+  var REMOTE_KEYS = ["theme", "lyricFont", "start", "layout", "role", "big", "calm", "autosleep", "weekgive", "stream", "celebrations", "lobby", "motion", "presFull", "givebar", "alerts", "city", "bible", "overscan", "ts", "alertRegion", "tz"];
+  function kioskRemote() { var f = S.feed, l = f && f.screen && f.screen.look; return l && isObj(l.kiosk) ? l.kiosk : null; }
+  function applyRemoteSettings(f) {
+    var l = f && f.screen && f.screen.look, k = l && isObj(l.kiosk) ? l.kiosk : null; if (!k) return;
+    var changed = false;
+    REMOTE_KEYS.forEach(function (key) { if (k[key] !== undefined && (k[key] !== null || key === "lobby") && S.prefs[key] !== k[key]) { S.prefs[key] = k[key]; changed = true; } });
+    if (changed) { savePrefs(); document.body.classList.toggle("big", !!S.prefs.big); applyLook(); applyAmbient(); fit(); }
+    if (k.restart_at && k.restart_at !== S.prefs.restartSeen) {
+      var first = !S.prefs.restartSeen; S.prefs.restartSeen = k.restart_at; savePrefs();
+      if (!first && Date.now() - Date.parse(k.restart_at) < 30 * 60000) { toast("Перезапуск за командою з Church UA"); setTimeout(restartNow, 2500); }
+    }
+  }
+  function restartNow() { if (NATIVE && NATIVE.restart) NATIVE.restart(); else location.reload(); }
+  function feedInterval() {
+    var f = S.feed, t = now(); if (!f) return FEED_POLL_MS;
+    var ph = phaseInfo(f, t).phase; if (ph === "before" || ph === "during") return 20000;
+    var occ = occurrences(f, t); for (var i = 0; i < occ.length; i++) if (t > occ[i][0] - 2 * 3600000 && t < occ[i][1] + 3600000) return 30000;
+    // low data use: at night, or while the screen sleeps, a change can wait a few minutes
+    var h = new Date(t).getHours(); if (h >= 23 || h < 6 || S.dimOn) return 5 * 60000;
+    return FEED_POLL_MS;
+  }
+
+  // ------------------------------------------------------------------ health, updates, nightly restart
+  var BOOTED = Date.now();
+  function reportHealth() {
+    clearTimeout(timers.health);
+    if (S.demo || S.phase !== "active" || !S.token) { later("health", reportHealth, 10 * 60000); return; }
+    var dv = S.device || {}, us = {}; try { us = NATIVE && NATIVE.updateStatus ? JSON.parse(NATIVE.updateStatus()) : {}; } catch (e) { us = {}; }
+    var body = { version: dv.version || "web", build: dv.build || 0, www: us.www || "", model: dv.model || navigator.userAgent.slice(0, 80), android: dv.android || "", uptime_min: Math.round((Date.now() - BOOTED) / 60000), songs: Object.keys(S.songs.all || {}).length, role: role(), offline_min: S.offline ? Math.round((Date.now() - S.lastOk) / 60000) : 0 };
+    http("POST", ORIGIN + "/api/public/v1/screen-health", { Authorization: "Screen " + S.token, "Content-Type": "application/json", Accept: "application/json" }, JSON.stringify(body)).then(function (r) {
+      later("health", reportHealth, r.status === 200 ? 6 * 3600000 : 30 * 60000);
+    });
+  }
+  window.__kioskUpdated = function () { S.updatePending = true; };
+  function quietMoment() { var f = S.feed; return !S.live && !S.menu && S.screen !== "song" && (!f || ["weekday", "after"].indexOf(phaseInfo(f, now()).phase) >= 0 && !(S.cover && S.cover !== "dark")); }
+  function maintenance() {
+    if (freshen(now()) && S.screen === "hall") renderHall();
+    if (S.updatePending && quietMoment()) { S.updatePending = false; if (NATIVE && NATIVE.reloadUpdated) NATIVE.reloadUpdated(); return; }
+    // a clean restart once a night (03:30–03:40) frees memory on boxes that run for weeks
+    var m = minOfDay(now());
+    if (m >= 210 && m < 220 && Date.now() - BOOTED > 20 * 3600000 && quietMoment() && !AL.on) restartNow();
+  }
+  setInterval(maintenance, 60000);
+  // the congregation sees no remote hints: they fade 15 s after the last key, and come back on the next one
+  setInterval(function () { if (S.menu && Date.now() - (S.lastKey || 0) > 90000) closeMenu(); }, 5000);
+  applySeason(); setInterval(applySeason, 3600000);
+  applyAmbient(); setInterval(applyAmbient, 300000);
+  // tell the app shell when the room is watching, so a new app version waits for a quiet moment to install
+  setInterval(function () {
+    if (!window.KioskNative || !KioskNative.setBusy) return;
+    var ph = S.feed && S.phase === "active" ? phaseInfo(S.feed, now()).phase : "";
+    var b = S.screen !== "hall" || !!S.menu || !!S.quick || !!S.live || /^(final|during|supper|offering)$/.test(ph) || document.body.classList.contains("s-pres") || document.body.classList.contains("s-presfull");
+    try { KioskNative.setBusy(b); } catch (e) {}
+  }, 20000);
+  setInterval(function () { document.body.classList.toggle("quiet", (S.screen === "hall" || S.screen === "song") && !S.menu && Date.now() - (S.lastKey || 0) > 15000); }, 2000);
+
+  // MSX and a browser have no Android switches: say where the screen runs and how it updates
+  function webDeviceCard() {
+    var where = MSX ? "Media Station X" : window.cast && window.cast.framework ? "Google Cast" : "Браузер";
+    return '<div class="card glass"><h4>Пристрій</h4><div class="kv"><span>Де працює</span><b>' + where + '</b></div>' +
+      '<div class="kv"><span>Оновлення</span><b>Саме, з churches.tools</b></div>' +
+      (MSX ? '<div style="margin-top:18px;font-size:24px;color:var(--mute)">Вийти в Media Station X: кнопка BACK. Запуск при ввімкненні телевізора налаштовують у самому MSX</div>' : "") +
+      '<div class="menu-f" style="margin:18px 0 0">Church UA Екран web</div></div>';
+  }
+  function renderSettings() {
+    if (menuPin() && !(S.unlockedUntil > Date.now())) { renderPinPad(); return; }
+    S.unlockedUntil = Date.now() + 10 * 60000;
+    loadSongsCache();
+    setH($("foot"), '<div class="dots"></div><div class="hint"><span class="key">BACK</span>Назад</div>');
+    var f = S.feed, dv = S.device || {}, sc = S.songs;
+    var nSongs = sc.all ? Object.keys(sc.all).length : 0;
+    var st = S.demo ? "Демо-режим" : S.phase === "active" ? (S.offline ? "Офлайн (збережені дані)" : "Під'єднано") : S.phase === "revoked" ? "Від'єднано в Church UA" : "Очікує під'єднання";
+    var syncTxt = sc.sync === "run" ? "Завантаження… " + Math.round(100 * (sc.progress || 0)) + "%" : sc.sync === "badkey" ? '<span class="val-bad">Ключ не підходить</span>' : sc.sync === "fail" ? '<span class="val-bad">Помилка мережі</span>' : nSongs ? '<span class="val-ok">' + nSongs + " пісень офлайн</span>" : "—";
+    var col1 = '<div class="card glass"><h4>Екран</h4><div class="kv"><span>Стан</span><b>' + esc(st) + '</b></div><div class="kv"><span>Церква</span><b>' + esc(f ? f.congregation.name : "—") + '</b></div><div class="kv"><span>Назва екрана</span><b>' + esc(f ? f.screen.name : "—") + '</b></div><div class="kv"><span>Дані оновлено</span><b>' + (S.feedAt ? hhmm(S.feedAt) : "—") + "</b></div></div>" +
+      '<div class="card glass"><h4>Дії</h4><button class="row f" data-act="unpair"><span>Під\'єднати заново<small>Новий код для Church UA → Додати екран</small></span></button><button class="row f" data-act="online"><span>Офіційний вигляд Church UA<small>churches.tools/tv з цим самим екраном</small></span></button><button class="row f" data-act="tour"><span>Підказки пульта<small>Які кнопки що роблять</small></span></button><button class="row f" data-act="code"><span>Презентація чи вікторина за кодом<small>Відкрити сторінку введення коду</small></span></button><button class="row f" data-act="toggle" data-arg="demo"><span>Демо-режим<small>Показати приклад без під\'єднання</small></span><div class="tog' + (S.demo ? " on" : "") + '"></div></button></div>';
+    var col2 = '<div class="card glass"><h4>Збірник</h4><div class="kv"><span>Пісні</span><b>' + syncTxt + '</b></div>' + (S.phase === "active" && (S.token || S.demo) ? '<div style="margin-top:18px;font-size:24px;color:var(--mute)">Пісні приходять з Church UA самі й зберігаються на екрані</div>' : '<div style="margin-top:18px;font-size:24px;color:var(--mute)">Екран ще не під\'єднано. Можна ввести ключ збірника з Church UA</div><input id="keyinp" class="inp f" type="password" autocomplete="off" spellcheck="false" placeholder="Ключ збірника" value="' + esc(songsKey()) + '"><button class="row f" data-act="savekey" style="margin-top:10px"><span>Зберегти ключ і завантажити пісні</span></button>') + '<button class="row f" data-act="sync"><span>Оновити пісні зараз</span></button></div>' +
+      (NATIVE ? '<div class="card glass"><h4>Пристрій</h4><button class="row f" data-act="toggle" data-arg="autostart"><span>Запуск при ввімкненні<small>Після вимкнення світла екран повернеться сам</small></span><div class="tog' + (dv.autostart !== false ? " on" : "") + '"></div></button><button class="row f" data-act="toggle" data-arg="home"><span>Режим кіоску (головний екран)<small>Кнопка «Додому» відкриває цей застосунок</small></span><div class="tog' + (dv.home ? " on" : "") + '"></div></button>' + secondRow() + '<button class="row f" data-act="syssettings"><span>Налаштування Android</span></button><button class="row f" data-act="exit"><span>Вийти із застосунку</span></button>' +
+      '<div class="menu-f" style="margin:18px 0 0">Church UA Екран ' + esc(dv.version || "web") + (dv.model ? " · " + esc(dv.model) + " · Android " + esc(dv.android) : "") + "</div></div>" : webDeviceCard());
+    var trs = (store.get("bibletr") || {}).list, c = city(), startName = SCREENS[S.prefs.start || "hall"] || "Зал";
+    var col1b = '<div class="card glass"><h4>Зал</h4>' +
+      cycRow("start", "Перший екран", "Що показувати після ввімкнення", startName) +
+      cycRow("layout", "Вигляд", "Що показувати між піснями", layoutName()) +
+      cycRow("role", "Де стоїть екран", "Екрани церкви показують те саме одночасно", roleName()) +
+      cycRow("city", "Місто", "Погода і тривоги області", S.prefs.city === "off" ? "Вимкнено" : c ? (c[1] || "Церква") + (S.prefs.city ? "" : c[0] === "place" ? " · з адреси церкви" : " (авто)") : "Додайте адресу в Church UA") +
+      cycRow("alertRegion", "Область тривог", "Звідки брати повітряні тривоги", S.prefs.alertRegion === "off" ? "Вимкнено" : S.prefs.alertRegion ? S.prefs.alertRegion : (alertCity() ? alertCity()[4] + " · авто" : "Не знайдено")) +
+      cycRow("tz", "Часовий пояс", "Годинник і розклад", S.prefs.tz ? TZ_NAMES[S.prefs.tz] || S.prefs.tz : "З профілю церкви") +
+      togRow("alerts", "Повітряна тривога", "Тиха смуга без звуку, лише для вашої області", S.prefs.alerts !== false) +
+      togRow("calm", "Тихі моменти", "Під час Спомину і пожертви лише спокійний екран", S.prefs.calm !== false) +
+      togRow("autosleep", "Авто-сон між служіннями", "Гасне після служіння, прокидається за годину до наступного", S.prefs.autosleep !== false) +
+      cycRow("stream", "Трансляція YouTube", "Коли церква веде трансляцію в Church UA", { video: "Відео на весь екран", badge: "Значок і QR-код", off: "Не показувати" }[streamPref()]) +
+      cycRow("theme", "Кольори", "Золото або колір церкви з Church UA", theme() === "church" ? (brandColor() ? "Колір церкви" : "Колір церкви (не задано)") : "Золото") +
+      cycRow("lyricFont", "Шрифт пісень і Писання", "Класичний або простий без зарубок", S.prefs.lyricFont === "sans" ? "Простий" : "Класичний") +
+      cycRow("motion", "Рух", "Свята й погода у фоні; під час пісень фон стоїть", motion() === "cine" ? "Кінематографічний" : "Тихо живий") +
+      togRow("presFull", "Слайди проповіді на весь екран", "Без заголовка і годинника. Можна перемкнути з телефону", !!S.prefs.presFull) +
+      togRow("celebrations", "Дні народження і річниці", "Лише день і місяць, без року. Хто бачить — у Church UA", S.prefs.celebrations !== "off") +
+      (S.prefs.lobby ? '<div class="kv" style="margin:6px 0 4px"><span>Плейлист вестибюлю</span><b>з Church UA</b></div>' : "") +
+      togRow("givebar", "Смуга збору коштів", "Скільки зібрано з потрібної суми, плавно наповнюється", S.prefs.givebar !== false) +
+      togRow("weekgive", "QR пожертви на розкладі", "Смуга з QR-кодом унизу сторінки «Розклад»", S.prefs.weekgive !== false) +
+      togRow("big", "Великий шрифт і контраст", "Для старших братів і сестер", !!S.prefs.big) +
+      cycRow("overscan", "Поля екрана", "Якщо краї обрізані на цьому телевізорі", (S.prefs.overscan || 0) + "%") +
+      cycRow("bible", "Переклад Біблії", "Для Писання на екрані" + (trs ? "" : " · список з'явиться з інтернетом"), trName()) +
+      '<button class="row f" data-act="go" data-arg="remote"><span>Пульт з телефону<small>Код для телефону ведучого пісні</small></span><b class="val">›</b></button></div>';
+    var di = col1.indexOf('<div class="card glass"><h4>Дії</h4>');
+    col2 += col1.slice(di); col1 = col1b + col1.slice(0, di);
+    var keep = focusedKey();
+    $("main").innerHTML = '<div class="slide on scroll" data-k="settings"><div class="set"><div class="set-col">' + col1 + '</div><div class="set-col">' + col2 + "</div></div></div>";
+    if (!restoreFocus(keep)) focusFirst();
+  }
+
+  function cycRow(k, t, sub, val) { return '<button class="row f" data-act="cycle" data-arg="' + k + '"><span>' + esc(t) + "<small>" + esc(sub) + '</small></span><b class="val">' + esc(val) + " ›</b></button>"; }
+  function togRow(k, t, sub, on) { return '<button class="row f" data-act="toggle" data-arg="' + k + '"><span>' + esc(t) + "<small>" + esc(sub) + '</small></span><div class="tog' + (on ? " on" : "") + '"></div></button>'; }
+  function cyclePref(k) {
+    function nextOf(list, cur) { var i = list.indexOf(cur); return list[(i + 1) % list.length]; }
+    if (k === "start") S.prefs.start = nextOf(["hall", "songs", "week", "events", "give"], S.prefs.start || "hall");
+    else if (k === "motion") { S.prefs.motion = motion() === "cine" ? "calm" : "cine"; savePrefs(); applyAmbient(); H.sig = ""; renderSettings(); setTimeout(frameGuard, 8000); return; }
+    else if (k === "stream") { S.prefs.stream = nextOf(["badge", "video", "off"], streamPref()); savePrefs(); renderSettings(); renderChrome(); return; }
+    else if (k === "overscan") { S.prefs.overscan = nextOf([0, 2, 4, 6], S.prefs.overscan || 0); savePrefs(); fit(); renderSettings(); return; }
+    else if (k === "theme") { S.prefs.theme = theme() === "church" ? "gold" : "church"; savePrefs(); applyLook(); H.sig = ""; renderSettings(); return; }
+    else if (k === "lyricFont") { S.prefs.lyricFont = S.prefs.lyricFont === "sans" ? "serif" : "sans"; savePrefs(); applyLook(); renderSettings(); return; }
+    else if (k === "layout") S.prefs.layout = nextOf(LAYOUTS.map(function (r) { return r[0]; }), layout());
+    else if (k === "role") S.prefs.role = nextOf(ROLES.map(function (r) { return r[0]; }), role());
+    else if (k === "alertRegion") { S.prefs.alertRegion = nextOf([""].concat(OBLAST_STEMS.map(function (o) { return o[1]; })).concat(["м. Київ", "off"]), S.prefs.alertRegion || ""); savePrefs(); AL = { on: false }; pollAlert(); renderSettings(); return; }
+    else if (k === "tz") { S.prefs.tz = nextOf(["", "Europe/Kyiv", "Europe/Warsaw", "Europe/Berlin", "Europe/London", "America/New_York", "America/Chicago", "America/Los_Angeles"], S.prefs.tz || ""); savePrefs(); renderSettings(); renderChrome(); return; }
+    else if (k === "city") { S.prefs.city = nextOf([""].concat(CITIES.map(function (c) { return c[0]; })).concat(["off"]), S.prefs.city || ""); WX = null; pollWeather(); pollAlert(); }
+    else if (k === "bible") { var l = ((store.get("bibletr") || {}).list || []).map(function (x) { return x[0]; }); if (!l.length) { loadTranslations(); toast("Потрібен інтернет, щоб отримати переклади"); return; } S.prefs.bible = nextOf(l, trId()); }
+    savePrefs(); renderSettings();
+  }
+
+  // ------------------------------------------------------------------ navigation
+  var SCREENS = { hall: "Зал", order: "Порядок служіння", songs: "Збірник", week: "Розклад", events: "Події", give: "Пожертва", poll: "Опитування", remote: "Пульт з телефону", settings: "Налаштування" };
+  function go(screen) {
+    S.screen = screen; if (screen !== "hall") { document.body.classList.remove("s-calm"); document.body.classList.remove("s-pres"); document.body.classList.remove("s-presfull"); document.body.classList.remove("s-quiz"); } closeMenu(true);
+    $("urgent").hidden = true;
+    renderScreen(true);
+  }
+  function renderScreen(fresh) {
+    renderChrome();
+    if (S.screen === "hall") { if (fresh) { $("main").innerHTML = ""; H.sig = ""; } renderHall(true); }
+    else if (S.screen === "songs") renderSongs();
+    else if (S.screen === "song") renderSong();
+    else if (S.screen === "settings") renderSettings();
+    else if (S.screen === "remote") renderRemote();
+    else renderPage(S.screen);
+  }
+  function render() { renderScreen(false); }
+
+  var ICONS = {
+    hall: '<path d="M3 5h18v11H3zM8 20h8M12 16v4"/>', order: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>', songs: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+    week: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>', events: '<path d="M12 2l3 7h7l-5.5 4.5 2 7.5L12 16.5 5.5 21l2-7.5L2 9h7z"/>',
+    give: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/>', poll: '<path d="M18 20V10M12 20V4M6 20v-6"/>',
+    remote: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>', online: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/>', settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'
+  };
+  function icon(k) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (ICONS[k] || "") + "</svg>"; }
+  function openMenu() {
+    if (S.menu) return;
+    S.menu = true; renderCover();
+    var hasPoll = S.feed && (activePoll(S.feed, now()) || (S.live && S.live.kind === "poll"));
+    var items = ["hall", "order", "songs", "week", "events", "give"].concat(hasPoll ? ["poll"] : []).concat(["remote", "online", "settings"]);
+    var m = $("menu");
+    m.innerHTML = '<div class="menu-h">' + logoHtml() + "<div><b>" + esc(churchName()) + "</b><span>Church UA Екран</span></div></div>" +
+      items.map(function (k) { return '<button class="mi f' + (S.screen === k ? " cur" : "") + '" data-act="' + (k === "online" ? "online" : "go") + '" data-arg="' + k + '">' + icon(k) + (k === "online" ? "Church UA онлайн" : SCREENS[k]) + "</button>"; }).join("") +
+      '<div class="sp"></div><div class="menu-f">◀ BACK — закрити меню</div>';
+    m.hidden = false;
+    var scrim = document.createElement("div"); scrim.className = "scrim"; scrim.id = "scrim"; scrim.setAttribute("data-act", "closemenu");
+    $("stage").insertBefore(scrim, m);
+    var cur = m.querySelector(".mi.cur") || m.querySelector(".mi");
+    setFocus(cur);
+  }
+  function closeMenu(silent) {
+    if (!S.menu) return;
+    S.menu = false; $("menu").hidden = true; var sc = $("scrim"); if (sc) sc.parentNode.removeChild(sc);
+    if (!silent) { renderCover(); focusFirst(); }
+  }
+
+  // focus: one virtual focus that a TV remote moves by geometry
+  var focused = null;
+  function layer() { return S.menu ? $("menu") : S.dock ? $("dock") : $("main"); }
+  function focusables() { var l = layer(); return l ? Array.prototype.slice.call(l.querySelectorAll(".slide.on .f, .menu .f, .dock .f")).filter(function (e) { return e.offsetParent !== null; }) : []; }
+  var chipT;
+  function chipInView(el) {
+    var row = el.parentNode, k = scaleK || 1, x = (el.getBoundingClientRect().left - row.getBoundingClientRect().left) / k + row.scrollLeft, l = x - 14, r = x + el.offsetWidth + 80;
+    if (el === row.firstElementChild || (el.previousElementSibling && el.previousElementSibling === row.firstElementChild && r <= row.clientWidth)) l = 0;
+    if (l < row.scrollLeft) row.scrollLeft = l; else if (r > row.scrollLeft + row.clientWidth) row.scrollLeft = r - row.clientWidth;
+    chipsEdge(row);
+  }
+  function chipsEdge(row) { if (row) { row.classList.toggle("more", row.scrollWidth - row.scrollLeft - row.clientWidth > 4); row.classList.toggle("lmore", row.scrollLeft > 4); } }
+  function setFocus(el) {
+    if (focused && focused !== el) focused.classList.remove("focus");
+    focused = el || null;
+    if (!el) return;
+    el.classList.add("focus");
+    // a TV keyboard opens only when OK is pressed on a field, not when the focus passes over it
+    if (el.tagName === "INPUT") { if (S.touch) el.focus(); } else if (document.activeElement && document.activeElement.tagName === "INPUT") document.activeElement.blur();
+    keepVisible(el);
+    if (el.parentNode && el.parentNode.classList && el.parentNode.classList.contains("chips")) {
+      chipInView(el);
+      // a tab shows its songs as soon as it has the focus, the way TV tabs do
+      clearTimeout(chipT); var arg = el.getAttribute("data-arg");
+      if (!S.touch && arg && arg !== S.songs.book) chipT = setTimeout(function () { if (focused === el && S.screen === "songs") { setBook(arg); renderSongs(true); } }, 300);
+    }
+    var sc = el.parentNode; while (sc && sc.classList && !sc.classList.contains("scroll")) sc = sc.parentNode;
+    if (sc && sc.classList && sc.classList.contains("scroll") && el.scrollIntoView) { try { el.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e2) { el.scrollIntoView(false); } }
+  }
+  function focusFirst(sel) {
+    var l = layer(); if (!l) return;
+    var el = (sel && l.querySelector(".slide.on " + sel)) || focusables()[0];
+    setFocus(el || null);
+  }
+  function focusedKey() { return focused && focused.parentNode ? (focused.getAttribute("data-act") || "") + "|" + (focused.getAttribute("data-arg") || "") + "|" + (focused.id || "") : null; }
+  function restoreFocus(k) {
+    if (!k) return false; var p = k.split("|"), list = focusables();
+    for (var i = 0; i < list.length; i++) if ((list[i].getAttribute("data-act") || "") === p[0] && (list[i].getAttribute("data-arg") || "") === p[1] && (list[i].id || "") === p[2]) { setFocus(list[i]); return true; }
+    return false;
+  }
+  function keepVisible(el) {
+    var inner = $("slist"); if (!inner || !inner.contains(el)) return;
+    var box = inner.parentNode.getBoundingClientRect(), r = el.getBoundingClientRect(), k = scaleK || 1;
+    var cur = SB.top || 0;
+    if (r.bottom > box.bottom - 8) cur += (r.bottom - box.bottom) / k + 120;
+    else if (r.top < box.top + 8) cur -= (box.top - r.top) / k + 120;
+    SB.top = Math.max(0, cur); inner.style.transform = "translate3d(0," + (-SB.top) + "px,0)";
+  }
+  function move(dir) {
+    var list = focusables(); if (!list.length) return false;
+    if (!focused || list.indexOf(focused) < 0) { setFocus(list[0]); return true; }
+    var a = focused.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2, best = null, bs = 1e9;
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i]; if (e === focused) continue;
+      var b = e.getBoundingClientRect(), bx = b.left + b.width / 2, by = b.top + b.height / 2, dx = bx - ax, dy = by - ay, main, off;
+      if (dir === "up") { if (b.bottom > a.top + 4) continue; main = -dy; off = Math.abs(dx); }
+      else if (dir === "down") { if (b.top < a.bottom - 4) continue; main = dy; off = Math.abs(dx); }
+      else if (dir === "left") { if (b.right > a.left + 4) continue; main = -dx; off = Math.abs(dy); }
+      else { if (b.left < a.right - 4) continue; main = dx; off = Math.abs(dy); }
+      var sc = main + off * 2.2; if (sc < bs) { bs = sc; best = e; }
+    }
+    if (best) { setFocus(best); return true; }
+    // nothing more to focus that way (an info card below the last button): scroll the page itself so it can be read
+    var sc0 = focused.closest ? focused.closest(".slide.scroll") : null;
+    if (sc0 && (dir === "down" || dir === "up")) { var before = sc0.scrollTop; sc0.scrollTop += dir === "down" ? 420 : -420; return sc0.scrollTop !== before; }
+    return false;
+  }
+
+  // ------------------------------------------------------------------ actions
+  function act(name, arg, el) {
+    if (name === "go") go(arg);
+    else if (name === "closemenu") closeMenu();
+    else if (name === "cover") setCoverTo(arg);
+    else if (name === "quick") quickOpen("");
+    else if (name === "textsize") { textSize(+arg); dockTimer(); }
+    else if (name === "song") openSong(arg);
+    else if (name === "book") { setBook(arg); renderSongs(true); }
+    else if (name === "digit") { if (S.songs.typed.length < 4) S.songs.typed += arg; SB.top = 0; renderSongs(true); }
+    else if (name === "clear") { S.songs.typed = ""; renderSongs(true); }
+    else if (name === "opennum") openSongNumber();
+    else if (name === "startset") { var l0 = currentList(); SB.list = l0; if (l0[0]) openSong(l0[0].id); }
+    else if (name === "unpair") { S.demo = false; S.prefs.demo = false; savePrefs(); unpair(); go("hall"); }
+    else if (name === "tour") { go("hall"); startTour(TOUR_MS); }
+    else if (name === "demo") { S.prefs.demo = true; savePrefs(); stopAll(); S.demo = true; startDemo(); go("hall"); toast("Демо-режим · вимкнути в Налаштуваннях"); }
+    else if (name === "online") openOnline();
+    else if (name === "code") openUrl(ORIGIN + "/screen?view=code");
+    else if (name === "savekey") { var v = ($("keyinp") || {}).value || ""; v = v.trim(); S.prefs.songsKey = v; savePrefs(); S.songs.all = {}; S.songs.index = null; S.songs.sync = null; if (v) syncSongs(true); else { store.set("songs", null); renderSettings(); } }
+    else if (name === "sync") syncSongs(true);
+    else if (name === "cycle") cyclePref(arg);
+    else if (name === "welcomed") { S.prefs.welcomed = true; savePrefs(); renderPair(); }
+    else if (name === "pin") { pinKey(arg); }
+    else if (name === "newpin") { if (NATIVE && NATIVE.remoteRotate) NATIVE.remoteRotate(); renderRemote(); toast("Новий PIN: старі телефони від'єднано"); }
+    else if (name === "syssettings") { if (NATIVE && NATIVE.openSettings) NATIVE.openSettings(); }
+    else if (name === "exit") { if (NATIVE && NATIVE.exit) NATIVE.exit(); else toast("Лише в застосунку Android"); }
+    else if (name === "toggle") {
+      if (arg === "demo") { if (S.demo) { S.prefs.demo = false; savePrefs(); S.demo = false; S.feed = null; S.live = null; stopAll(); start(); toast("Демо вимкнено"); } else act("demo"); renderSettings(); return; }
+      if (arg === "alerts" || arg === "calm" || arg === "autosleep" || arg === "weekgive" || arg === "givebar") { S.prefs[arg] = S.prefs[arg] === false; savePrefs(); if (arg === "alerts") pollAlert(); renderSettings(); return; }
+      if (arg === "presFull") { S.prefs.presFull = !S.prefs.presFull; savePrefs(); renderSettings(); return; }
+      if (arg === "celebrations") { S.prefs.celebrations = S.prefs.celebrations === "off" ? "all" : "off"; savePrefs(); H.sig = ""; renderSettings(); return; }
+      if (arg === "big") { S.prefs.big = !S.prefs.big; savePrefs(); document.body.classList.toggle("big", S.prefs.big); renderSettings(); return; }
+      if (!NATIVE) { toast("Лише в застосунку Android"); return; }
+      if (arg === "autostart") { var on = !(S.device.autostart !== false); NATIVE.setAutostart(on); S.device.autostart = on; if (on && S.device.overlay === false) toast("Дозвольте «Показ поверх інших застосунків» — тоді екран стартує сам"); }
+      if (arg === "second") { var si = secondInfo(); NATIVE.setSecond(!si.on); toast(!si.on ? (si.present ? "Другий екран показує ведучого співу" : "Під'єднайте другий екран до HDMI") : "Другий екран повторює зал"); }
+      if (arg === "home") { S.device.home = NATIVE.setHome(!S.device.home); if (S.device.home) toast("Оберіть «Church UA Екран» як головний застосунок"); }
+      renderSettings();
+    }
+  }
+  function secondInfo() { try { return NATIVE && NATIVE.secondInfo ? JSON.parse(NATIVE.secondInfo()) : null; } catch (e) { return null; } }
+  function secondRow() {
+    var si = secondInfo(); if (!si) return "";
+    return '<button class="row f" data-act="toggle" data-arg="second"><span>Другий екран для ведучого співу<small>' + (si.present ? "Під\'єднано: наступний куплет і початкова нота" : "Якщо до приставки під\'єднано другий монітор") + '</small></span><div class="tog' + (si.on ? " on" : "") + '"></div></button>';
+  }
+  function openUrl(u) { if (NATIVE && NATIVE.openWeb) NATIVE.openWeb(u); else window.open(u, "_blank"); }
+  function openOnline() {
+    closeMenu(true);
+    if (S.demo || !S.token) { openUrl(ORIGIN + "/tv"); return; }
+    openUrl(ORIGIN + "/tv#t=" + S.token);
+  }
+  function savePrefs() { store.set("prefs", S.prefs); }
+  var toastT;
+  function toast(msg) { var t = $("toast"); t.textContent = msg; t.hidden = false; t.style.animation = "none"; t.offsetWidth; t.style.animation = ""; clearTimeout(toastT); toastT = setTimeout(function () { t.hidden = true; }, 3200); }
+
+  // ------------------------------------------------------------------ keys, remote, touch
+  var okDown = 0, okLong = false;
+  document.addEventListener("keyup", function (e) {
+    if ((e.key === "Enter" || e.keyCode === 13 || e.keyCode === 23) && S.screen === "song" && !S.menu && !S.quick && !okLong && okDown && !(S.quickAutoAt && Date.now() - S.quickAutoAt < 1500)) { songStep(1, true); }
+    if (e.key === "Enter" || e.keyCode === 13) { okDown = 0; okLong = false; }
+  });
+  var capT;
+  function capFocus(on, why) {
+    // a trail for TV checks over DevTools (window.__capLog): who turned the capsule focus on or off, and when
+    (window.__capLog = window.__capLog || []).push([Date.now(), on, why || ""]); if (window.__capLog.length > 40) window.__capLog.shift();
+    S.capFocus = on; S.capAt = on ? Date.now() : 0; clearTimeout(capT);
+    var c = $("top").querySelector(".capsule"); if (c) c.classList.toggle("focus", on);
+    if (on) capT = setTimeout(function () { capFocus(false, "timeout"); }, 12000);
+  }
+  function back() {
+    if (S.quick) { quickClose(); return; }
+    if (S.capFocus) { capFocus(false, "back"); return; }
+    if (S.dock) { closeDock(); return; }
+    if (S.menu) { closeMenu(); return; }
+    if (S.screen === "hall" && S.cover && S.returnSong) { backToSong(); return; }
+    if (S.screen === "hall" && S.cover) { setCoverTo("auto"); return; }
+    if (S.screen === "song") { go("songs"); return; }
+    if (S.screen === "songs" && S.songs.typed) { S.songs.typed = ""; renderSongs(true); return; }
+    if (S.screen !== "hall") { go("hall"); return; }
+    // opened from Luma's «Церква» or the TV's app row: Back twice returns there; a hall kiosk keeps its menu on Back
+    var leave = false; try { leave = !!(NATIVE && NATIVE.canLeave && NATIVE.canLeave()); } catch (e) {}
+    if (leave) {
+      if (S.leaveAt && Date.now() - S.leaveAt < 4000) { S.leaveAt = 0; try { NATIVE.exit(); } catch (e) {} return; }
+      S.leaveAt = Date.now(); toast("Натисніть «Назад» ще раз, щоб вийти"); return;
+    }
+    openMenu();
+  }
+  window.__kioskBack = back;
+  window.__kioskMenu = function () { if (S.menu) closeMenu(); else openMenu(); };
+  window.__kioskPing = function () { return "ok"; };
+  // MSX-LIVE: msx.js picks what a colour key means from this (a list or menu open, or the hall).
+  // Not __kioskState: that one is the phone remote's JSON string.
+  window.__kioskData = function () { return { feed: S.feed, extras: S.extras }; }; // tests and adb inspection only
+  window.__kioskUi = function () { return { screen: S.screen, menu: !!S.menu, quick: !!S.quick, dock: !!S.dock }; };
+  window.__kioskResume = function () { render(); };
+
+  document.addEventListener("keydown", function (e) {
+    var k = e.key, code = e.keyCode;
+    S.lastKey = Date.now(); document.body.classList.remove("quiet");
+    if (S.dimOn) { e.preventDefault(); wake(); return; }
+    if (tourOn() && S.screen === "hall" && !S.menu) { e.preventDefault(); if (!e.repeat) endTour(); return; }
+    var inInput = document.activeElement && document.activeElement.tagName === "INPUT";
+    if (k === "Escape" || k === "GoBack" || k === "BrowserBack" || code === 4) { e.preventDefault(); back(); return; }
+    if (k === "ContextMenu" || code === 82 || (k === "m" && !inInput)) { e.preventDefault(); window.__kioskMenu(); return; }
+    var dir = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Up: "up", Down: "down", Left: "left", Right: "right" }[k] || { 38: "up", 40: "down", 37: "left", 39: "right" }[code];
+    var isOk = k === "Enter" || code === 13 || code === 23;
+    // the song opened itself a moment ago: an OK pressed «to confirm» must not also act on the next screen
+    if (isOk && S.quickAutoAt && Date.now() - S.quickAutoAt < 1500) { e.preventDefault(); okDown = 0; return; }
+    var digit = /^[0-9]$/.test(k) ? k : (code >= 48 && code <= 57 ? String(code - 48) : code >= 96 && code <= 105 ? String(code - 96) : null);
+    if (S.quick) {
+      e.preventDefault();
+      if (digit) { S.quick.pad = 11; quickKey(digit); } else if (dir) quickPad(dir); else if (isOk && !e.repeat) quickPress(); else if (k === "Backspace" || k === "Delete") { S.quick.typed = S.quick.typed.slice(0, -1); renderQuick(); quickTimer(); }
+      return;
+    }
+    if (S.dock) {
+      if (digit) { closeDock(); }
+      else {
+        e.preventDefault(); dockTimer();
+        if (dir === "left" || dir === "right") { move(dir); return; }
+        if (dir === "up") { closeDock(); return; }
+        if (isOk && !e.repeat && focused) activate(focused);
+        return;
+      }
+    }
+    if (inInput) { if (isOk) { e.preventDefault(); act("savekey"); } else if (dir === "up" || dir === "down") { e.preventDefault(); move(dir); } return; }
+
+    if (!S.menu && S.screen === "song") {
+      if (dir === "left" || dir === "right") { e.preventDefault(); songStep(dir === "right" ? 1 : -1); return; }
+      // ▲▼ open the covers (Церква, Молитва, Темно…) with A−/A+ for the words; BACK on a cover returns to this verse
+      if (dir === "up" || dir === "down") { e.preventDefault(); if (S.phase === "active") openDock(); else { SONG.size = clamp(SONG.size + (dir === "up" ? 1 : -1), -3, 4); S.prefs.songSize = SONG.size; savePrefs(); renderSong(); } return; }
+      if (isOk) {
+        e.preventDefault();
+        if (!e.repeat) { okDown = Date.now(); okLong = false; }
+        else if (!okLong && Date.now() - okDown > 600) { okLong = true; quickOpen(""); }
+        return;
+      }
+      if (digit) { e.preventDefault(); quickOpen(digit); return; }
+    }
+    if (!S.menu && S.screen === "hall" && S.phase === "active") {
+      if (dir === "left" || dir === "right") { e.preventDefault(); var dd = dir === "right" ? 1 : -1; if ((S.cover === "word" || (S.live && S.live.kind === "scripture" && !S.cover)) && scripturePage(dd)) return; nextSlide(dd); return; }
+      if (digit) { e.preventDefault(); quickOpen(digit); return; }
+      // ▲ reaches the «Пісня №» capsule by the clock; OK there opens the number pad, ▼ leaves it
+      if (dir === "up" && !S.capFocus && $("top").querySelector(".capsule")) { e.preventDefault(); capFocus(true, "up"); return; }
+      if (S.capFocus && (dir === "down" || dir === "up")) { e.preventDefault(); if (e.repeat || Date.now() - S.capAt < 500) return; capFocus(false, "key-" + dir + (e.repeat ? "-repeat" : "")); return; }
+      if ((S.capFocus || (S.capAt && Date.now() - S.capAt < 12000)) && isOk && !e.repeat) { e.preventDefault(); S.capAt = 0; quickOpen(""); return; }
+      if (dir === "down") { e.preventDefault(); openDock(); return; }
+      if (isOk && !e.repeat) { e.preventDefault(); openMenu(); return; }
+    }
+    if (!S.menu && S.screen === "hall" && isOk && !e.repeat && !focused) { e.preventDefault(); openMenu(); return; }
+    if (!S.menu && S.screen === "songs" && digit) { e.preventDefault(); act("digit", digit); return; }
+    if (!S.menu && S.screen === "settings" && digit && $("main").querySelector('[data-k="pin"]')) { e.preventDefault(); pinKey(digit); return; }
+    if (dir) { e.preventDefault(); move(dir); return; }
+    if (isOk) { e.preventDefault(); if (!e.repeat && focused) { okDown = 0; activate(focused); } return; }
+  });
+  function activate(el) { var a = el.getAttribute("data-act"); if (a) act(a, el.getAttribute("data-arg"), el); else if (el.tagName === "INPUT") el.focus(); }
+
+  document.addEventListener("click", function (e) {
+    // Android TV turns OK into a click on whatever the WebView itself focused; the remote is handled on keydown
+    if (e.detail === 0 && !S.touch) { e.preventDefault(); return; }
+    var el = e.target; while (el && el !== document && !el.getAttribute("data-act")) el = el.parentNode;
+    if (el && el !== document) { e.preventDefault(); if (el.classList.contains("f")) setFocus(el); activate(el); return; }
+    if (S.screen === "song") { var x = e.clientX / window.innerWidth; songStep(x > 0.5 ? 1 : -1); return; }
+    if (S.screen === "hall" && !S.menu) { var x2 = e.clientX / window.innerWidth; if (x2 < 0.2) nextSlide(-1); else if (x2 > 0.8) nextSlide(1); }
+  });
+  var fabT;
+  function touched() {
+    if (S.dimOn) wake();
+    if (!S.touch) { S.touch = true; document.body.classList.add("touch"); render(); }
+    var fab = $("fab"); fab.hidden = false; fab.classList.remove("dim"); clearTimeout(fabT); fabT = setTimeout(function () { fab.classList.add("dim"); }, 5000);
+  }
+  document.addEventListener("touchstart", touched, { passive: true });
+  var mx = -1, my = -1;
+  document.addEventListener("mousemove", function (e) { if (mx >= 0 && (Math.abs(e.clientX - mx) > 4 || Math.abs(e.clientY - my) > 4) && !S.touch) touched(); mx = e.clientX; my = e.clientY; });
+  $("fab").addEventListener("click", function (e) { e.stopPropagation(); window.__kioskMenu(); });
+  // touch swipes on the song presenter and the hall
+  var sx = 0, sy = 0;
+  document.addEventListener("touchstart", function (e) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+  document.addEventListener("touchend", function (e) {
+    var dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+    if (Math.abs(dx) < 80 || Math.abs(dx) < Math.abs(dy)) return;
+    if (S.screen === "song") songStep(dx < 0 ? 1 : -1);
+    else if (S.screen === "hall") nextSlide(dx < 0 ? 1 : -1);
+  }, { passive: true });
+
+  // ------------------------------------------------------------------ scale & clock
+  var scaleK = 1;
+  function fit() {
+    var W = window.innerWidth, Hh = window.innerHeight, portrait = Hh > W * 1.1, st = $("stage");
+    st.classList.toggle("portrait", portrait);
+    var sw = portrait ? 1080 : 1920, sh = portrait ? 1920 : 1080;
+    scaleK = Math.min(W / sw, Hh / sh) * (1 - 2 * (S.prefs.overscan || 0) / 100);
+    st.style.transform = "translate(" + ((W - sw * scaleK) / 2) + "px," + ((Hh - sh * scaleK) / 2) + "px) scale(" + scaleK + ")";
+  }
+  window.addEventListener("resize", function () { fit(); fitText($("main")); fitBrand(); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { fitBrand(); });
+  window.addEventListener("online", function () { if (S.phase === "active") { later("feed", pollFeed, 1500 + Math.random() * 3000); later("live", pollLive, 2000); } else if (S.phase === "pairing" && !S.pair) later("pair", beginPairing, 1500); });
+
+  var lastMin = -1;
+  setInterval(function () {
+    var t = now();
+    if (S.screen === "hall" && S.phase === "active" && S.feed && !S.menu) {
+      tickCountdown();
+      if (!(S.live && S.live.mode === "live" && S.live.kind !== "other")) {
+        var deckSig = H.sig; renderHall(false);
+        // the slides wait while the «Пісня №» capsule or its number pad is in use
+        if ((S.capFocus || S.quick) && t >= H.until - 1000) H.until = t + 1500;
+        if (H.deck.length > 1 && t >= H.until && H.sig === deckSig) { var sy = syncedIdx(H.deck, t + 50); if (sy.idx === H.idx) sy = { idx: (H.idx + 1) % H.deck.length, until: t + H.deck[(H.idx + 1) % H.deck.length].ms }; H.idx = sy.idx; H.until = sy.until; H.key = H.deck[H.idx].key; showSlide(slideHtml(H.deck[H.idx], phaseInfo(S.feed, t), t), H.key, true); renderDots(); }
+      }
+      if (S.dimOn || autoAsleep(S.feed, t) !== !!S.dimOn) { renderCover(); renderAlert(); }
+      if (!AL.on && AL.endedAt && now() - AL.endedAt > 89000 && now() - AL.endedAt < 92000) renderAlert();
+    }
+    if (S.phase === "pairing") renderPairTick();
+    var m = Math.floor(t / 60000);
+    if (m !== lastMin) { lastMin = m; renderChrome(); if (AL && (AL.on || AL.warn)) renderAlert(); if (S.screen === "hall" && S.feed && phaseInfo(S.feed, t).phase === "during") { var on = $("main").querySelector(".slide.on"); if (on && /^order/.test(on.getAttribute("data-k") || "")) showSlide(slideHtml(H.deck[H.idx], phaseInfo(S.feed, t), t), H.key, true); } }
+  }, 1000);
+  // songs refresh: once a day while the app runs
+  setInterval(function () { if (songsAuth() && !S.demo) syncSongs(false); }, 24 * 3600 * 1000);
+
+  // ------------------------------------------------------------------ boot
+  fit();
+  var splash = document.createElement("div");
+  splash.className = "splash";
+  splash.innerHTML = '<svg class="mark" viewBox="0 0 48 48"><defs><linearGradient id="sg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F7E2AE"/><stop offset="1" stop-color="#D9A94F"/></linearGradient></defs><path d="M21 6h6v11h11v6H27v19h-6V23H10v-6h11z" fill="url(#sg)"/></svg><b>Church UA Екран</b><span>для вашої церкви</span>';
+  $("stage").appendChild(splash);
+  if (Q.big === "1") S.prefs.big = true;
+  if (Q.layout) S.prefs.layout = Q.layout;
+  if (Q.theme) S.prefs.theme = Q.theme;
+  if (Q.lf) S.prefs.lyricFont = Q.lf;
+  if (Q.weekgive) S.prefs.weekgive = Q.weekgive;
+  if (Q.ex === "lobby") S.prefs.lobby = "PLdemoLobbyPlaylist01";
+  if (Q.tour) setTimeout(function () { startTour(3600000); }, 0);
+  if (Q.stream) S.prefs.stream = Q.stream;
+  if (Q.presfull) S.prefs.presFull = true;
+  if (Q.motion) S.prefs.motion = Q.motion;
+  if (S.prefs.big) document.body.classList.add("big");
+  if (Q.screen) S.screen = Q.screen;
+  else if (S.prefs.start && S.prefs.start !== "hall" && SCREENS[S.prefs.start]) S.screen = S.prefs.start;
+  if (Q.songs === "0") { S.songs.index = null; S.songs.all = {}; }
+  if (!castBoot(start)) start();
+  // a person opened the app (Luma «Церква», the app row): show the hall at once, not the night clock, for an hour
+  window.__kioskWake = function () { S.wakeUntil = Date.now() + 60 * 60000; if (document.body.classList.contains("dim") || S.dimOn) { renderCover(); renderHall(true); } };
+  try { if (NATIVE && NATIVE.canLeave && NATIVE.canLeave()) setTimeout(window.__kioskWake, 0); } catch (e) {}
+  if (S.feed) applyRemoteSettings(S.feed);
+  ambient(); setInterval(ambient, 10 * 60000);
+  pollWeather(); pollAlert(); setTimeout(pollReading, S.demo ? 0 : 6000); setTimeout(loadTranslations, 12000); setTimeout(reportHealth, 30000);
+  if (S.demo) pollReading();
+  if (!S.demo) { loadSongsCache(); setTimeout(function () { if (songsAuth()) syncSongs(false); }, 20000); }
+  if (Q.screen === "song") { SB.list = currentList(); SONG = { id: Q.song || (SB.list[0] && SB.list[0].id), i: +(Q.i || 0), size: 0 }; }
+  if (Q.typed) S.songs.typed = Q.typed;
+  if (Q.screen) renderScreen(true);
+  if (Q.menu === "1") openMenu();
+  // web fonts arrive after the first fit: measure again with the real letters so nothing is ever cut at the edges
+  if (document.fonts) {
+    var refit = function () { var on = $("main").querySelectorAll(".slide"); for (var i = 0; i < on.length; i++) fitText(on[i]); };
+    if (document.fonts.ready) document.fonts.ready.then(refit);
+    if (document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", refit);
+  }
+  if (Q.cover) { S.cover = Q.cover; renderHall(true); }
+  if (Q.dock === "1") openDock();
+  if (Q.quick) { quickOpen(Q.quick); clearTimeout(quickT); }
+  // the splash leaves as soon as the first screen is drawn with its real fonts (at most 900 ms), not after a fixed wait
+  var splashGone = false, hideSplash = function () { if (splashGone) return; splashGone = true; splash.classList.add("gone"); setTimeout(function () { if (splash.parentNode) splash.parentNode.removeChild(splash); }, 700); };
+  if (!Q.nosplash) { if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { setTimeout(hideSplash, 120); }); setTimeout(hideSplash, 900); }
+  if (Q.nosplash && splash.parentNode) splash.parentNode.removeChild(splash);
+  window.__S = S;
+})();

@@ -1,0 +1,37 @@
+{
+ "type": "list",
+ "headline": "Church UA Екран",
+ "template": {
+  "type": "separate",
+  "layout": "0,0,12,6",
+  "color": "msx-glass"
+ },
+ "items": [
+  {
+   "title": "Church UA Екран",
+   "titleFooter": "Екран залу: пісні, розклад, оголошення",
+   "icon": "tv",
+   "focus": true,
+   "execute": true,
+   "action": "video:plugin:https://churches.tools/ekran/index.html?msx=1",
+   "properties": {
+    "control:type": "extended",
+    "control:timeout": 1,
+    "control:load": "silent",
+    "control:return": "silent",
+    "control:action": "player:commit:message:OK",
+    "progress:display": false,
+    "button:content:display": false,
+    "button:restart:display": false,
+    "button:prev:display": false,
+    "button:rewind:display": false,
+    "button:play_pause:display": false,
+    "button:forward:display": false,
+    "button:next:display": false,
+    "button:speed:display": false,
+    "info:headline": "Church UA Екран",
+    "info:text": "OK — меню · 0–9 — пісня · зелена / червона — куплети · жовта — обкладинки"
+   }
+  }
+ ]
+}
