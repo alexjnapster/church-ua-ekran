@@ -13,6 +13,10 @@
  *     not), a neighbouring raion, partial / stale / unavailable data, a restart or a change of source is never
  *     an end: the last confirmed alert stays, marked «Дані не оновлюються».
  *  4. When there is no trustworthy state and no alert, the screen says «Дані про тривоги недоступні».
+ *  KIOSK-ALERTS-HELD-02 (18 Dec 2026): an alert held while fresh, complete data no longer lists it says
+ *  «Чекаємо офіційний відбій» (the data does update); «Дані не оновлюються» only when it really does not. An alert
+ *  without an alerts.in.ua uid (public source, or saved by an app before 1.2.13) is sent to the server as
+ *  `o:<start>`, and ends only on the official end the server finds for it in alerts.in.ua history.
  */
 (function (root, factory) {
   if (typeof module === "object" && module && module.exports) module.exports = factory();
@@ -58,7 +62,7 @@
       title: a.title || null, lvl: a.level || "oblast", raion: a.level === "hromada" || a.level === "city" ? (a.raion || null) : null,
       place: a.level && a.level !== "oblast" ? a.title : fallbackPlace,
       since: keep && prev.since ? prev.since : isFinite(since) ? since : now,
-      reasons: reasons(a), unavailable: false, warn: null, endedAt: 0, at: now, known: true
+      reasons: reasons(a), unavailable: false, awaiting: false, warn: null, endedAt: 0, at: now, known: true
     };
   }
   function warnOf(list, fallbackPlace) {
@@ -68,9 +72,10 @@
       raion: w.level === "hromada" || w.level === "city" ? (w.raion || null) : null, since: isFinite(since) ? since : 0 };
   }
   // the last confirmed alert, unchanged, marked as not updated (`at` stays the time it was last confirmed)
-  function hold(prev) {
+  // `fresh`: the data does update and simply no longer lists it, so the screen waits for the official end
+  function hold(prev, fresh) {
     var s = {}; for (var k in prev) s[k] = prev[k];
-    s.unavailable = true; s.known = true; s.endedAt = 0;
+    s.unavailable = !fresh; s.awaiting = !!fresh; s.known = true; s.endedAt = 0;
     return s;
   }
   function alertOn(st) { return isObj(st) && st.on && st.level !== "yellow"; }
@@ -100,8 +105,11 @@
       }
       if (alertOn(prev)) {
         // «Відбій» only for the explicit official end of this very place and signal
-        var official = input.reliable && arr(input.ended).some(function (e) { return isObj(e) && e.finished_at && sameSignal(prev, e); });
-        if (!official) return hold(prev);
+        var key = heldParam(prev);
+        var official = input.reliable && arr(input.ended).some(function (e) {
+          return isObj(e) && e.finished_at && (sameSignal(prev, e) || (!!e.held && e.held === key && key.indexOf("o:") === 0));
+        });
+        if (!official) return hold(prev, input.reliable);
         return { on: false, known: true, unavailable: false, warn: warnOf(yellows, place), endedAt: now, endedPlace: prev.place, at: now };
       }
       return { on: false, known: true, unavailable: !input.reliable, warn: warnOf(yellows, place), endedAt: ended,
@@ -111,7 +119,7 @@
     if (input.kind === "public") {
       if (input.on) return fromRow({ type: "air_raid", level: "oblast", since: input.since ? new Date(input.since).toISOString() : null }, prev, "public", now, place);
       // the public source says the oblast is quiet: that is not an official end of a confirmed alert
-      if (alertOn(prev)) return hold(prev);
+      if (alertOn(prev)) return hold(prev, true);
       return { on: false, known: true, unavailable: false, warn: null, endedAt: ended, at: now };
     }
 
@@ -120,12 +128,26 @@
     return { on: false, known: true, unavailable: true, warn: null, endedAt: ended, at: now };
   }
 
-  /** held=uid:oblast_uid for the server's official-end lookup (alerts.in.ua history), or "" */
-  function heldParam(st) { return alertOn(st) && st.src === "ain" && st.uid && st.oblastUid ? st.uid + ":" + st.oblastUid : ""; }
+  /**
+   * held= for the server's official-end lookup (alerts.in.ua history): «uid:oblast_uid» («uid:» when the row had
+   * no oblast uid: the server uses the screen's oblast), or «o:<start s>» for an oblast-wide alert without a uid
+   * (public source, or saved by an app before 1.2.13); "" when nothing is held
+   */
+  function heldParam(st) {
+    if (!alertOn(st)) return "";
+    if (st.src === "ain" && st.uid) return st.uid + ":" + (st.oblastUid || "");
+    var t = isFinite(st.since) && st.since > 0 ? st.since : isFinite(st.at) && st.at > 0 ? st.at : 0;
+    return t ? "o:" + Math.floor(t / 1000) : "";
+  }
 
   /** The state saved before a restart: a confirmed alert is shown again, marked not updated; nothing else carries over. */
-  function restore(saved) {
-    return alertOn(saved) ? hold(saved) : { on: false, known: false };
+  // A state saved by an app before 1.2.13 (no `known` field) is brought back only within 15 min of its last
+  // confirmation: those apps stopped showing an unconfirmed alert after 15 min themselves, but left it in storage,
+  // so an older one would come back as an alert the screen never showed (KIOSK-ALERTS-HELD-02, a 79 h «тривога»).
+  function restore(saved, now) {
+    if (!alertOn(saved)) return { on: false, known: false };
+    if (saved.known === undefined && !(saved.at > 0 && (now || Date.now()) - saved.at < 15 * 60000)) return { on: false, known: false };
+    return hold(saved);
   }
 
   function hhmm(ms) { var d = new Date(ms); return (d.getHours() < 10 ? "0" : "") + d.getHours() + ":" + (d.getMinutes() < 10 ? "0" : "") + d.getMinutes(); }
@@ -150,6 +172,7 @@
       var dur = lasting(st.since, now);
       if (dur || st.raion) lines.push({ cls: "when", text: [raionShort(st.raion), dur ? "триває " + dur : ""].filter(Boolean).join(" · ") });
       if (st.unavailable) lines.push({ cls: "stale", text: "Дані не оновлюються · сигнал не скасовано" });
+      else if (st.awaiting) lines.push({ cls: "stale", text: "Чекаємо офіційний відбій" });
       return { tone: "red", title: KIND[st.type] || KIND.air_raid, place: st.place || "", since: st.since ? hhmm(st.since) : "",
         source: st.src === "ain" ? "Дані: alerts.in.ua" : "", lines: lines };
     }

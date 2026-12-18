@@ -33,3 +33,21 @@ test("held names the alert on screen for the server's official-end lookup", () =
   assert.equal(A.heldParam(run([[ain([row()]), T]])), "9001:90");
   assert.equal(A.heldParam({ on: false }), "");
 });
+// KIOSK-ALERTS-HELD-02: an alert without a uid ends only on the server's official end for its o:<start> key;
+// fresh data without the row says «Чекаємо офіційний відбій»; a pre-1.2.13 save older than 15 min is not restored
+test("held without uid: o:<start> key, official end by key, waiting line on fresh data", () => {
+  const pub = A.next({ on: false }, { kind: "public", on: true, since: T }, T, P);
+  const key = "o:" + Math.floor(T / 1000);
+  assert.equal(A.heldParam(pub), key);
+  const quiet = A.next(pub, ain([]), T + 30000, P);
+  assert.equal(quiet.on, true);
+  assert.ok(A.view(quiet, T + 30000).lines.some((l) => l.text === "Чекаємо офіційний відбій"));
+  const end = A.next(pub, ain([], [{ type: "air_raid", level: "oblast", title: P, uid: null, finished_at: "x", held: key }]), T + 60000, P);
+  assert.equal(end.on, false);
+  assert.ok(end.endedAt);
+});
+test("a pre-1.2.13 save older than 15 min is not brought back", () => {
+  const legacy = { on: true, src: "ain", type: "air_raid", since: T, at: T };
+  assert.equal(A.restore(legacy, T + 79 * 3600000).on, false);
+  assert.equal(A.restore(legacy, T + 60000).on, true);
+});
