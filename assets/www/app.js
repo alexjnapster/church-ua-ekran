@@ -1532,6 +1532,9 @@
   function renderAlert() {
     var el = $("alert"); if (!el) return;
     var v = ALS.view(AL, now());
+    // owner rule: no alert source names on any screen, the credit lives only in Налаштування (pure display change:
+    // alert-state.js and its decisions are untouched; «Офіційний відбій» keeps its meaning without the name)
+    if (v && v.source) v.source = String(v.source).replace(/(Дані:\s*)?alerts\.in\.ua/g, "").replace(/[\s·]+$/, "").trim();
     var show = !!v && S.phase === "active" && S.screen === "hall" && !document.body.classList.contains("calm") && !S.menu;
     if (!show) { el.hidden = true; return; }
     var compact = S.screen === "song" || (S.screen === "hall" && (S.cover || (S.live && S.live.mode === "live" && S.live.kind !== "other")));
@@ -2309,13 +2312,14 @@
   }, 20000);
   setInterval(function () { document.body.classList.toggle("quiet", (S.screen === "hall" || S.screen === "song") && !S.menu && Date.now() - (S.lastKey || 0) > 15000); }, 2000);
 
+  var ALERT_CREDIT = "<br>Дані про тривоги: alerts.in.ua";
   // MSX and a browser have no Android switches: say where the screen runs and how it updates
   function webDeviceCard() {
     var me = window.__msxEnv, where = MSX ? "Media Station X" + (me && me.platform ? " · " + me.platform + (me.year ? " (" + me.year + ")" : "") + (me.msx ? " · MSX " + me.msx : "") : "") : window.cast && window.cast.framework ? "Google Cast" : "Браузер";
     return '<div class="card glass"><h4>Пристрій</h4><div class="kv"><span>Де працює</span><b>' + where + '</b></div>' +
       '<div class="kv"><span>Оновлення</span><b>Саме, з churches.tools</b></div>' +
       (MSX ? '<div style="margin-top:18px;font-size:24px;color:var(--mute)">Вийти в Media Station X: кнопка BACK. Запуск при ввімкненні телевізора налаштовують у самому MSX</div>' : "") +
-      '<div class="menu-f" style="margin:18px 0 0">Church UA Екран web</div></div>';
+      '<div class="menu-f" style="margin:18px 0 0">Church UA Екран web' + ALERT_CREDIT + '</div></div>';
   }
   function renderSettings() {
     if (menuPin() && !(S.unlockedUntil > Date.now())) { renderPinPad(); return; }
@@ -2330,7 +2334,7 @@
       '<div class="card glass"><h4>Дії</h4><button class="row f" data-act="unpair"><span>Під\'єднати заново<small>Новий код для Church UA → Додати екран</small></span></button>' + (MSX ? "" : '<button class="row f" data-act="online"><span>Офіційний вигляд Church UA<small>churches.tools/tv з цим самим екраном</small></span></button>') + '<button class="row f" data-act="tour"><span>Підказки пульта<small>Які кнопки що роблять</small></span></button><button class="row f" data-act="code"><span>Презентація чи вікторина за кодом<small>Відкрити сторінку введення коду</small></span></button><button class="row f" data-act="toggle" data-arg="demo"><span>Демо-режим<small>Показати приклад без під\'єднання</small></span><div class="tog' + (S.demo ? " on" : "") + '"></div></button></div>';
     var col2 = '<div class="card glass"><h4>Збірник</h4><div class="kv"><span>Пісні</span><b>' + syncTxt + '</b></div>' + (S.phase === "active" && (S.token || S.demo) ? '<div style="margin-top:18px;font-size:24px;color:var(--mute)">Пісні приходять з Church UA самі й зберігаються на екрані</div>' : '<div style="margin-top:18px;font-size:24px;color:var(--mute)">Екран ще не під\'єднано. Можна ввести ключ збірника з Church UA</div><input id="keyinp" class="inp f" type="password" autocomplete="off" spellcheck="false" placeholder="Ключ збірника" value="' + esc(songsKey()) + '"><button class="row f" data-act="savekey" style="margin-top:10px"><span>Зберегти ключ і завантажити пісні</span></button>') + '<button class="row f" data-act="sync"><span>Оновити пісні зараз</span></button></div>' +
       (NATIVE ? '<div class="card glass"><h4>Пристрій</h4><button class="row f" data-act="toggle" data-arg="autostart"><span>Запуск при ввімкненні<small>Після вимкнення світла екран повернеться сам</small></span><div class="tog' + (dv.autostart !== false ? " on" : "") + '"></div></button><button class="row f" data-act="toggle" data-arg="home"><span>Режим кіоску (головний екран)<small>Кнопка «Додому» відкриває цей застосунок</small></span><div class="tog' + (dv.home ? " on" : "") + '"></div></button>' + secondRow() + '<button class="row f" data-act="syssettings"><span>Налаштування Android</span></button><button class="row f" data-act="exit"><span>Вийти із застосунку</span></button>' +
-      '<div class="menu-f" style="margin:18px 0 0">Church UA Екран ' + esc(dv.version || "web") + (dv.model ? " · " + esc(dv.model) + " · Android " + esc(dv.android) : "") + "</div></div>" : webDeviceCard());
+      '<div class="menu-f" style="margin:18px 0 0">Church UA Екран ' + esc(dv.version || "web") + (dv.model ? " · " + esc(dv.model) + " · Android " + esc(dv.android) : "") + ALERT_CREDIT + "</div></div>" : webDeviceCard());
     var trs = (store.get("bibletr") || {}).list, c = city(), startName = SCREENS[S.prefs.start || "hall"] || "Зал";
     var col1b = '<div class="card glass"><h4>Зал</h4>' +
       cycRow("start", "Перший екран", "Що показувати після ввімкнення", startName) +
