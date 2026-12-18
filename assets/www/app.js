@@ -1482,6 +1482,8 @@
     function mine(x) { return (Array.isArray(x) ? x : []).filter(function (a) { return isObj(a) && ALERT_KIND[a.type] && alertHits(a, c); }); }
     // only a fresh and complete answer can clear an alert; "stale" or partial data keeps what is on screen
     // an answer without `complete` comes from an older Church UA: never reliable enough to end anything
+    // KIOSK-ALERTS-TYPICAL-01: how long an alert usually lasts here (Church UA, median of last week); display only
+    S.alTypical = typeof b.typical_min === "number" && b.typical_min >= 1 && b.typical_min <= 720 ? Math.round(b.typical_min) : 0;
     setAlert({ kind: "ain", reliable: b.status === "ok" && b.complete === true, alerts: mine(b.alerts), ended: mine(b.ended) }, c);
   }
   function pollAlert() {
@@ -1496,7 +1498,7 @@
       else if (Q.alert === "yellow") AL = ALS.next(AL, { kind: "ain", reliable: true, alerts: [demoRow({ alert_level: "yellow", reasons: ["drones"] })] }, now(), tp);
       else if (Q.alert === "unavailable") AL = ALS.next(AL, { kind: "unavailable" }, now(), tp);
       else if (Q.alert === "stale") AL = ALS.next(ALS.next(AL, { kind: "ain", reliable: true, alerts: [row] }, now() - 60000, tp), { kind: "ain", reliable: true, alerts: [] }, now(), tp);
-      else if (Q.alert === "ain" || Q.alert === "red") AL = ALS.next(AL, { kind: "ain", reliable: true, alerts: [demoRow({ alert_level: "red", reasons: Q.alert === "red" ? [] : ["ballistic_missiles", "drones"] })] }, now(), tp);
+      else if (Q.alert === "ain" || Q.alert === "red") { S.alTypical = Q.alert === "ain" ? 29 : 0; AL = ALS.next(AL, { kind: "ain", reliable: true, alerts: [demoRow({ alert_level: "red", reasons: Q.alert === "red" ? [] : ["ballistic_missiles", "drones"] })] }, now(), tp); }
       else AL = ALS.next(AL, { kind: "public", on: true, since: now() - 12 * 60000 }, now(), c ? c[4] : tp);
       renderAlert(); renderChrome(); return;
     }
@@ -1535,6 +1537,11 @@
     // owner rule: no alert source names on any screen, the credit lives only in Налаштування (pure display change:
     // alert-state.js and its decisions are untouched; «Офіційний відбій» keeps its meaning without the name)
     if (v && v.source) v.source = String(v.source).replace(/(Дані:\s*)?alerts\.in\.ua/g, "").replace(/[\s·]+$/, "").trim();
+    // «зазвичай ~N хв» on the time line of a declared air-raid alert (same hint as the Hub and Luma)
+    if (v && v.tone === "red" && AL.type === "air_raid" && S.alTypical) {
+      var wl = null; for (var wi = 0; wi < v.lines.length; wi++) if (v.lines[wi].cls === "when") wl = v.lines[wi];
+      if (wl) wl.text += " · зазвичай ~" + S.alTypical + " хв"; else v.lines.splice(1, 0, { cls: "when", text: "зазвичай ~" + S.alTypical + " хв" });
+    }
     var show = !!v && S.phase === "active" && S.screen === "hall" && !document.body.classList.contains("calm") && !S.menu;
     if (!show) { if (!el.hidden) el.hidden = true; return; }
     var compact = S.screen === "song" || (S.screen === "hall" && (S.cover || (S.live && S.live.mode === "live" && S.live.kind !== "other")));

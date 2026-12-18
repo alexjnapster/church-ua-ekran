@@ -1233,6 +1233,13 @@ body.s-calm .slide.on .cov > .h1, body.s-calm .cov .halo, body.s-calm .slide.on 
 .alert.t-yellow b { color: #fff8d6; }
 .alert.t-yellow span, .alert.t-yellow em { color: rgba(255,246,204,.78); border-left-color: rgba(255,221,64,.32); }
 .alert.t-yellow .al-ln { color: rgba(255,248,214,.9); }
+/* owner rule (Dec 15/18, same as the bot, Hub and Luma): the yellow level is true yellow #FFD60A with dark text,
+   no glow or pulse, never amber */
+.alert.t-yellow { background: #FFD60A; border-color: #FFD60A; color: #1c1600; }
+.alert.t-yellow i { background: #1c1600; box-shadow: none; }
+.alert.t-yellow b { color: #1c1600; }
+.alert.t-yellow span, .alert.t-yellow em { color: rgba(28,22,0,.78); border-left-color: rgba(28,22,0,.28); }
+.alert.t-yellow .al-ln, .alert.t-yellow .al-ln.stale { color: rgba(28,22,0,.86); }
 .alert .al-ln.when { opacity: .86; font-variant-numeric: tabular-nums; }
 .alert .al-ln.src { font-size: 18px; font-weight: 600; letter-spacing: .02em; opacity: .62; }
 .alert .al-ln small.src { margin-left: 16px; font-size: 18px; font-weight: 600; letter-spacing: .02em; opacity: .62; }
