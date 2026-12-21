@@ -19,7 +19,7 @@ const SCREENS = [
   ['supper', 'demo=1&phase=supper'], ['offering', 'demo=1&phase=offering'], ['after', 'demo=1&phase=after'],
   ['week', 'demo=1&ex=week'], ['end', 'demo=1&ex=end'], ['pres', 'demo=1&ex=pres'], ['presfull', 'demo=1&ex=pres&presfull=1'],
   ['quiz', 'demo=1&ex=quiz'], ['question', 'demo=1&ex=question'], ['reveal', 'demo=1&ex=reveal'], ['top', 'demo=1&ex=top'],
-  ['poll', 'demo=1&live=poll'], ['poll-members', 'demo=1&live=poll&pollmem=1'],
+  ['poll', 'demo=1&live=poll'], ['poll-members', 'demo=1&live=poll&pollmem=1'], ['poll5', 'demo=1&live=poll&poll5=1'], ['poll-end', 'demo=1&live=poll&pollend=1&poll5=1'], ['poll-q', 'demo=1&live=poll&pollq=1'], ['poll-alert', 'demo=1&live=poll&poll5=1&alert=ain'],
   ['live', 'demo=1&ex=live'], ['soon', 'demo=1&ex=soon'], ['lobby', 'demo=1&ex=lobby'],
   ['cover-word', 'demo=1&cover=word'], ['cover-prayer', 'demo=1&cover=prayer'], ['cover-church', 'demo=1&cover=church'], ['cover-supper', 'demo=1&cover=supper'], ['cover-week', 'demo=1&cover=week'], ['cover-give', 'demo=1&cover=give'], ['cover-give-month', 'demo=1&cover=give&giv=1'], ['cover-give-link', 'demo=1&cover=give&givlink=1'], ['week-give-month', 'demo=1&cover=week&giv=1'], ['week-give-link', 'demo=1&cover=week&givlink=1'],
   ['msx-song', 'demo=1&msx=1&screen=song'], ['msx-songs', 'demo=1&msx=1&screen=songs'],

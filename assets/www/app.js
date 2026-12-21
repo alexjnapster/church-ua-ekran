@@ -334,13 +334,21 @@
           store.set("live", { token: S.token, live: lv, at: S.liveAt });
           if (JSON.stringify(lv) !== before) renderHall(true);
         }
-        next = S.live ? LIVE_FAST_MS : (S.feed && S.feed.order_of_service && S.feed.order_of_service.is_live ? LIVE_FLAGGED_MS : LIVE_IDLE_MS);
+        next = S.live ? LIVE_FAST_MS : liveIdleMs();
       } else if (r.net && S.live && Date.now() - S.liveAt > LIVE_STALE_MS) {
         S.live = null; S.liveRev = null; renderHall(true);
         next = 10000;
       }
       later("live", pollLive, next);
     });
+  }
+  // KIOSK-LIVE-LAG-01: with nothing live, a song or poll the leader starts shows within ~4 s around a service
+  // (from 30 min before to an hour after), 10 s when the order of service is marked live, 30 s otherwise
+  function liveIdleMs() {
+    var f = S.feed;
+    if (f && f.order_of_service && f.order_of_service.is_live) return 4000;
+    try { var ph = f ? phaseInfo(f, now()).phase : null; if (ph === "before" || ph === "during" || ph === "after") return 4000; } catch (e) {}
+    return LIVE_IDLE_MS;
   }
   function parseLive(v) {
     if (!isObj(v) || typeof v.rev !== "string") return null;
@@ -1119,14 +1127,21 @@
     var url = p.code ? ORIGIN + "/poll/" + encodeURIComponent(p.code) : null;
     var body = "";
     if (p.kind === "questions") body = (p.questions || []).slice(0, 4).map(function (q) { return '<div class="q glass"><b>' + esc(q.text) + "</b><span>+" + (q.votes || 0) + "</span></div>"; }).join("") || '<div class="lead" style="margin-top:30px">Надсилайте запитання — ведучий покаже їх тут</div>';
-    else { var tot = Math.max(1, p.total || 0); body = (p.options || []).slice(0, 5).map(function (o) { var pc = 100 * (o.count || 0) / tot; return '<div class="opt"><div class="opt-h">' + esc(o.label) + "<span>" + Math.round(pc) + '%</span></div><div class="bar"><b style="width:' + pc.toFixed(1) + '%"></b></div></div>'; }).join(""); }
+    else {
+      // KIOSK-POLL-FIT-01: the leading answer glows gold, the rest step back; a finished poll marks the winner with ✓
+      var tot = Math.max(1, p.total || 0), opts = (p.options || []).slice(0, 5), top = -1, best = 0;
+      for (var oi = 0; oi < opts.length; oi++) if ((opts[oi].count || 0) > best) { best = opts[oi].count || 0; top = oi; }
+      for (oi = 0; oi < opts.length; oi++) if (oi !== top && (opts[oi].count || 0) === best && best > 0) top = -1;
+      body = opts.map(function (o, k) { var pc = 100 * (o.count || 0) / tot, win = k === top; return '<div class="opt' + (top < 0 ? "" : win ? " o-top" : " o-rest") + '"><div class="opt-h"><em>' + (win && p.status !== "open" ? "✓ " : "") + esc(o.label) + "</em><span>" + Math.round(pc) + '%</span></div><div class="bar"><b style="width:' + pc.toFixed(1) + '%"></b></div></div>'; }).join("");
+    }
     // POLL-AUDIENCE-01: a members-only poll says so, so guests know why the phone asks them to sign in
     var who = p.audience === "members" ? (p.status === "open" ? " · голосують члени церкви" : " · голосували члени церкви") : "";
-    var state = p.status === "open" ? "Голосування триває · " + (p.total || 0) + " " + plural(p.total || 0, "голос", "голоси", "голосів") + who : "Голосування завершено · " + (p.total || 0) + " " + plural(p.total || 0, "голос", "голоси", "голосів") + who;
-    return '<div class="poll"><div class="tx"><div class="eyebrow">' + (p.kind === "questions" ? "Запитання із залу" : "Опитування") + '</div><div class="h2">' + esc(p.title) + '</div><div class="lead" style="margin:14px 0 10px;font-size:28px">' + state + "</div>" + body + "</div>" + (url && p.status === "open" ? qrBlock(url, 380) : "") + "</div>";
+    var nq = (p.questions || []).length;
+    var state = p.kind === "questions" ? (p.status === "open" ? "Запитання приймаються" : "Прийом запитань завершено") + (nq ? " · " + nq + " " + plural(nq, "запитання", "запитання", "запитань") : "") + who : p.status === "open" ? "Голосування триває · " + (p.total || 0) + " " + plural(p.total || 0, "голос", "голоси", "голосів") + who : "Голосування завершено · " + (p.total || 0) + " " + plural(p.total || 0, "голос", "голоси", "голосів") + who;
+    return '<div class="poll"><div class="tx"><div class="eyebrow">' + (p.kind === "questions" ? "Запитання із залу" : "Опитування") + '</div><div class="h2">' + esc(p.title) + '</div><div class="lead" style="margin:14px 0 10px;font-size:28px">' + state + "</div>" + body + "</div>" + (url && p.status === "open" ? qrBlock(url, 360, p.kind === "questions" ? "Наведіть камеру телефону, щоб надіслати запитання" : "Наведіть камеру телефону, щоб проголосувати") : "") + "</div>";
   }
-  function qrBlock(url, size) {
-    return '<div style="display:flex;flex-direction:column;align-items:center"><div class="qr">' + qrSvg(url, size) + '</div><div class="qr-url">' + esc(url.replace(/^https:\/\//, "")) + "</div></div>";
+  function qrBlock(url, size, cap) {
+    return '<div class="qrb"><div class="qr">' + qrSvg(url, size) + '</div><div class="qr-t"><div class="qr-url">' + esc(url.replace(/^https:\/\//, "")) + "</div>" + (cap ? '<div class="qr-cap">' + esc(cap) + "</div>" : "") + "</div></div>";
   }
   function qrSvg(text, size) {
     try {
@@ -1585,7 +1600,7 @@
       if (wl) wl.text += " · зазвичай ~" + S.alTypical + " хв"; else v.lines.splice(1, 0, { cls: "when", text: "зазвичай ~" + S.alTypical + " хв" });
     }
     var show = !!v && S.phase === "active" && S.screen === "hall" && !document.body.classList.contains("calm") && !S.menu;
-    if (!show) { if (!el.hidden) el.hidden = true; return; }
+    if (!show) { if (!el.hidden) el.hidden = true; alertRoom(0); return; }
     var compact = S.screen === "song" || (S.screen === "hall" && (S.cover || (S.live && S.live.mode === "live" && S.live.kind !== "other")));
     var ac = "alert t-" + v.tone + (compact ? " compact" : ""); if (el.className !== ac) el.className = ac;
     var head = '<div class="al-row"><i></i><b>' + esc(v.title) + "</b>" + (v.place || v.since ? '<span>' + esc(shortPlace(v.place)) + (v.since ? " · з " + v.since : "") + "</span>" : "") + (v.source && !compact && !v.lines.length ? "<em>" + esc(v.source) + "</em>" : "") + "</div>";
@@ -1598,7 +1613,41 @@
     if (srcIn && !hasWhen) lines += '<div class="al-ln src">' + esc(v.source) + "</div>";
     setH(el, head + lines);
     el.hidden = false;
+    alertAway();
   }
+  // KIOSK-ALERT-QR-01: the alert pill never covers a QR code (polls, giving, pairing): when the two meet, the pill
+  // moves left of the code, or below it when there is no room. Checked after each render and every 2 s while shown.
+  function alertAway() {
+    var el = $("alert"); if (!el || el.hidden) { alertRoom(0); return; }
+    if (el.style.right || el.style.top) { el.style.right = ""; el.style.top = ""; el.style.left = ""; el.style.transform = ""; }
+    var a = el.getBoundingClientRect(); if (!a.width) return;
+    var k = el.offsetWidth ? a.width / el.offsetWidth : 1; if (!(k > 0)) k = 1;
+    var hostR = (el.offsetParent || document.body).getBoundingClientRect();
+    // Portrait: the pill sits in the header band; a tall (several-line) one pushes the content down instead of covering titles.
+    if (alertRoom(Math.round((a.bottom - hostR.top) / k + 20))) a = el.getBoundingClientRect();
+    var qs = document.querySelectorAll(".main .qr, .main .qr-url, .main .mini-qr"), hit = null;
+    for (var i = 0; i < qs.length; i++) {
+      var r = qs[i].getBoundingClientRect();
+      if (r.width && r.left < a.right + 8 && r.right > a.left - 8 && r.top < a.bottom + 8 && r.bottom > a.top - 8) { hit = r; break; }
+    }
+    if (!hit) return;
+    var host = (el.offsetParent || document.body).getBoundingClientRect();
+    var room = hit.left - host.left - 32 * k;
+    if (room >= a.width) {
+      el.style.left = "auto"; el.style.transform = "none";
+      el.style.right = Math.round((host.right - hit.left) / k + 24) + "px";
+    } else {
+      el.style.top = Math.round((hit.bottom - host.top) / k + 16) + "px";
+    }
+  }
+  function alertRoom(bottom) {
+    var st = document.querySelector(".stage"), m = document.querySelector(".stage .main");
+    if (!m) return false;
+    var want = st && st.classList.contains("portrait") && bottom > 210 ? Math.min(bottom, 520) + "px" : "";
+    if (m.style.top === want) return false;
+    m.style.top = want; return true;
+  }
+  setInterval(function () { var el = $("alert"); if (el && !el.hidden) alertAway(); else alertRoom(0); }, 2000);
 
   // ------------------------------------------------------------------ Bible text (public Church UA Bible, the church's translation)
   var BK = window.BOOKS_UA || { names: {}, books: [] };
@@ -1851,7 +1900,7 @@
     var words = nq.split(" "), seen = {}, out = [], bk = books();
     for (var b = 0; b < bk.length; b++) for (var j = 0; j < bk[b].songs.length; j++) {
       var m = bk[b].songs[j]; if (seen[m.id]) continue;
-      var t = normWords(m.title), so = S.songs.all[m.id], body = so && so.lyrics_allowed && so.sections ? normWords(so.sections.map(function (x) { return (x.lines || []).join(" ") || x.text || ""; }).join(" ")) : "";
+      var sb = songBlob(m), t = sb.t, body = sb.b;
       var all = t + " " + body, ok = true; for (var w = 0; w < words.length; w++) if (all.indexOf(words[w]) < 0) { ok = false; break; }
       if (!ok) continue;
       seen[m.id] = 1;
@@ -1860,6 +1909,14 @@
     }
     out.sort(function (a, b) { return a.s - b.s || (a.no || 9999) - (b.no || 9999); });
     return out.slice(0, 10).map(function (x) { delete x.s; return x; });
+  }
+  // search text per song, built once and rebuilt only when the song or its title changes (fast typing on slow TVs)
+  var BLOB = {};
+  function songBlob(m) {
+    var so = S.songs.all[m.id], c = BLOB[m.id];
+    if (c && c.so === so && c.ti === m.title) return c;
+    c = { so: so, ti: m.title, t: normWords(m.title), b: so && so.lyrics_allowed && so.sections ? normWords(so.sections.map(function (x) { return (x.lines || []).join(" ") || x.text || ""; }).join(" ")) : "" };
+    BLOB[m.id] = c; return c;
   }
   function currentListFor(sel) { var keep = S.songs.book; S.songs.book = sel; var l = currentList(); S.songs.book = keep; return l.map(function (x) { return { id: x.id, no: x.number, title: x.title, key: x.tag || "" }; }); }
   function remoteCmd(c) {
@@ -2032,9 +2089,9 @@
   function songsKey() { return S.prefs.songsKey || ""; }
   function loadSongsCache() {
     if (S.songs.index || S.demo) return;
-    var c = store.get("songs"); if (c && c.index) { S.songs.index = c.index; S.songs.all = c.all || {}; S.songs.at = c.at; }
+    var c = store.get("songs"); if (c && c.index) { S.songs.index = c.index; S.songs.all = c.all || {}; S.songs.at = c.at; S.songs.rot = c.rot || 0; }
   }
-  function saveSongsCache() { store.set("songs", { index: S.songs.index, all: S.songs.all, at: S.songs.at || Date.now() }); }
+  function saveSongsCache() { store.set("songs", { index: S.songs.index, all: S.songs.all, at: S.songs.at || Date.now(), rot: S.songs.rot || 0 }); }
   // A paired screen reads its church's songbook with its own screen token (no key needed); a songs:read key
   // typed in Налаштування still works and wins.
   function songsAuth() { return songsKey() ? "key" : (S.token && S.phase === "active" && !S.demo ? "screen" : null); }
@@ -2044,31 +2101,84 @@
     var auth = mode === "key" ? "Bearer " + songsKey() : "Screen " + S.token;
     return http("GET", url, { Authorization: auth, Accept: "application/json" }).then(function (r) { return { status: r.status, body: parse(r) }; });
   }
+  // KIOSK-SONGS-SYNC-01: the songbook changes rarely, so the screen checks quietly at start and once an hour.
+  // Only new or changed songs are downloaded (the index carries each song's version `v` where the server sends it;
+  // without it a rolling slice of saved songs is re-read each hour). Nothing on screen is redrawn by a quiet check,
+  // and the song that is open keeps its words until it is closed: an edit never jumps the hall to another verse.
+  var SONG_CHECK_MS = 3600000, SONG_ROT = 50;
+  function putSong(so) {
+    if (!so || !so.id) return;
+    if (S.screen === "song" && SONG && SONG.id === so.id && S.songs.all[so.id]) { S.songs.held = S.songs.held || {}; S.songs.held[so.id] = so; return; }
+    S.songs.all[so.id] = so;
+  }
+  function flushHeld() {
+    var h = S.songs.held; if (!h) return;
+    var n = 0;
+    for (var id in h) if (!(S.screen === "song" && SONG && SONG.id === id)) { S.songs.all[id] = h[id]; delete h[id]; n++; }
+    if (n) saveSongsCache();
+  }
+  function songPlan(idx, prevIdx) {
+    var want = {}, ver = {}, old = {}, plan = { miss: [], changed: [], rot: [], drop: [] };
+    (prevIdx && prevIdx.songbooks || []).forEach(function (b) { (b.songs || []).forEach(function (x) { if (x.v) old[x.id] = x.v; }); });
+    (idx.songbooks || []).forEach(function (b) { (b.songs || []).forEach(function (x) { want[x.id] = 1; if (x.v) ver[x.id] = x.v; }); });
+    (idx.sets || []).forEach(function (st) { (st.items || []).forEach(function (it) { if (it.song_id) want[it.song_id] = 1; }); });
+    var haveV = false;
+    for (var id in want) {
+      var so = S.songs.all[id];
+      if (!so) plan.miss.push(id);
+      else if (ver[id]) { haveV = true; if ((so._v || old[id] || "") !== ver[id]) plan.changed.push(id); }
+    }
+    for (var k in S.songs.all) if (!want[k]) plan.drop.push(k);
+    // a rolling re-read of saved songs catches an edit the version missed (fewer when versions come)
+    var skip = {}; plan.changed.forEach(function (x) { skip[x] = 1; });
+    var keys = Object.keys(S.songs.all).filter(function (x) { return want[x] && !skip[x]; }).sort(), n = keys.length;
+    var from = n ? (S.songs.rot || 0) % n : 0;
+    for (var r = 0; r < Math.min(haveV ? 20 : SONG_ROT, n); r++) plan.rot.push(keys[(from + r) % n]);
+    S.songs.rot = from + plan.rot.length;
+    return { plan: plan, ver: ver };
+  }
   function syncSongs(manual) {
     if (!songsAuth() || S.demo || S.songs.sync === "run") return Promise.resolve(false);
-    S.songs.sync = "run"; if (S.screen === "songs" || S.screen === "settings") renderScreen();
+    var shown = function () { if (S.screen === "settings" || (manual && S.screen === "songs")) renderScreen(); };
+    S.songs.sync = "run"; S.songs.checkedAt = Date.now(); shown();
     return songsApi("").then(function (r) {
       if (r.status !== 200 || !isObj(r.body) || !Array.isArray(r.body.songbooks)) {
-        S.songs.sync = r.status === 401 || r.status === 403 ? "badkey" : "fail"; renderScreen();
+        S.songs.sync = r.status === 401 || r.status === 403 ? "badkey" : "fail"; shown();
         if (manual) toast(r.status === 401 || r.status === 403 ? "Ключ не підходить" : "Не вдалося оновити пісні");
         return false;
       }
-      S.songs.index = { songbooks: r.body.songbooks, sets: r.body.sets || [] }; S.songs.at = Date.now(); saveSongsCache();
-      var ids = [], seen = {};
-      r.body.songbooks.forEach(function (b) { b.songs.forEach(function (s) { if (!seen[s.id] && !S.songs.all[s.id]) { seen[s.id] = 1; ids.push(s.id); } }); });
-      var i = 0;
+      var idx = { songbooks: r.body.songbooks, sets: r.body.sets || [] };
+      var pv = songPlan(idx, S.songs.index), pl = pv.plan;
+      // the list on screen changes only when it is not being browsed; otherwise the new index waits for the next visit
+      var browsing = S.screen === "songs" && !manual;
+      if (browsing) S.songs.nextIndex = idx; else { S.songs.index = idx; S.songs.nextIndex = null; }
+      pl.drop.forEach(function (id) { if (!(S.screen === "song" && SONG && SONG.id === id)) delete S.songs.all[id]; });
+      S.songs.at = Date.now(); saveSongsCache();
+      var ids = pl.miss.concat(pl.changed, pl.rot), i = 0, got = 0;
       function next() {
-        if (i >= ids.length) { S.songs.sync = "ok"; saveSongsCache(); renderScreen(); if (manual) toast("Пісні збережено для офлайну"); return true; }
+        if (i >= ids.length) {
+          S.songs.sync = "ok"; S.songs.last = { miss: pl.miss.length, changed: pl.changed.length + got, at: Date.now() };
+          saveSongsCache(); shown(); if (manual) toast("Пісні збережено для офлайну"); return true;
+        }
         var chunk = ids.slice(i, i + 50); i += 50;
         return songsApi("?ids=" + chunk.join(",")).then(function (x) {
-          if (x.status === 200 && isObj(x.body) && Array.isArray(x.body.songs)) x.body.songs.forEach(function (s) { S.songs.all[s.id] = s; });
+          if (x.status === 200 && isObj(x.body) && Array.isArray(x.body.songs)) x.body.songs.forEach(function (so) {
+            if (!so || !so.id) return;
+            var was = S.songs.all[so.id] || (S.songs.held && S.songs.held[so.id]);
+            if (pv.ver[so.id]) so._v = pv.ver[so.id];
+            // a rotation re-read that brings the same words changes nothing (no write, no redraw)
+            var isRot = pl.changed.indexOf(so.id) < 0 && pl.miss.indexOf(so.id) < 0;
+            if (was && isRot && JSON.stringify(was.sections) === JSON.stringify(so.sections) && was.title === so.title) { if (so._v && !was._v) was._v = so._v; return; }
+            if (was && isRot) got++;
+            putSong(so);
+          });
           if (i % 250 === 0) saveSongsCache();
           S.songs.progress = Math.min(1, i / ids.length); if (S.screen === "settings") renderScreen();
-          return new Promise(function (res) { setTimeout(res, 1200); }).then(next);
-        });
+          return new Promise(function (res) { setTimeout(res, manual ? 400 : 1500); }).then(next);
+        }, function () { S.songs.sync = "fail"; shown(); return false; });
       }
       return next();
-    });
+    }, function () { S.songs.sync = "fail"; shown(); return false; });
   }
   function books() { return S.songs.index ? S.songs.index.songbooks.filter(function (b) { return b.songs && b.songs.length; }) : []; }
   function todaySet() {
@@ -2222,7 +2332,7 @@
     prefetchSongs([setNextId()]);
     if (!S.songs.all[id] && songsAuth() && !S.demo) {
       toast("Завантажуємо пісню…");
-      songsApi("?ids=" + id).then(function (x) { if (x.status === 200 && x.body && x.body.songs && x.body.songs[0]) { S.songs.all[id] = x.body.songs[0]; saveSongsCache(); } go("song"); });
+      songsApi("?ids=" + id).then(function (x) { if (x.status === 200 && x.body && x.body.songs && x.body.songs[0]) { putSong(x.body.songs[0]); saveSongsCache(); } go("song"); });
       return;
     }
     go("song");
@@ -2248,7 +2358,7 @@
     if (!miss.length) return;
     songsApi("?ids=" + miss.join(",")).then(function (x) {
       if (x.status !== 200 || !x.body || !x.body.songs) return;
-      x.body.songs.forEach(function (so) { if (so && so.id) S.songs.all[so.id] = so; }); saveSongsCache();
+      x.body.songs.forEach(function (so) { if (so && so.id && !S.songs.all[so.id]) S.songs.all[so.id] = so; }); saveSongsCache();
     });
   }
   function setNextHint() {
@@ -2393,7 +2503,7 @@
     var f = S.feed, dv = S.device || {}, sc = S.songs;
     var nSongs = sc.all ? Object.keys(sc.all).length : 0;
     var st = S.demo ? "Демо-режим" : S.phase === "active" ? (S.offline ? "Офлайн (збережені дані)" : "Під'єднано") : S.phase === "revoked" ? "Від'єднано в Church UA" : "Очікує під'єднання";
-    var syncTxt = sc.sync === "run" ? "Завантаження… " + Math.round(100 * (sc.progress || 0)) + "%" : sc.sync === "badkey" ? '<span class="val-bad">Ключ не підходить</span>' : sc.sync === "fail" ? '<span class="val-bad">Помилка мережі</span>' : nSongs ? '<span class="val-ok">' + nSongs + " пісень офлайн</span>" : "—";
+    var syncTxt = sc.sync === "run" ? "Завантаження… " + Math.round(100 * (sc.progress || 0)) + "%" : sc.sync === "badkey" ? '<span class="val-bad">Ключ не підходить</span>' : sc.sync === "fail" && !nSongs ? '<span class="val-bad">Помилка мережі</span>' : nSongs ? '<span class="val-ok">' + nSongs + " " + plural(nSongs, "пісня", "пісні", "пісень") + " офлайн</span>" + (sc.checkedAt ? '<small class="al-diag">' + (sc.sync === "fail" ? "Перевірка о " + hhmm(sc.checkedAt) + " не вдалася, працюють збережені" : "Перевірено о " + hhmm(sc.checkedAt) + (sc.last && (sc.last.miss + sc.last.changed) ? " · оновлено " + (sc.last.miss + sc.last.changed) : " · змін немає")) + " · щогодини</small>" : "") : "—";
     var col1 = '<div class="card glass"><h4>Екран</h4><div class="kv"><span>Стан</span><b>' + esc(st) + '</b></div><div class="kv"><span>Церква</span><b>' + esc(f ? f.congregation.name : "—") + '</b></div><div class="kv"><span>Назва екрана</span><b>' + esc(f ? f.screen.name : "—") + '</b></div><div class="kv"><span>Дані оновлено</span><b>' + (S.feedAt ? hhmm(S.feedAt) : "—") + "</b></div></div>" +
       '<div class="card glass"><h4>Дії</h4><button class="row f" data-act="unpair"><span>Під\'єднати заново<small>Новий код для Church UA → Додати екран</small></span></button>' + (MSX ? "" : '<button class="row f" data-act="online"><span>Офіційний вигляд Church UA<small>churches.tools/tv з цим самим екраном</small></span></button>') + '<button class="row f" data-act="tour"><span>Підказки пульта<small>Які кнопки що роблять</small></span></button><button class="row f" data-act="code"><span>Презентація чи вікторина за кодом<small>Відкрити сторінку введення коду</small></span></button><button class="row f" data-act="toggle" data-arg="demo"><span>Демо-режим<small>Показати приклад без під\'єднання</small></span><div class="tog' + (S.demo ? " on" : "") + '"></div></button></div>';
     var col2 = '<div class="card glass"><h4>Збірник</h4><div class="kv"><span>Пісні</span><b>' + syncTxt + '</b></div>' + (S.phase === "active" && (S.token || S.demo) ? '<div style="margin-top:18px;font-size:24px;color:var(--mute)">Пісні приходять з Church UA самі й зберігаються на екрані</div>' : '<div style="margin-top:18px;font-size:24px;color:var(--mute)">Екран ще не під\'єднано. Можна ввести ключ збірника з Church UA</div><input id="keyinp" class="inp f" type="password" autocomplete="off" spellcheck="false" placeholder="Ключ збірника" value="' + esc(songsKey()) + '"><button class="row f" data-act="savekey" style="margin-top:10px"><span>Зберегти ключ і завантажити пісні</span></button>') + '<button class="row f" data-act="sync"><span>Оновити пісні зараз</span></button></div>' +
@@ -2780,7 +2890,12 @@
     if (m !== lastMin) { lastMin = m; renderChrome(); if (AL && (AL.on || AL.warn)) renderAlert(); if (S.screen === "hall" && S.feed && phaseInfo(S.feed, t).phase === "during") { var on = $("main").querySelector(".slide.on"); if (on && /^order/.test(on.getAttribute("data-k") || "")) showSlide(slideHtml(H.deck[H.idx], phaseInfo(S.feed, t), t), H.key, true); } }
   }, 1000);
   // songs refresh: once a day while the app runs
-  setInterval(function () { if (songsAuth() && !S.demo) syncSongs(false); }, 24 * 3600 * 1000);
+  setInterval(function () { if (songsAuth() && !S.demo) syncSongs(false); }, SONG_CHECK_MS);
+  // what a quiet check held back lands as soon as nobody is looking at it
+  setInterval(function () {
+    flushHeld();
+    if (S.songs.nextIndex && S.screen !== "songs") { S.songs.index = S.songs.nextIndex; S.songs.nextIndex = null; }
+  }, 3000);
 
   // ------------------------------------------------------------------ boot
   fit();
@@ -2836,4 +2951,5 @@
     }, S.demo ? 1500 : 8000);
   }
   window.__S = S;
+  window.__kioskSongs = { sync: syncSongs, open: openSong, go: go };
 })();

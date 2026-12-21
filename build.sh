@@ -21,6 +21,7 @@ if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/offline-check.js assets/www |
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/msx-keys-check.js assets/www || { echo "MSX keys check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/net-flap-check.js assets/www || { echo "network flap check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/offline-start-check.js assets/www || { echo "offline start check failed"; exit 1; }; fi
+if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/songs-sync-check.js assets/www || { echo "songbook sync check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/readability-check.js assets/www || { echo "readability check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/soak-check.js assets/www || { echo "48-hour soak check failed"; exit 1; }; fi
 rm -rf out && mkdir -p out/classes out/gen

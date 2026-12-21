@@ -176,6 +176,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 /* ---------- QR blocks (giving, connect, poll, pairing) ---------- */
 .qr { background: #fff; border-radius: 36px; padding: 28px; box-shadow: 0 40px 120px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.4); flex: none; }
 .qr svg { display: block; }
+.qrb { display: flex; flex-direction: column; align-items: center; flex: none; }
+.qr-cap { margin-top: 10px; max-width: 420px; font-size: 22px; line-height: 1.35; font-weight: 600; color: rgba(255,255,255,.62); text-align: center; }
 .qr-url { margin-top: 22px; font-size: 26px; font-weight: 700; color: var(--mute); text-align: center; letter-spacing: .02em; }
 .give { height: 100%; display: flex; align-items: center; }
 .give .tx { flex: 1; padding-right: 96px; }
@@ -223,6 +225,11 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .opt { margin-top: 26px; }
 .opt-h { display: flex; justify-content: space-between; font-size: 36px; font-weight: 700; }
 .opt-h span { color: var(--gold2); font-variant-numeric: tabular-nums; }
+.opt-h em { font-style: normal; min-width: 0; overflow-wrap: anywhere; padding-right: 24px; }
+.opt.o-rest .opt-h { color: rgba(255,255,255,.78); }
+.opt.o-rest .opt-h span { color: rgba(255,255,255,.6); }
+.opt.o-rest .bar b { background: rgba(255,255,255,.34); box-shadow: none; }
+.opt.o-top .opt-h { color: #fff; }
 .opt .bar { height: 22px; border-radius: 11px; margin-top: 14px; }
 .q { margin-top: 22px; padding: 26px 34px; display: flex; align-items: center; }
 .q b { flex: 1; font-size: 34px; font-weight: 650; line-height: 1.25; }
@@ -382,6 +389,11 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .portrait .evc { margin: 0 0 24px; }
 .portrait .give, .portrait .poll, .portrait .pair, .portrait .ann { flex-direction: column; justify-content: center; align-items: flex-start; }
 .portrait .give .tx, .portrait .poll .tx, .portrait .pair .tx { padding: 0 0 56px; }
+.portrait .poll .tx { flex: none; width: 100%; }
+.portrait .poll .qrb { flex-direction: row; align-items: center; }
+.portrait .poll .qr-t { margin-left: 44px; text-align: left; }
+.portrait .poll .qr-t .qr-url, .portrait .poll .qr-t .qr-cap { text-align: left; margin-top: 0; }
+.portrait .poll .qr-t .qr-cap { margin-top: 16px; }
 .portrait .ann .pic { width: 100%; height: 40%; margin: 0 0 56px; }
 .portrait .sb, .portrait .set { flex-direction: column; }
 .portrait .sb-l { width: auto; margin: 0 0 32px; }
@@ -575,6 +587,7 @@ body.quiet .foot .hint, body.quiet .capsule[data-act="quick"] { opacity: 0; tran
 .net-d i { width: 10px; height: 10px; border-radius: 50%; background: var(--warn); margin-right: 10px; box-shadow: 0 0 12px var(--warn); }
 /* the alert sits under the clock, out of the way of titles, tabs and cards */
 .alert, .alert.compact { left: auto; right: var(--pad); top: 164px; transform: none; padding: 9px 20px 9px 16px; font-size: 22px; }
+.portrait .alert, .portrait .alert.compact { top: 204px; }
 .net-d.al { color: #ff9c8f; } .net-d.al i { background: #ff5a4a; box-shadow: 0 0 12px #ff5a4a; }
 /* 1.1.4 song reader: the words fill the screen from the first press */
 body.s-song .brand { visibility: hidden; }

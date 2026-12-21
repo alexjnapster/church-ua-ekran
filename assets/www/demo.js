@@ -81,8 +81,12 @@ window.DEMO = (function () {
   function live(kind) {
     if (kind === "song") return { rev: "d1", kind: "song", mode: "live", title: "Господь — мій Пастир", reference: null, lyrics: LYR, sub_index: 1, verse_plan: null, body: null, poll: null };
     if (kind === "scripture") return { rev: "d2", kind: "scripture", mode: "live", title: null, reference: "Ісаї 41:10", lyrics: null, sub_index: 0, verse_plan: null, body: null, poll: null };
-    if (kind === "poll") return { rev: "d3", kind: "poll", mode: "live", title: null, reference: null, lyrics: null, sub_index: 0, verse_plan: null, body: null,
-      poll: { kind: "poll", status: "open", audience: /pollmem=1/.test(location.search) ? "members" : "anyone", title: "Яку тему обрати для молодіжного табору?", code: "K7M2QX", ends_at: new Date(Date.now() + 300000).toISOString(), total: 47, options: [{ label: "Віра в часи випробувань", count: 21 }, { label: "Дружба і служіння", count: 14 }, { label: "Молитва, що змінює", count: 12 }], questions: [] } };
+    if (kind === "poll") { var r = { rev: "d3", kind: "poll", mode: "live", title: null, reference: null, lyrics: null, sub_index: 0, verse_plan: null, body: null,
+      poll: { kind: "poll", status: "open", audience: /pollmem=1/.test(location.search) ? "members" : "anyone", title: "Яку тему обрати для молодіжного табору?", code: "K7M2QX", ends_at: new Date(Date.now() + 300000).toISOString(), total: 47, options: /poll5=1/.test(location.search) ? [{ label: "Віра в часи випробувань і як залишатися вірними, коли важко", count: 31 }, { label: "Дружба і служіння", count: 22 }, { label: "Молитва, що змінює", count: 18 }, { label: "Сім'я та дім за Писанням", count: 9 }, { label: "Добра звістка для друзів і сусідів", count: 6 }] : [{ label: "Віра в часи випробувань", count: 21 }, { label: "Дружба і служіння", count: 14 }, { label: "Молитва, що змінює", count: 12 }], questions: [] } };
+      if (/poll5=1/.test(location.search)) r.poll.total = 86;
+      if (/pollend=1/.test(location.search)) { r.poll.status = "closed"; }
+      if (/pollq=1/.test(location.search)) { r.poll.kind = "questions"; r.poll.title = "Запитання до вивчення"; r.poll.questions = [{ text: "Як молитися, коли немає слів?", votes: 12 }, { text: "Що означає «носити тягарі одне одного» сьогодні?", votes: 7 }, { text: "Як читати Біблію з дітьми щодня?", votes: 4 }]; }
+      return r; }
     if (kind === "silence") return { rev: "d4", kind: "silence", mode: "live", title: "Хвилина тиші", reference: null, lyrics: null, sub_index: 0, verse_plan: null, body: null, poll: null };
     if (kind === "logo") return { rev: "d5", kind: "slide", mode: "logo", title: null, reference: null, lyrics: null, sub_index: 0, verse_plan: null, body: null, poll: null };
     return null;
