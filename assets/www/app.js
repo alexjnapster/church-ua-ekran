@@ -295,6 +295,8 @@
         S.failures = 0; S.netFails = 0; S.offline = false; S.serverOnly = false; S.lastOk = Date.now();
         var changed = !S.feed || S.feed.generated_at !== b.feed.generated_at;
         S.feed = b.feed; S.feedAt = Date.now();
+        // a service window that just began (or a first feed after start) brings the live check forward at once
+        if (!S.live && liveIdleMs() < LIVE_IDLE_MS && S.liveNext && S.liveNext - Date.now() > 4500) { S.liveNext = Date.now() + 300; later("live", pollLive, 300); }
         if (changed) { store.set("feed", { token: S.token, feed: b.feed, at: S.feedAt }); applyRemoteSettings(b.feed); applyLook(); render(); }
         else renderChrome();
         later("feed", pollFeed, feedInterval() + Math.random() * 5000);
@@ -339,7 +341,7 @@
         S.live = null; S.liveRev = null; renderHall(true);
         next = 10000;
       }
-      later("live", pollLive, next);
+      S.liveNext = Date.now() + next; later("live", pollLive, next);
     });
   }
   // KIOSK-LIVE-LAG-01: with nothing live, a song or poll the leader starts shows within ~4 s around a service
@@ -2895,6 +2897,8 @@
   setInterval(function () {
     flushHeld();
     if (S.songs.nextIndex && S.screen !== "songs") { S.songs.index = S.songs.nextIndex; S.songs.nextIndex = null; }
+    // the clock entering a service window shortens the live check without waiting out a 30 s one
+    if (S.phase === "active" && !S.demo && !S.live && S.liveNext && S.liveNext - Date.now() > 4500 && liveIdleMs() < LIVE_IDLE_MS) { S.liveNext = Date.now() + 300; later("live", pollLive, 300); }
   }, 3000);
 
   // ------------------------------------------------------------------ boot

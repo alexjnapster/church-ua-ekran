@@ -83,8 +83,15 @@ let book = [1, 2, 3], vers = null, down = false, idsCalls = [];
   down = false; await p.reload(); await p.waitForFunction(() => window.__S && window.__S.phase === 'active', null, { timeout: 15000 }).catch(() => {});
   const kept = await p.evaluate(() => { try { return Object.keys(JSON.parse(localStorage.getItem('cuk.songs')).all).length; } catch (e) { return -1; } });
   if (kept !== 4) fail.push('saved songs after restart: ' + kept);
+  // 9. no internet: a saved song opens at once (finish line: under 1 s)
+  await ctx.setOffline(true); down = true;
+  const ms = await p.evaluate(async (i) => { const t0 = performance.now(); window.__kioskSongs.open(i);
+    while (performance.now() - t0 < 3000) { if (/Слава Тобі ЗМІНЕНО/.test(document.getElementById('main').innerText)) return Math.round(performance.now() - t0); await new Promise(r => setTimeout(r, 20)); } return -1; }, id(1));
+  if (ms < 0 || ms > 1000) fail.push('offline song open took ' + ms + ' ms');
+  else console.log('songs-sync-check: offline song open ' + ms + ' ms');
+  await ctx.setOffline(false);
   if (errs.length) fail.push('page errors: ' + errs.join(' | '));
   await b.close();
   if (fail.length) { console.log('songs-sync-check FAIL\n - ' + fail.join('\n - ')); process.exit(1); }
-  console.log('songs-sync-check ok (8 steps)');
+  console.log('songs-sync-check ok (9 steps)');
 })();
