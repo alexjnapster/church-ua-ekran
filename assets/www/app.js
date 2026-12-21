@@ -929,7 +929,7 @@
     var url = f.congregation.slug ? ORIGIN + "/c/" + encodeURIComponent(f.congregation.slug) : null;
     return '<div class="welcome wl closing"><div class="eyebrow">Дякуємо, що були з нами</div><div class="h1">' + (minOfDay(t) >= 1080 ? "Доброго вечора і миру вам!" : "Гарного тижня!") + '</div><div class="lead" style="margin-top:20px">' +
       (up.length ? "Чекаємо на вас знову" : esc(f.congregation.name)) + "</div>" + (row ? '<div class="wl-row">' + row + "</div>" : "") +
-      (url ? '<div class="cl-url"><span>Розклад і новини церкви</span><b>' + esc(url.replace(/^https?:\/\//, "")) + "</b></div>" : "") + "</div>";
+      (url ? '<div class="cl-url"><i class="cl-qr">' + qrSvg(url, 112) + '</i><span>Розклад і новини церкви</span><b>' + esc(url.replace(/^https?:\/\//, "")) + "</b></div>" : "") + "</div>";
   }
   function welcomeHtml(f, ph, t) {
     var v = f.verse;
@@ -1625,7 +1625,7 @@
     var hostR = (el.offsetParent || document.body).getBoundingClientRect();
     // Portrait: the pill sits in the header band; a tall (several-line) one pushes the content down instead of covering titles.
     if (alertRoom(Math.round((a.bottom - hostR.top) / k + 20))) a = el.getBoundingClientRect();
-    var qs = document.querySelectorAll(".main .qr, .main .qr-url, .main .mini-qr"), hit = null;
+    var qs = document.querySelectorAll(".main .qr, .main .qr-t, .main .qr-url, .main .mini-qr, .main .scr-r, .main .cl-qr"), hit = null;
     for (var i = 0; i < qs.length; i++) {
       var r = qs[i].getBoundingClientRect();
       if (r.width && r.left < a.right + 8 && r.right > a.left - 8 && r.top < a.bottom + 8 && r.bottom > a.top - 8) { hit = r; break; }

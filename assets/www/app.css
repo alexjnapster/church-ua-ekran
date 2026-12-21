@@ -940,7 +940,8 @@ body.big .o4 { opacity: 0 !important; }
 .portrait .week-grid .wd.mt .wd-d { margin: 0 0 0 18px; }
 .ci-video { background: linear-gradient(135deg, #ff8a8f, #c22a33) !important; position: relative; }
 .ci-video:after { content: ""; position: absolute; left: 50%; top: 50%; margin: -9px 0 0 -5px; border-style: solid; border-width: 9px 0 9px 15px; border-color: transparent transparent transparent #fff; }
-.cl-url { margin-top: 48px; display: flex; align-items: baseline; font-size: 28px; color: var(--mute); }
+.cl-url { margin-top: 40px; display: flex; align-items: center; font-size: 28px; color: var(--mute); }
+.cl-qr { flex: none; margin-right: 28px; padding: 10px; border-radius: 16px; background: #fff; line-height: 0; }
 .cl-url b { margin-left: 18px; color: var(--gold2); font-weight: 750; letter-spacing: .01em; }
 .ann-cd { position: absolute; right: 0; bottom: 0; display: inline-flex; align-items: center; padding: 16px 30px; border-radius: 999px; font-size: 26px; font-weight: 750;
   color: var(--gold2); background: rgba(var(--goldRgb),.1); border: 1px solid rgba(var(--goldRgb),.35); }
