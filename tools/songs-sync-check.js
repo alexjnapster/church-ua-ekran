@@ -3,6 +3,8 @@
 // nobody browses it, drops songs that left the songbook, and keeps every saved song when the network fails.
 const { chromium } = require('playwright');
 const path = require('path');
+const http = require('http');
+const fs = require('fs');
 const WWW = path.resolve(process.argv[2] || 'assets/www');
 const A = '11111111-1111-4111-8111-11111111111', id = n => A + n;
 const song = (n, text) => ({ id: id(n), title: 'Пісня ' + n, author: null, credit_line: null, key: null, language: 'uk', rights_state: 'public_domain', lyrics_allowed: true,
@@ -10,6 +12,15 @@ const song = (n, text) => ({ id: id(n), title: 'Пісня ' + n, author: null, 
 let words = { 1: 'Слава Тобі перший', 2: 'Другий спів', 3: 'Третій спів', 4: 'Четвертий спів', 5: 'Пʼятий спів' };
 let book = [1, 2, 3], vers = null, down = false, idsCalls = [];
 (async () => {
+  // served over http (as /ekran and the APK's WebView are): file:// pages may lose localStorage on reload
+  const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.woff2': 'font/woff2' };
+  const srv = http.createServer((req, res) => {
+    const f = path.join(WWW, decodeURIComponent(new URL(req.url, 'http://x').pathname));
+    if (!f.startsWith(WWW) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream' }); res.end(fs.readFileSync(f));
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const BASE = 'http://127.0.0.1:' + srv.address().port;
   const b = await chromium.launch();
   const ctx = await b.newContext({ viewport: { width: 1280, height: 720 }, timezoneId: 'Europe/Kyiv' });
   const p = await ctx.newPage();
@@ -33,7 +44,7 @@ let book = [1, 2, 3], vers = null, down = false, idsCalls = [];
       sets: [{ id: 's1', title: 'Причастя', scheduled_date: null, items: [{ song_id: id(4), position: 1, key: null, verse_plan: null }] }] } });
   });
   await p.addInitScript(() => { if (!localStorage.getItem('cuk.token')) localStorage.setItem('cuk.token', JSON.stringify('tok-songs')); });
-  await p.goto('file://' + WWW + '/index.html?nosplash=1&at=2026-12-21T08:00:00Z');
+  await p.goto(BASE + '/index.html?nosplash=1&at=2026-12-21T08:00:00Z');
   await p.waitForFunction(() => window.__S && window.__S.phase === 'active', null, { timeout: 15000 }).catch(() => fail.push('screen never active'));
   const st = () => p.evaluate(() => { const s = window.__S.songs; return { all: Object.keys(s.all).sort(), sync: s.sync, idx: s.index ? s.index.songbooks[0].songs.map(x => x.id) : [], next: !!s.nextIndex,
     w: k => 0, first: Object.fromEntries(Object.keys(s.all).map(k => [k.slice(-1), s.all[k].sections[0].lines[0]])) }; });
@@ -83,6 +94,9 @@ let book = [1, 2, 3], vers = null, down = false, idsCalls = [];
   down = false; await p.reload(); await p.waitForFunction(() => window.__S && window.__S.phase === 'active', null, { timeout: 15000 }).catch(() => {});
   const kept = await p.evaluate(() => { try { return Object.keys(JSON.parse(localStorage.getItem('cuk.songs')).all).length; } catch (e) { return -1; } });
   if (kept !== 4) fail.push('saved songs after restart: ' + kept);
+  // 9a. offline search forgives look-alike letters and a Latin i
+  const found = await p.evaluate(() => ['ПІСНЯ 3', 'писня 3', 'пiсня 3', 'песня 3'].map(q => window.__kioskSongs.find(q).map(x => x.title).join('|')));
+  if (found[0] !== 'Пісня 3' || found[1] !== 'Пісня 3' || found[2] !== 'Пісня 3') fail.push('search folding: ' + JSON.stringify(found));
   // 9. no internet: a saved song opens at once (finish line: under 1 s)
   await ctx.setOffline(true); down = true;
   const ms = await p.evaluate(async (i) => { const t0 = performance.now(); window.__kioskSongs.open(i);
@@ -91,7 +105,7 @@ let book = [1, 2, 3], vers = null, down = false, idsCalls = [];
   else console.log('songs-sync-check: offline song open ' + ms + ' ms');
   await ctx.setOffline(false);
   if (errs.length) fail.push('page errors: ' + errs.join(' | '));
-  await b.close();
+  await b.close(); srv.close();
   if (fail.length) { console.log('songs-sync-check FAIL\n - ' + fail.join('\n - ')); process.exit(1); }
   console.log('songs-sync-check ok (9 steps)');
 })();

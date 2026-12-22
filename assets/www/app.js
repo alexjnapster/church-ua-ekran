@@ -1888,10 +1888,15 @@
     return out;
   }
   // the phone remote finds a song by any words of its title or lyrics (offline, in the songs this screen keeps)
-  function normWords(x) { return String(x || "").toLowerCase().replace(/[’ʼ'`]/g, "").replace(/[^a-zа-яєіїґ0-9]+/g, " ").trim(); }
+  // search folds look-alike letters, so a title is found from a Russian keyboard or a hurried spelling too
+  // (ґ/г, ї/і/и/ы, є/е/э/ё; ъ and apostrophes dropped): «пятий», «пʼятий» and «п'ятий» all match
+  var FOLD = { "ґ": "г", "ї": "и", "і": "и", "ы": "и", "є": "е", "э": "е", "ё": "е", "ъ": "" };
+  function normWords(x) { return String(x || "").toLowerCase().replace(/[’ʼ'`]/g, "").replace(/[^a-zа-яєіїґёыэъ0-9]+/g, " ").trim(); }
+  // a Latin i typed inside a Cyrillic word (a common slip on phone keyboards) counts as і
+  function songNorm(x) { return normWords(String(x || "").replace(/([а-яєіїґА-ЯЄІЇҐ])[iI]/g, "$1і").replace(/[iI]([а-яєіїґА-ЯЄІЇҐ])/g, "і$1")).replace(/[ґїіыэєёъ]/g, function (c) { return FOLD[c]; }); }
   function findSongs(q) {
     loadSongsCache();
-    var nq = normWords(q);
+    var nq = songNorm(q);
     if (/^\d{1,4}$/.test(nq)) {
       var byNo = [], bk0 = books();
       for (var b0 = 0; b0 < bk0.length; b0++) for (var j0 = 0; j0 < bk0[b0].songs.length; j0++) { var s0 = bk0[b0].songs[j0]; if (String(s0.number || "").indexOf(nq) === 0) byNo.push({ id: s0.id, no: s0.number, title: s0.title, line: firstLine(s0.id), book: bk0[b0].title }); }
@@ -1917,7 +1922,7 @@
   function songBlob(m) {
     var so = S.songs.all[m.id], c = BLOB[m.id];
     if (c && c.so === so && c.ti === m.title) return c;
-    c = { so: so, ti: m.title, t: normWords(m.title), b: so && so.lyrics_allowed && so.sections ? normWords(so.sections.map(function (x) { return (x.lines || []).join(" ") || x.text || ""; }).join(" ")) : "" };
+    c = { so: so, ti: m.title, t: songNorm(m.title), b: so && so.lyrics_allowed && so.sections ? songNorm(so.sections.map(function (x) { return (x.lines || []).join(" ") || x.text || ""; }).join(" ")) : "" };
     BLOB[m.id] = c; return c;
   }
   function currentListFor(sel) { var keep = S.songs.book; S.songs.book = sel; var l = currentList(); S.songs.book = keep; return l.map(function (x) { return { id: x.id, no: x.number, title: x.title, key: x.tag || "" }; }); }
@@ -2955,5 +2960,5 @@
     }, S.demo ? 1500 : 8000);
   }
   window.__S = S;
-  window.__kioskSongs = { sync: syncSongs, open: openSong, go: go };
+  window.__kioskSongs = { sync: syncSongs, open: openSong, go: go, find: findSongs };
 })();
