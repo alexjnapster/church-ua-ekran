@@ -1294,7 +1294,8 @@ body.far1 .oi .k, body.far1 .livebadge, body.far1 .live-pill, body.far1 .qz-fire
 body.far1 .qr-cap, body.far1 .camp-m, body.far1 .wg-month, body.far1 .camp small, body.far1 .song-nx { font-size: 28px; }
 body.far1 .bdc span { font-size: 32px; }
 /* the alert keeps its size: it sits under the clock and must never cover a title or a QR (its words are short) */
-body.far2:not(.s-song):not(.s-live):not(.s-pres) .clock-d { font-size: 34px; }
+/* the date stays at 30 in both tiers: the alert pill sits right under it */
+body.far2:not(.s-song):not(.s-live):not(.s-pres) .clock-d { font-size: 30px; }
 body.far2 .brand-s, body.far2 .eyebrow, body.far2 .lyr-l, body.far2 .qr-url { font-size: 34px; }
 body.far2 .oi .t span, body.far2 .evc p, body.far2 .ws span, body.far2 .wd-empty, body.far2 .date-chip span { font-size: 34px; }
 body.far2 .oi .k, body.far2 .livebadge, body.far2 .live-pill, body.far2 .qz-fire, body.far2 .cat { font-size: 30px; }
@@ -1306,3 +1307,32 @@ body.far1 .portrait .brand-s, body.far2 .portrait .brand-s { font-size: 22px; }
 body.far2 .wd-h { font-size: 28px; }
 /* a poll fills its slide to the edges: its label, link and scan caption stay modest so the question never rides up under the alert */
 body.far1 .poll .eyebrow, body.far2 .poll .eyebrow, body.far1 .poll .qr-cap, body.far2 .poll .qr-cap, body.far1 .poll .qr-url, body.far2 .poll .qr-url { font-size: 26px; }
+
+/* ---------- KIOSK-DAY-THEME-01 (2.0): light hall screen (body.day) — warm paper, deep ink, bronze accents ---------- */
+body.day { --bg0: #efe7d8; --bg1: #fbf7ef; --ink: #1d1912; --mute: rgba(29,25,18,.72); --faint: rgba(29,25,18,.56); --line: rgba(29,25,18,.14);
+  --glass: rgba(255,255,255,.62); --glass2: rgba(255,255,255,.8); --gold: #7d5410; --goldRgb: 125,84,16; --gold2: #6a470c; --goldInk: #fffaf0;
+  --ok: #1f7a52; --warn: #a2560f; --bad: #b3261e; background: #efe7d8; }
+body.day .stage { background: radial-gradient(1400px 900px at 50% 38%, #fffdf8, #ece3d2 72%); }
+body.day .orb { opacity: .12 !important; }
+body.day .grain { opacity: .035; background-image: radial-gradient(rgba(60,40,10,.5) 1px, transparent 1px); }
+body.day .wxfx { opacity: .25; }
+body.day .glass { background: linear-gradient(160deg, rgba(255,255,255,.86), rgba(255,255,255,.62)); border-color: rgba(29,25,18,.1);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.9), 0 24px 60px rgba(80,60,20,.14); }
+body.day .lyr, body.day .scr-t, body.day .verse-t { text-shadow: none; }
+body.day .hint { color: rgba(29,25,18,.62); }
+body.day .key { border-color: rgba(29,25,18,.25); }
+body.day .pip, body.day .dot b { background: rgba(29,25,18,.2); }
+body.day .pip.on { background: var(--gold); }
+body.day .bar { background: rgba(29,25,18,.1); }
+body.day .opt.o-rest .bar b, body.day .opt.o-rest .opt-h { color: rgba(29,25,18,.62); }
+body.day .opt.o-top .opt-h { color: var(--ink); }
+body.day .song-c, body.day .song-nx { color: rgba(29,25,18,.56); }
+body.day .qr-cap { color: rgba(29,25,18,.66); }
+body.day .cat { background: rgba(255,255,255,.82); color: var(--ink); }
+body.day .cover, body.day .blackout, body.day.dim .stage { color: #f5f1e8; }
+body.day .cd-n { background: linear-gradient(180deg, #3a2a10, var(--gold)); -webkit-background-clip: text; background-clip: text; }
+body.day .ring circle:first-child { stroke: rgba(29,25,18,.12); }
+body.day .opt.o-rest .opt-h span { color: rgba(29,25,18,.56); }
+body.day .opt.o-rest .bar b { background: rgba(29,25,18,.24); }
+body.day .evc .bd { background: linear-gradient(180deg, rgba(255,255,255,0), rgba(255,250,240,.5)); }
+body.day .evc p { color: rgba(29,25,18,.66); }

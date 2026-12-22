@@ -15,6 +15,7 @@ const allShots = args.includes('--all-shots'); // every render, not only failing
 
 // every screen and state a hall can show (demo parameters understood by demo.js / app.js)
 const SCREENS = [
+  ['day-hall', 'demo=1&light=day'], ['day-before', 'demo=1&phase=before&light=day'], ['day-week', 'demo=1&ex=week&light=day'], ['day-events', 'demo=1&slide=events&light=day'], ['day-poll5', 'demo=1&live=poll&poll5=1&light=day'], ['day-alert', 'demo=1&alert=1&light=day'], ['day-song', 'demo=1&screen=song&light=day'], ['day-during', 'demo=1&phase=during&light=day'], ['day-celebrate', 'demo=1&slide=celebrate&light=day'], ['day-settings', 'demo=1&screen=settings&light=day'],
   ['far1-hall', 'demo=1&far=1'], ['far2-hall', 'demo=1&far=2'], ['far2-before', 'demo=1&phase=before&far=2'], ['far2-week', 'demo=1&ex=week&far=2'], ['far2-events', 'demo=1&slide=events&far=2'], ['far2-celebrate', 'demo=1&slide=celebrate&far=2'],
   ['far2-poll5', 'demo=1&live=poll&poll5=1&far=2'], ['far2-alert', 'demo=1&alert=1&far=2'], ['far2-poll-alert', 'demo=1&live=poll&alert=1&far=2'], ['far2-song', 'demo=1&screen=song&far=2'], ['far2-end', 'demo=1&ex=end&far=2'], ['far1-after', 'demo=1&phase=after&far=1'], ['far2-giving', 'demo=1&giv=1&far=2'],
   ['hall', 'demo=1'], ['before', 'demo=1&phase=before'], ['final', 'demo=1&phase=final'], ['during', 'demo=1&phase=during'],

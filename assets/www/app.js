@@ -578,7 +578,16 @@
     } else { root.removeProperty("--gold"); root.removeProperty("--goldRgb"); root.removeProperty("--gold2"); root.removeProperty("--goldInk"); }
     document.body.classList.toggle("lf-sans", S.prefs.lyricFont === "sans");
     var ft = farTier(); document.body.classList.toggle("far1", ft === 1); document.body.classList.toggle("far2", ft === 2);
+    applyLight();
   }
+  // KIOSK-DAY-THEME-01 (2.0): a bright hall (daylight, lamps) washes out a dark screen. «Світло залу»: Темний (default),
+  // Світлий, or Авто = light from 09:00 to 17:00 on the screen's clock. Night dim and covers stay dark.
+  function lightPref() { var l = Q.light || S.prefs.light; return l === "day" || l === "auto" ? l : "dark"; }
+  function applyLight() {
+    var l = lightPref(), h = minOfDay(now()) / 60, on = l === "day" || (l === "auto" && h >= 9 && h < 17);
+    if (document.body.classList.contains("day") !== on) { document.body.classList.toggle("day", on); H.sig = ""; }
+  }
+  setInterval(applyLight, 60000);
   // KIOSK-HALL-SCALE-01 (2.0): the small hall lines (dates, captions, kinds, places) grow with the hall. From the
   // TV size and farthest row set in Church UA, secondary text should keep a cap height of about 1/400 of the
   // distance: from ~27 design px a far hall gets one step up, from ~36 two. Menus and Settings stay as they are.
@@ -2433,7 +2442,7 @@
 
   // ------------------------------------------------------------------ settings from Church UA (screens.settings.look.kiosk)
   // A manager sets these per screen in Church UA; they win over the TV's own menu. restart_at restarts the app once.
-  var REMOTE_KEYS = ["theme", "lyricFont", "start", "layout", "role", "big", "calm", "autosleep", "weekgive", "stream", "celebrations", "lobby", "motion", "presFull", "givebar", "alerts", "city", "bible", "overscan", "ts", "alertRegion", "tz"];
+  var REMOTE_KEYS = ["theme", "lyricFont", "start", "layout", "role", "big", "calm", "autosleep", "weekgive", "stream", "celebrations", "lobby", "motion", "presFull", "givebar", "alerts", "city", "bible", "overscan", "ts", "alertRegion", "tz", "light"];
   function kioskRemote() { var f = S.feed, l = f && f.screen && f.screen.look; return l && isObj(l.kiosk) ? l.kiosk : null; }
   function applyRemoteSettings(f) {
     var l = f && f.screen && f.screen.look, k = l && isObj(l.kiosk) ? l.kiosk : null; if (!k) return;
@@ -2539,6 +2548,7 @@
       cycRow("stream", "Трансляція YouTube", "Коли церква веде трансляцію в Church UA", { video: "Відео на весь екран", badge: "Значок і QR-код", off: "Не показувати" }[streamPref()]) +
       cycRow("theme", "Кольори", "Золото або колір церкви з Church UA", theme() === "church" ? (brandColor() ? "Колір церкви" : "Колір церкви (не задано)") : "Золото") +
       cycRow("lyricFont", "Шрифт пісень і Писання", "Класичний або простий без зарубок", S.prefs.lyricFont === "sans" ? "Простий" : "Класичний") +
+      cycRow("light", "Світло залу", "Світлий екран для залу з денним світлом", lightPref() === "day" ? "Світлий" : lightPref() === "auto" ? "Авто: світлий 9:00–17:00" : "Темний") +
       cycRow("motion", "Рух", "Свята й погода у фоні; під час пісень фон стоїть", motion() === "cine" ? "Кінематографічний" : "Тихо живий") +
       togRow("presFull", "Слайди проповіді на весь екран", "Без заголовка і годинника. Можна перемкнути з телефону", !!S.prefs.presFull) +
       togRow("celebrations", "Дні народження і річниці", "Лише день і місяць, без року. Хто бачить — у Church UA", S.prefs.celebrations !== "off") +
@@ -2561,6 +2571,7 @@
   function cyclePref(k) {
     function nextOf(list, cur) { var i = list.indexOf(cur); return list[(i + 1) % list.length]; }
     if (k === "start") S.prefs.start = nextOf(["hall", "songs", "week", "events", "give"], S.prefs.start || "hall");
+    else if (k === "light") { S.prefs.light = nextOf(["dark", "day", "auto"], lightPref()); savePrefs(); applyLight(); renderSettings(); return; }
     else if (k === "motion") { S.prefs.motion = motion() === "cine" ? "calm" : "cine"; savePrefs(); applyAmbient(); H.sig = ""; renderSettings(); setTimeout(frameGuard, 8000); return; }
     else if (k === "stream") { S.prefs.stream = nextOf(["badge", "video", "off"], streamPref()); savePrefs(); renderSettings(); renderChrome(); return; }
     else if (k === "overscan") { S.prefs.overscan = nextOf([0, 2, 4, 6], S.prefs.overscan || 0); savePrefs(); fit(); renderSettings(); return; }
