@@ -19,6 +19,7 @@
  *  `o:<start>`, and ends only on the official end the server finds for it in alerts.in.ua history.
  *  KIOSK-ALERTS-HELD-04 (18 Dec 2026): such an oblast-wide alert also ends on the public source's own all-clear for
  *  the same oblast (alertnow false, changed after the alert began), and a later reported start is always a new alert.
+ *  KIOSK-ALERTS-HELD-05 (22 Dec 2026): an official end counts only when it is red and later than the alert's own start.
  */
 (function (root, factory) {
   if (typeof module === "object" && module && module.exports) module.exports = factory();
@@ -86,6 +87,13 @@
     s.unavailable = !fresh; s.awaiting = !!fresh; s.known = true; s.endedAt = 0;
     return s;
   }
+  // KIOSK-ALERTS-HELD-05: history lists a whole week, so the same hromada has many finished alerts. Only a red end later
+  // than the start of the alert on screen ends it; an older one gave a false «Відбій», and the alert then came back.
+  function endsAfter(e, st) {
+    if (!e.finished_at || e.alert_level === "yellow") return false;
+    var f = Date.parse(e.finished_at);
+    return isFinite(f) && (!(st.since > 0) || f > st.since);
+  }
   function alertOn(st) { return isObj(st) && st.on && st.level !== "yellow"; }
 
   /*
@@ -115,7 +123,7 @@
         // «Відбій» only for the explicit official end of this very place and signal
         var key = heldParam(prev);
         var official = input.reliable && arr(input.ended).some(function (e) {
-          return isObj(e) && e.finished_at && (sameSignal(prev, e) || (!!e.held && e.held === key && key.indexOf("o:") === 0));
+          return isObj(e) && endsAfter(e, prev) && (sameSignal(prev, e) || (!!e.held && e.held === key && key.indexOf("o:") === 0));
         });
         if (!official) return hold(prev, input.reliable);
         return { on: false, known: true, unavailable: false, warn: warnOf(yellows, place), endedAt: now, endedPlace: prev.place, at: now };

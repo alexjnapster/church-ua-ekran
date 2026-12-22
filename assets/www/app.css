@@ -1354,3 +1354,33 @@ body.lite #cover, body.lite.cv-swap .slide { animation: none; transition: none; 
 /* week rows are wide in portrait: the times and titles can be read from further back */
 .portrait .week-grid .ws b { font-size: 40px; }
 .portrait .week-grid .ws span { font-size: 28px; }
+
+/* KIOSK-ALERT-CHIP-01: one short red line in the header while Scripture, live words, a poll or a cover is on screen */
+.alert.compact { padding: 9px 22px 10px 18px; border-radius: 999px; font-size: 24px; line-height: 1.25; opacity: 1; box-shadow: none; }
+.far1 .alert.compact { font-size: 26px; } .far2 .alert.compact { font-size: 28px; }
+.alert.compact i { width: 11px; height: 11px; margin-right: 12px; }
+.alert.compact b { font-weight: 800; }
+.alert.compact span { margin-left: 14px; padding-left: 14px; font-weight: 700; }
+.alert.compact.t-red { background: linear-gradient(180deg, #a51c30, #861425); border-color: rgba(255,170,178,.42); }
+.alert.compact.t-red i { background: #fff; }
+.alert.compact.t-red b { color: #fff; }
+.alert.compact.t-red span { color: #ffe9eb; border-left-color: rgba(255,210,214,.42); }
+body.al-chip .capsule[data-act="quick"], body.al-chip .demo-pill { visibility: hidden; }
+/* asleep by day: a declared alert still shows on the drifting clock */
+.dim-al { display: inline-flex; align-items: center; margin-top: 34px; font-size: 32px; font-weight: 700; color: #ff9aa4; }
+.dim-al i { width: 13px; height: 13px; border-radius: 50%; margin-right: 14px; background: #ff5263; }
+
+/* ---------- KIOSK-BIBLE-TV-01: book, chapter and verse picker on the TV ---------- */
+.bp { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }
+.bp-h { display: flex; align-items: flex-end; justify-content: space-between; min-height: 116px; margin-bottom: 26px; }
+.bp-h .h2 { margin-top: 8px; font-size: 60px; line-height: 1.1; }
+.bp-t { display: flex; }
+.bp-t .chip { margin: 0 0 0 16px; font-size: 28px; }
+.bg-n { display: flex; flex-wrap: wrap; margin: 0 -5px; }
+.bc { margin: 5px; padding: 0 6px; border-radius: 22px; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 30px; font-weight: 700; line-height: 1.1; color: var(--ink);
+  background: rgba(255,255,255,.055); border: 1px solid rgba(255,255,255,.08); font-variant-numeric: tabular-nums; }
+.bc.cur { color: var(--gold); border-color: var(--gold); }
+.bc.f.focus { transform: scale(1.05); color: var(--goldInk); background: linear-gradient(180deg, var(--gold2), var(--gold)); border-color: transparent; box-shadow: 0 14px 40px rgba(var(--goldRgb),.3); }
+body.day .bc { background: rgba(20,26,48,.05); border-color: rgba(20,26,48,.12); }
+body.day .bc.cur { border-color: var(--gold); }
+body.day .bc.f.focus { background: linear-gradient(180deg, var(--gold2), var(--gold)); }

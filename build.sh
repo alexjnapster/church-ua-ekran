@@ -23,6 +23,11 @@ if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/net-flap-check.js assets/www 
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/offline-start-check.js assets/www || { echo "offline start check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/songs-sync-check.js assets/www || { echo "songbook sync check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/live-lag-check.js assets/www || { echo "live lag check failed"; exit 1; }; fi
+# the phone remote: Bible picker, verse steps, live picture; and the screen never sleeps under a person's hands
+if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/remote-check.js assets/www || { echo "phone remote check failed"; exit 1; }; fi
+if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/bible-tv-check.js assets/www || { echo "TV Bible picker check failed"; exit 1; }; fi
+if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/steady-check.js assets/www || { echo "steady screen check failed"; exit 1; }; fi
+if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/awake-check.js assets/www || { echo "awake check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/readability-check.js assets/www || { echo "readability check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/soak-check.js assets/www || { echo "48-hour soak check failed"; exit 1; }; fi
 rm -rf out && mkdir -p out/classes out/gen

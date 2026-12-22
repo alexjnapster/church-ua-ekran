@@ -29,6 +29,9 @@ final class RemoteServer {
     interface Page {
         /** Runs JavaScript in the kiosk page and returns its string result, or null on timeout. */
         String eval(String code);
+
+        /** A small JPEG of this app's own window (never another app's), or null when the box cannot make one. */
+        byte[] shot();
     }
 
     static final int PORT = 8765;
@@ -169,8 +172,9 @@ final class RemoteServer {
             return;
         }
         fails.remove(ip);
+        if (path.equals("/api/shot")) { send(out, 200, "image/jpeg", page.shot()); return; }
         String res;
-        if (path.equals("/api/state")) res = page.eval("window.__kioskState?window.__kioskState():'{}'");
+        if (path.equals("/api/state")) res = page.eval("window.__kioskState?window.__kioskState(1):'{}'");
         else if (path.equals("/api/cmd") && method.equals("POST")) res = page.eval("window.__kioskRemote?window.__kioskRemote(" + org.json.JSONObject.quote(body) + "):'{}'");
         else { send(out, 404, "application/json", "{}".getBytes("UTF-8")); return; }
         send(out, res == null ? 503 : 200, "application/json; charset=utf-8", (res == null ? "{\"error\":\"busy\"}" : res).getBytes("UTF-8"));

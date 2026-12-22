@@ -23,7 +23,7 @@ test("yellow alone is not a declared alert", () => {
   assert.equal(A.view(st, T).tone, "yellow");
 });
 test("only an official end of the same place ends it", () => {
-  const other = run([[ain([row()]), T], [ain([], [{ type: "air_raid", level: "hromada", title: "Сусідня", uid: "777", finished_at: "x" }]), T + 1]]);
+  const other = run([[ain([row()]), T], [ain([], [{ type: "air_raid", level: "hromada", title: "Сусідня", uid: "777", finished_at: "2026-12-15T15:40:00Z" }]), T + 1]]);
   assert.equal(other.on, true);
   const own = run([[ain([row()]), T], [ain([], [{ type: "air_raid", level: "hromada", title: "Тестова громада", uid: "9001", finished_at: "2026-12-15T15:40:00Z" }]), T + 1]]);
   assert.equal(own.on, false);
@@ -42,7 +42,7 @@ test("held without uid: o:<start> key, official end by key, waiting line on fres
   const quiet = A.next(pub, ain([]), T + 30000, P);
   assert.equal(quiet.on, true);
   assert.ok(A.view(quiet, T + 30000).lines.some((l) => l.text === "Чекаємо офіційний відбій"));
-  const end = A.next(pub, ain([], [{ type: "air_raid", level: "oblast", title: P, uid: null, finished_at: "x", held: key }]), T + 60000, P);
+  const end = A.next(pub, ain([], [{ type: "air_raid", level: "oblast", title: P, uid: null, finished_at: "2026-12-15T15:40:00Z", held: key }]), T + 60000, P);
   assert.equal(end.on, false);
   assert.ok(end.endedAt);
 });
@@ -111,4 +111,16 @@ test("a save without a source is treated as the public oblast alert and ends on 
   assert.equal(A.heldParam(r), "o:" + Math.floor(mon / 1000));
   assert.equal(A.next(r, { kind: "public", on: false, since: end }, end + 1000, P).on, false);
   assert.equal(A.next(r, { kind: "public", on: true, since: end - 30000 }, end + 1000, P).since, end - 30000);
+});
+// KIOSK-ALERTS-HELD-05: last week's end of the same hromada, or the end of its yellow level, never ends today's alert
+test("an older end or a yellow end of the same place is not an all-clear", () => {
+  const own = (o) => ({ type: "air_raid", level: "hromada", title: "Тестова громада", uid: "9001", ...o });
+  const old = run([[ain([row()]), T], [ain([], [own({ finished_at: "2026-12-14T10:00:00Z" })]), T + 30000]]);
+  assert.equal(old.on, true);
+  assert.ok(!old.endedAt);
+  const yellow = run([[ain([row()]), T], [ain([], [own({ finished_at: "2026-12-15T15:40:00Z", alert_level: "yellow" })]), T + 30000]]);
+  assert.equal(yellow.on, true);
+  const both = run([[ain([row()]), T], [ain([], [own({ finished_at: "2026-12-14T10:00:00Z" }), own({ finished_at: "2026-12-15T15:40:00Z" })]), T + 3000000]]);
+  assert.equal(both.on, false);
+  assert.ok(both.endedAt);
 });

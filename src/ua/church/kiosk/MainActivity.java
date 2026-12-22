@@ -11,6 +11,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
@@ -270,6 +271,9 @@ public class MainActivity extends Activity {
         if (remote == null) remote = new RemoteServer(getAssets(), new RemoteServer.Page() {
             @Override
             public String eval(String code) { return evalSync(code); }
+
+            @Override
+            public byte[] shot() { return windowShot(); }
         }, pin());
         remote.start();
     }
@@ -281,6 +285,42 @@ public class MainActivity extends Activity {
             prefs().edit().putString("remote_pin", p).apply();
         }
         return p;
+    }
+
+    private byte[] lastShot;
+    private long lastShotAt;
+
+    /**
+     * KIOSK-PREVIEW-01: the live picture for the phone remote. The GPU copies this window, already scaled down, into a small
+     * bitmap (PixelCopy, Android 8+), so the page is not drawn again. One picture serves all phones for 0.9 s, and none
+     * is made when no phone asks. Only this app's own window is ever read.
+     */
+    synchronized byte[] windowShot() {
+        if (Build.VERSION.SDK_INT < 26 || !visible) return null;
+        long now = System.currentTimeMillis();
+        if (lastShot != null && now - lastShotAt < 900) return lastShot;
+        try {
+            final View d = getWindow().getDecorView();
+            int w = d.getWidth(), h = d.getHeight();
+            if (w < 16 || h < 16) return null;
+            int tw = w >= h ? 640 : 360, th = Math.max(16, Math.round(tw * (float) h / w));
+            final Bitmap b = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888);
+            final CountDownLatch done = new CountDownLatch(1);
+            final int[] res = {-1};
+            android.view.PixelCopy.request(getWindow(), b, new android.view.PixelCopy.OnPixelCopyFinishedListener() {
+                @Override
+                public void onPixelCopyFinished(int r) { res[0] = r; done.countDown(); }
+            }, main);
+            if (!done.await(2, TimeUnit.SECONDS) || res[0] != 0) return null;
+            ByteArrayOutputStream o = new ByteArrayOutputStream(48 * 1024);
+            b.compress(Bitmap.CompressFormat.JPEG, 72, o);
+            b.recycle();
+            lastShot = o.toByteArray();
+            lastShotAt = System.currentTimeMillis();
+            return lastShot;
+        } catch (Throwable e) {
+            return null; // no surface yet, or a box without this call: the phone shows its text card
+        }
     }
 
     /** Runs JavaScript in the page from a non-UI thread and waits up to 3 s for its string result. */
