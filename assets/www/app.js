@@ -1890,7 +1890,7 @@
     }
     // the OK that picked the verse must not also open the menu over it
     S.quickAutoAt = Date.now();
-    if (a === "all") showWord(bookLabel(BP.book) + " " + BP.chapter); else if (v[0] === "v") showWord(refText({ book: BP.book, chapter: BP.chapter, verse: +v[1] }));
+    if (a === "all") pickWord(bookLabel(BP.book) + " " + BP.chapter); else if (v[0] === "v") pickWord(refText({ book: BP.book, chapter: BP.chapter, verse: +v[1] }));
   }
   function bibleUp() {
     BP.typed = "";
@@ -2146,6 +2146,7 @@
       out.lists = (td ? [["today", td.title || "Збірка", td.items.length, 1]] : []).concat(otherSets().map(function (x) { return ["set:" + x.id, x.title || "Збірка", x.items.length, 1]; }), books().map(function (b) { return [b.id, b.title, b.songs.length, 0]; }));
     }
     if (S.sendList) { var lb = S.sendList; S.sendList = null; loadSongsCache(); out.list = { id: lb, title: colTitle(lb), songs: colRows(lb).map(function (x) { return [x.id, x.number != null ? x.number : null, x.title, x.tag || ""]; }) }; }
+    out.recent = recentSongs().slice(0, 6).map(function (x) { return [x.id, x.number != null ? x.number : null, x.title]; }); out.refs = (store.get("refs") || []).slice(0, 6);
     var set = todaySet(); out.set = set ? currentListFor("today").slice(0, 12) : [];
     if (S.found && Date.now() - S.found.at < 120000) out.found = S.found;
     if ($("main").querySelector(".yt-f")) out.video = { sound: !!S.ytSound };
@@ -2191,6 +2192,10 @@
     BLOB[m.id] = c; return c;
   }
   function currentListFor(sel) { var keep = S.songs.book; S.songs.book = sel; var l = currentList(); S.songs.book = keep; return l.map(function (x) { return { id: x.id, no: x.number, title: x.title, key: x.tag || "" }; }); }
+  // what the phone offers again in one tap: passages somebody chose (not every step), songs that were opened
+  function pickWord(l) { keepRef(l); showWord(l); }
+  function keepRef(l) { var a = (store.get("refs") || []).filter(function (x) { return x !== l; }); a.unshift(l); store.set("refs", a.slice(0, 8)); }
+  function recentSongs() { return (store.get("recent") || []).map(function (id) { var m = findSong(id); return m ? { id: id, number: m.number, title: m.title, tag: "" } : null; }).filter(Boolean); }
   function remoteCmd(c) {
     if (!isObj(c)) return;
     wake();
@@ -2218,7 +2223,7 @@
     else if (c.cmd === "scripture") {
       var r = parseRef(c.ref);
       if (!r) { toast("Не впізнали посилання: " + String(c.ref || "").slice(0, 40)); return; }
-      showWord(r.label);
+      pickWord(r.label);
     } else if (c.cmd === "size") { if (S.screen === "song") { SONG.size = clamp(SONG.size + (+c.d || 0), -3, 4); S.prefs.songSize = SONG.size; savePrefs(); renderSong(); } else textSize(+c.d || 0); }
     else if (c.cmd === "service") { S.sendSv = true; svLoad(3000); }
     else if (c.cmd === "svitem") svItem(c.id);
@@ -2493,7 +2498,7 @@
     var bk = books(), sel = S.songs.book;
     if (sel === "often") { var fl = frequentList(); if (fl.length) return fl; sel = null; }
     if (sel === "recent") {
-      var rl = (store.get("recent") || []).map(function (id) { var m = findSong(id); return m ? { id: id, number: m.number, title: m.title, tag: "" } : null; }).filter(Boolean);
+      var rl = recentSongs();
       if (rl.length) return rl;
       sel = null;
     }

@@ -27,6 +27,7 @@ if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/live-lag-check.js assets/www 
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/remote-check.js assets/www || { echo "phone remote check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/collection-check.js assets/www || { echo "song collections check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/service-check.js assets/www || { echo "service remote check failed"; exit 1; }; fi
+if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/dock-check.js assets/www || { echo "remote bar check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/bible-tv-check.js assets/www || { echo "TV Bible picker check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/steady-check.js assets/www || { echo "steady screen check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/awake-check.js assets/www || { echo "awake check failed"; exit 1; }; fi
