@@ -577,6 +577,15 @@
       root.setProperty("--goldInk", lum(c) > 0.35 ? "#14110a" : "#ffffff");
     } else { root.removeProperty("--gold"); root.removeProperty("--goldRgb"); root.removeProperty("--gold2"); root.removeProperty("--goldInk"); }
     document.body.classList.toggle("lf-sans", S.prefs.lyricFont === "sans");
+    var ft = farTier(); document.body.classList.toggle("far1", ft === 1); document.body.classList.toggle("far2", ft === 2);
+  }
+  // KIOSK-HALL-SCALE-01 (2.0): the small hall lines (dates, captions, kinds, places) grow with the hall. From the
+  // TV size and farthest row set in Church UA, secondary text should keep a cap height of about 1/400 of the
+  // distance: from ~27 design px a far hall gets one step up, from ~36 two. Menus and Settings stay as they are.
+  function farTier() {
+    if (Q.far === "0" || Q.far === "1" || Q.far === "2") return +Q.far;
+    var f = rowFloor() * 0.625;
+    return f >= 36 ? 2 : f >= 27 ? 1 : 0;
   }
   // write HTML only when it differs: a rewrite per second restarts animations and costs a repaint on a TV stick
   // MSX: BACK leaves Media Station X, so the way back is the yellow key, and green / red turn verses and slides

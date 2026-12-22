@@ -15,6 +15,8 @@ const allShots = args.includes('--all-shots'); // every render, not only failing
 
 // every screen and state a hall can show (demo parameters understood by demo.js / app.js)
 const SCREENS = [
+  ['far1-hall', 'demo=1&far=1'], ['far2-hall', 'demo=1&far=2'], ['far2-before', 'demo=1&phase=before&far=2'], ['far2-week', 'demo=1&ex=week&far=2'], ['far2-events', 'demo=1&slide=events&far=2'], ['far2-celebrate', 'demo=1&slide=celebrate&far=2'],
+  ['far2-poll5', 'demo=1&live=poll&poll5=1&far=2'], ['far2-alert', 'demo=1&alert=1&far=2'], ['far2-poll-alert', 'demo=1&live=poll&alert=1&far=2'], ['far2-song', 'demo=1&screen=song&far=2'], ['far2-end', 'demo=1&ex=end&far=2'], ['far1-after', 'demo=1&phase=after&far=1'], ['far2-giving', 'demo=1&giv=1&far=2'],
   ['hall', 'demo=1'], ['before', 'demo=1&phase=before'], ['final', 'demo=1&phase=final'], ['during', 'demo=1&phase=during'],
   ['supper', 'demo=1&phase=supper'], ['offering', 'demo=1&phase=offering'], ['after', 'demo=1&phase=after'],
   ['week', 'demo=1&ex=week'], ['end', 'demo=1&ex=end'], ['pres', 'demo=1&ex=pres'], ['presfull', 'demo=1&ex=pres&presfull=1'],
@@ -114,7 +116,7 @@ async function probe(page, safe) {
   const seen = new Set(), jobs = [];
   for (const [nm, qs] of SCREENS) {
     if (only && nm !== only) continue;
-    for (const long of [0, 1]) for (const [w, h] of SIZES.concat(nm === 'hall' || nm === 'song' || nm === 'week' || nm === 'tour' ? PORTRAIT : [])) jobs.push({ nm, qs, long, w, h });
+    for (const long of [0, 1]) for (const [w, h] of SIZES.concat(nm === 'hall' || nm === 'song' || nm === 'week' || nm === 'tour' || nm === 'far2-hall' ? PORTRAIT : [])) jobs.push({ nm, qs, long, w, h });
   }
   const lines = [];
   async function run(j) {

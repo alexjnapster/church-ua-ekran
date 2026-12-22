@@ -1285,3 +1285,24 @@ body.lf-sans .lyr, body.lf-sans .scr-t, body.lf-sans .verse-t { font-family: var
 .wg-link .wg-camp-h { flex-direction: column; align-items: flex-end; gap: 6px; font-size: 24px; font-weight: 600; color: var(--mute); }
 .wg-link .wg-camp-h span { font-size: 56px; font-weight: 700; color: var(--gold2); font-variant-numeric: tabular-nums; }
 .al-diag { display: block; font-size: 18px; line-height: 1.4; overflow-wrap: anywhere; white-space: normal; }
+
+/* ---------- KIOSK-HALL-SCALE-01 (2.0): small hall lines grow for far rows (body.far1 / .far2 from TV size + farthest row) ---------- */
+body.far1:not(.s-song):not(.s-live):not(.s-pres) .clock-d { font-size: 30px; }
+body.far1 .brand-s, body.far1 .eyebrow, body.far1 .lyr-l, body.far1 .qr-url { font-size: 30px; }
+body.far1 .oi .t span, body.far1 .evc p, body.far1 .ws span, body.far1 .wd-h, body.far1 .wd-empty, body.far1 .date-chip span { font-size: 30px; }
+body.far1 .oi .k, body.far1 .livebadge, body.far1 .live-pill, body.far1 .qz-fire, body.far1 .cat { font-size: 26px; }
+body.far1 .qr-cap, body.far1 .camp-m, body.far1 .wg-month, body.far1 .camp small, body.far1 .song-nx { font-size: 28px; }
+body.far1 .bdc span { font-size: 32px; }
+/* the alert keeps its size: it sits under the clock and must never cover a title or a QR (its words are short) */
+body.far2:not(.s-song):not(.s-live):not(.s-pres) .clock-d { font-size: 34px; }
+body.far2 .brand-s, body.far2 .eyebrow, body.far2 .lyr-l, body.far2 .qr-url { font-size: 34px; }
+body.far2 .oi .t span, body.far2 .evc p, body.far2 .ws span, body.far2 .wd-empty, body.far2 .date-chip span { font-size: 34px; }
+body.far2 .oi .k, body.far2 .livebadge, body.far2 .live-pill, body.far2 .qz-fire, body.far2 .cat { font-size: 30px; }
+body.far2 .qr-cap, body.far2 .camp-m, body.far2 .wg-month, body.far2 .camp small, body.far2 .song-nx { font-size: 32px; }
+body.far2 .bdc span { font-size: 36px; }
+/* portrait header is narrow: the date and church line keep their portrait size there */
+body.far1:not(.s-song):not(.s-live):not(.s-pres) .portrait .clock-d, body.far2:not(.s-song):not(.s-live):not(.s-pres) .portrait .clock-d { font-size: 20px; }
+body.far1 .portrait .brand-s, body.far2 .portrait .brand-s { font-size: 22px; }
+body.far2 .wd-h { font-size: 28px; }
+/* a poll fills its slide to the edges: its label, link and scan caption stay modest so the question never rides up under the alert */
+body.far1 .poll .eyebrow, body.far2 .poll .eyebrow, body.far1 .poll .qr-cap, body.far2 .poll .qr-cap, body.far1 .poll .qr-url, body.far2 .poll .qr-url { font-size: 26px; }

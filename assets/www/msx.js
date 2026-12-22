@@ -81,7 +81,7 @@
     guide = document.createElement("div");
     guide.className = "msx-guide";
     guide.innerHTML = '<b>На цьому телевізорі пульт працює частково</b>' +
-      '<span>' + (env.year ? "Samsung " + env.year : "Цей телевізор") + ' має стару версію Media Station X' + (env.msx ? " (" + env.msx + ")" : "") + ': працюють ◀ ▶. Для всіх кнопок: MSX → Налаштування → Start Parameter → <i>id:web</i>, потім додайте churches.tools знову.</span>' +
+      '<span>' + (env.year ? "Samsung " + env.year : "Цей телевізор") + ' має стару версію Media Station X' + (env.msx ? " (" + env.msx + ")" : "") + ': працюють ◀ ▶. Для всіх кнопок: у Media Station X відкрийте Settings → Start Parameter → Setup, введіть <i>id:web</i>, OK і підтвердьте перезапуск. У новій версії так само введіть <i>churches.tools</i> з замком HTTPS.</span>' +
       '<span>Або керуйте з телефону: Church UA → Екрани → цей екран.</span>';
     document.body.appendChild(guide);
     setTimeout(function () { if (guide) { guide.parentNode && guide.parentNode.removeChild(guide); guide = null; } }, 40000);
