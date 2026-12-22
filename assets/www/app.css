@@ -1384,3 +1384,9 @@ body.al-chip .capsule[data-act="quick"], body.al-chip .demo-pill { visibility: h
 body.day .bc { background: rgba(20,26,48,.05); border-color: rgba(20,26,48,.12); }
 body.day .bc.cur { border-color: var(--gold); }
 body.day .bc.f.focus { background: linear-gradient(180deg, var(--gold2), var(--gold)); }
+/* KIOSK-SERVICE-01: «Порядок служіння» as a list to start from */
+.svp { position: absolute; left: 0; right: 0; top: 0; bottom: 0; display: flex; flex-direction: column; }
+.svp .h2 { margin-top: 10px; }
+.svp .srow .no { color: var(--faint); }
+.svp .srow.cur .no, .svp .srow.cur .tag { color: var(--gold2); }
+.svp .srow.cur { background: rgba(var(--goldRgb),.08); }

@@ -14,7 +14,7 @@
  *     an end: the last confirmed alert stays, marked «Дані не оновлюються».
  *  4. When there is no trustworthy state and no alert, the screen says «Дані про тривоги недоступні».
  *  KIOSK-ALERTS-HELD-02 (18 Dec 2026): an alert held while fresh, complete data no longer lists it says
- *  «Чекаємо офіційний відбій» (the data does update); «Дані не оновлюються» only when it really does not. An alert
+ *  «Чекаємо на офіційний відбій» (the data does update); «Дані не оновлюються» only when it really does not. An alert
  *  without an alerts.in.ua uid (public source, or saved by an app before 1.2.13) is sent to the server as
  *  `o:<start>`, and ends only on the official end the server finds for it in alerts.in.ua history.
  *  KIOSK-ALERTS-HELD-04 (18 Dec 2026): such an oblast-wide alert also ends on the public source's own all-clear for
@@ -199,7 +199,7 @@
       var dur = lasting(st.since, now);
       if (dur || st.raion) lines.push({ cls: "when", text: [raionShort(st.raion), dur ? "триває " + dur : ""].filter(Boolean).join(" · ") });
       if (st.unavailable) lines.push({ cls: "stale", text: "Дані не оновлюються · сигнал не скасовано" });
-      else if (st.awaiting) lines.push({ cls: "stale", text: "Чекаємо офіційний відбій" });
+      else if (st.awaiting) lines.push({ cls: "stale", text: "Чекаємо на офіційний відбій" });
       return { tone: "red", title: KIND[st.type] || KIND.air_raid, place: st.place || "", since: st.since ? hhmm(st.since) : "",
         source: st.src === "ain" ? "Дані: alerts.in.ua" : "", lines: lines };
     }

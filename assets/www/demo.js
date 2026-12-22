@@ -78,6 +78,22 @@ window.DEMO = (function () {
     };
   }
   var LYR = "Куплет 1\nГосподь — мій Пастир, я не буду\nні в чому мати недостач,\nНа пасовиськах Він мене\nведе до тихої води.\n\nПриспів\nІ навіть в долині смертній\nне злякаюся я зла,\nБо Ти зі мною, мій Боже,\nТвоя рука мене веде.\n\nКуплет 2\nДуші моїй дає спокій,\nпровадить стежкою правди,\nЗаради імені Свого\nне залишає ні на мить.\n\nКуплет 3\nДобро і милість будуть йти\nза мною всі мої дні,\nІ в домі Господа я жити\nбуду довгі-довгі дні.";
+  // KIOSK-SERVICE-01 demo (?svc=1): the same answers as /api/public/v1/screen-service
+  var SVD = { mode: null, i: 0, sub: 0 }, SVI = [["song", "Господь — мій Пастир", null, 7], ["prayer", null, null, 0], ["scripture", null, "Ісаї 41:10", 0], ["song", "Світло над містом", null, 5], ["sermon", null, null, 0], ["communion", null, null, 0], ["announcement", null, null, 0], ["song", "Бог — притулок наш", null, 2]];
+  if (/svcat=(\d)/.test(location.search)) { SVD.mode = "live"; SVD.i = +RegExp.$1; }
+  function service(c) {
+    var moved, reason, n = SVI[SVD.i][3];
+    if (c) {
+      moved = true;
+      if (c.type === "item") { SVD.i = +String(c.id).slice(2); SVD.sub = c.sub || 0; SVD.mode = "live"; }
+      else if (c.type === "mode") SVD.mode = c.mode;
+      else if (c.from.index !== SVD.i || c.from.sub !== SVD.sub) { moved = false; reason = "moved"; }
+      else if (SVD.sub + c.delta >= 0 && SVD.sub + c.delta < n) SVD.sub += c.delta;
+      else if (!SVI[SVD.i + c.delta]) { moved = false; reason = "edge"; }
+      else { SVD.i += c.delta; SVD.sub = c.delta < 0 ? Math.max(0, SVI[SVD.i][3] - 1) : 0; }
+    }
+    return { ok: true, allowed: true, shown: true, moved: moved, reason: reason, service: { title: "Недільне служіння", starts_at: null, mode: SVD.mode, place: SVD.mode ? { index: SVD.i, sub: SVD.sub } : null, items: SVI.map(function (x, k) { return { id: "sv" + k, kind: x[0], title: x[1], reference: x[2], n: x[3] }; }) } };
+  }
   function live(kind) {
     if (kind === "song") return { rev: "d1", kind: "song", mode: "live", title: "Господь — мій Пастир", reference: null, lyrics: LYR, sub_index: 1, verse_plan: null, body: null, poll: null };
     if (kind === "scripture") return { rev: "d2", kind: "scripture", mode: "live", title: null, reference: "Ісаї 41:10", lyrics: null, sub_index: 0, verse_plan: null, body: null, poll: null };
@@ -117,7 +133,7 @@ window.DEMO = (function () {
   list.forEach(function (x) { if (!songs[x[0]]) songs[x[0]] = S(x[0], x[2], [{ label: "Куплет 1", is_chorus: false, lines: ["Демо-пісня " + x[1] + ".", "Справжні тексти з'являться,", "щойно екран під'єднано", "до Church UA."] }]); });
   var today = new Date(); var tk = today.getFullYear() + "-" + ("0" + (today.getMonth() + 1)).slice(-2) + "-" + ("0" + today.getDate()).slice(-2);
   return {
-    feed: stress(feed), live: live, songs: songs,
+    feed: stress(feed), service: service, live: live, songs: songs,
     songsIndex: {
       songbooks: [
         { id: "b1", title: "Пісні Христові", source: "global", is_published: true, number_mode: "rank", songs: list.map(function (x) { return { id: x[0], number: x[1], title: x[2] }; }) },
