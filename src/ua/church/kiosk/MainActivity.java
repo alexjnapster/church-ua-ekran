@@ -75,7 +75,9 @@ public class MainActivity extends Activity {
         if (!autoStarted) js("window.__kioskWake&&window.__kioskWake()");
     }
     static volatile boolean busy = false;
-    static boolean quietNow() { return !busy && System.currentTimeMillis() - lastKeyAt > 10 * 60 * 1000L; }
+    /** on screen now: in the background an update would close, then reopen the kiosk over someone's film (KIOSK-SILENT-UPDATE-01) */
+    static volatile boolean visible = false;
+    static boolean quietNow() { return visible && !busy && System.currentTimeMillis() - lastKeyAt > 10 * 60 * 1000L; }
     static final String PREFS = "kiosk";
     private static final String BUILT_IN_URL = "file:///android_asset/www/index.html";
     private String START_URL = BUILT_IN_URL;
@@ -358,6 +360,18 @@ public class MainActivity extends Activity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) hideSystemUi();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        visible = true;
+    }
+
+    @Override
+    protected void onStop() {
+        visible = false;
+        super.onStop();
     }
 
     @Override

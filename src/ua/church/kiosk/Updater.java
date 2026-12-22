@@ -145,6 +145,12 @@ final class Updater {
         os.close();
         Intent i = new Intent(c, UpdateReceiver.class);
         PendingIntent pend = PendingIntent.getBroadcast(c, id, i, PendingIntent.FLAG_UPDATE_CURRENT | 0x02000000 /* FLAG_MUTABLE, API 31 */);
+        // the download took a while: someone may have pressed a key, left the kiosk, or an alert may have started
+        if (!MainActivity.quietNow()) {
+            s.abandon();
+            apkWaiting = true;
+            return;
+        }
         // come back by itself after the update replaces the app (BootReceiver on MY_PACKAGE_REPLACED)
         p.edit().putBoolean("relaunch_after_update", true).commit();
         s.commit(pend.getIntentSender());

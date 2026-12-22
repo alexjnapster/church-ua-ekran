@@ -2499,7 +2499,7 @@
   setInterval(function () {
     if (!window.KioskNative || !KioskNative.setBusy) return;
     var ph = S.feed && S.phase === "active" ? phaseInfo(S.feed, now()).phase : "";
-    var b = S.screen !== "hall" || !!S.menu || !!S.quick || !!S.live || /^(final|during|supper|offering)$/.test(ph) || document.body.classList.contains("s-pres") || document.body.classList.contains("s-presfull");
+    var b = S.screen !== "hall" || !!S.menu || !!S.quick || !!S.live || !!AL.on || /^(final|during|supper|offering)$/.test(ph) || document.body.classList.contains("s-pres") || document.body.classList.contains("s-presfull");
     try { KioskNative.setBusy(b); } catch (e) {}
   }, 20000);
   setInterval(function () { var q = (S.screen === "hall" || S.screen === "song") && !S.menu && Date.now() - (S.lastKey || 0) > 15000; if (document.body.classList.contains("quiet") !== q) document.body.classList.toggle("quiet", q); }, 2000);
