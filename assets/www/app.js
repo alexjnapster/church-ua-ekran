@@ -1389,13 +1389,19 @@
   var dockT;
   function dockTimer() { clearTimeout(dockT); dockT = setTimeout(closeDock, 10000); }
   function closeDock() { if (!S.dock) return; S.dock = false; document.body.classList.remove("docked"); clearTimeout(dockT); $("dock").hidden = true; setFocus(null); renderCover(); }
+  var coverSwapT = null;
+  function coverSwap() {
+    var b = document.body; b.classList.add("cv-swap"); clearTimeout(coverSwapT);
+    coverSwapT = setTimeout(function () { b.classList.remove("cv-swap"); }, 1800);
+  }
   function setCoverTo(c) {
     if (S.screen === "song") {
       if (c === "auto") { closeDock(); return; }
       S.returnSong = { id: SONG.id, i: SONG.i, size: SONG.size, plan: SONG.plan };
       S.screen = "hall"; closeMenu(true); $("urgent").hidden = true; renderChrome();
     } else if (c === "auto" && S.returnSong) { S.cover = null; closeDock(); backToSong(); return; }
-    S.cover = c === "auto" ? null : c; closeDock(); H.sig = ""; $("main").innerHTML = ""; renderHall(true);
+    // KIOSK-COVER-FADE-01 (2.0): the old page dissolves into the cover (slow crossfade) instead of cutting to empty
+    S.cover = c === "auto" ? null : c; closeDock(); H.sig = ""; coverSwap(); renderHall(true);
     toast(c === "auto" ? "Автопілот залу" : "Обкладинка: " + (covers().filter(function (x) { return x[0] === c; })[0] || ["", "Відео"])[1]);
   }
   function backToSong() {
@@ -2795,6 +2801,7 @@
   window.__kioskData = function () { return { feed: S.feed, extras: S.extras }; }; // tests and adb inspection only
   window.__kioskUi = function () { return { screen: S.screen, menu: !!S.menu, quick: !!S.quick, dock: !!S.dock }; };
   window.__kioskResume = function () { render(); };
+  window.__kioskCover = function (c) { setCoverTo(c); };
 
   document.addEventListener("keydown", function (e) {
     var k = e.key, code = e.keyCode;

@@ -1336,3 +1336,21 @@ body.day .opt.o-rest .opt-h span { color: rgba(29,25,18,.56); }
 body.day .opt.o-rest .bar b { background: rgba(29,25,18,.24); }
 body.day .evc .bd { background: linear-gradient(180deg, rgba(255,255,255,0), rgba(255,250,240,.5)); }
 body.day .evc p { color: rgba(29,25,18,.66); }
+
+/* ---------- KIOSK-COVER-FADE-01 (2.0): covers dissolve in; black fades down instead of snapping ---------- */
+body.cv-swap .slide { transition: opacity 1.4s cubic-bezier(.2,.7,.2,1), transform 1.6s cubic-bezier(.2,.7,.2,1); }
+body.cv-swap .slide.off { transform: scale(1.02); }
+#cover:not([hidden]):not(.waking) { animation: coverIn .8s cubic-bezier(.2,.7,.2,1) both; }
+@keyframes coverIn { from { opacity: 0; } to { opacity: 1; } }
+body.lite #cover, body.lite.cv-swap .slide { animation: none; transition: none; }
+
+/* ---------- KIOSK-PORTRAIT-POLISH-01 (2.0) ---------- */
+/* before the service: countdown and order of service sit together as one centred group; the card is as tall as
+   its items (it shrinks and clips only when the order is very long), so there is no empty band inside it */
+.portrait .cd:not(.cd-big) { justify-content: center; }
+.portrait .cd:not(.cd-big) .cd-l { flex: none; }
+.portrait .cd:not(.cd-big) .cd-r { flex: 0 1 auto; min-height: 0; margin-top: 64px; }
+.portrait .cd:not(.cd-big) .order-list { flex: 0 1 auto; justify-content: flex-start; min-height: 0; }
+/* week rows are wide in portrait: the times and titles can be read from further back */
+.portrait .week-grid .ws b { font-size: 40px; }
+.portrait .week-grid .ws span { font-size: 28px; }

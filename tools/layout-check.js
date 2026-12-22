@@ -117,7 +117,7 @@ async function probe(page, safe) {
   const seen = new Set(), jobs = [];
   for (const [nm, qs] of SCREENS) {
     if (only && nm !== only) continue;
-    for (const long of [0, 1]) for (const [w, h] of SIZES.concat(nm === 'hall' || nm === 'song' || nm === 'week' || nm === 'tour' || nm === 'far2-hall' ? PORTRAIT : [])) jobs.push({ nm, qs, long, w, h });
+    for (const long of [0, 1]) for (const [w, h] of SIZES.concat(nm === 'hall' || nm === 'song' || nm === 'week' || nm === 'tour' || nm === 'far2-hall' || nm === 'before' || nm === 'day-before' ? PORTRAIT : [])) jobs.push({ nm, qs, long, w, h });
   }
   const lines = [];
   async function run(j) {
