@@ -60,12 +60,12 @@ srv.listen(0, async () => {
     return { p, ui: () => fr().evaluate(() => Object.assign(window.__kioskUi(), { cover: window.__kioskState ? JSON.parse(window.__kioskState()).cover : null, foot: document.querySelector('#foot').innerText, toast: !document.querySelector('#toast').hidden })),
       fr, press: async (k, w) => { await p.evaluate(k => window.press(k), k); await p.waitForTimeout(w === undefined ? 650 : w); }, host: () => p.evaluate(() => ({ depth: W.stack.length, focus: W.focus && W.focus.id, fg: W.fg, out: W.out, panel: !!W.panel })) };
   };
-  const ok = (c, m) => { if (!c) fail.push(m); }; setTimeout(() => { console.log('msx-host-check: too long', fail); process.exit(1); }, 240000).unref();
+  const ok = (c, m) => { if (!c) fail.push(m); }; setTimeout(() => { console.log('msx-host-check: too long', fail); process.exit(1); }, 330000).unref();
   const run = async (label, qs) => {
     let t = await open(qs), h = await t.host();
     ok(h.depth === 2 && h.focus === 'ok', label + 'the key page is not up at the start: ' + JSON.stringify(h));
     // every page of the menu: in with arrows and OK, out with «Назад» alone
-    const n = 8, seen = [];
+    const n = 9, seen = [];
     for (let i = 0; i < n; i++) {
       await t.press('ok'); ok((await t.ui()).menu, label + 'OK does not open the menu (round ' + i + ')');
       if (i === 0) { await t.press('back'); ok(!(await t.ui()).menu, label + '«Назад» does not close the menu'); await t.press('ok'); }
@@ -77,7 +77,7 @@ srv.listen(0, async () => {
       for (let k = 0; k < 4 && u.screen !== 'hall'; k++) { await t.press('back', 800); u = await t.ui(); }
       ok(u.screen === 'hall', label + '«Назад» does not lead back to the hall from ' + seen[i]);
     }
-    ok(new Set(seen).size >= 7, label + 'arrows did not reach every menu item: ' + seen);
+    ok(new Set(seen).size >= 8, label + 'arrows did not reach every menu item: ' + seen);
     // a song: list -> song -> verse -> covers -> cover -> back to the song -> list -> hall
     await t.press('ok'); await t.press('down', 140); await t.press('down', 140); await t.press('ok', 900); await t.press('ok', 1200);
     let u = await t.ui(); ok(u.screen === 'song', label + 'the song did not open: ' + u.screen);

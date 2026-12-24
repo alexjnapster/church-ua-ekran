@@ -6,6 +6,8 @@
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#07090f">
 <title>Пульт · Church UA Екран</title>
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
 <style>
 @font-face { font-family: "Manrope"; font-weight: 200 800; src: url("fonts/manrope-cyrillic-wght-normal.woff2") format("woff2"); unicode-range: U+0400-045F, U+0490-0491, U+2116; }
 @font-face { font-family: "Manrope"; font-weight: 200 800; src: url("fonts/manrope-latin-wght-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+2000-206F; }
@@ -182,13 +184,35 @@ body.leader { overflow: hidden; }
   var LEADER = /\/leader/.test(location.pathname) || /[?&]view=leader/.test(location.search);
   var K = (location.search.match(/[?&]k=(\d{6})/) || [])[1] || localStorage.getItem("cuk.pin") || "";
   if (K) localStorage.setItem("cuk.pin", K);
+  // KIOSK-REMOTE-WEB-01: opened from churches.tools (the code of a TV without the Android app): the TV is reached through
+  // relay.js, and the key after # takes the place of the PIN
+  var WEB = /\/ekran\//.test(location.pathname) || /[#&]r=/.test(location.hash);
+  if (WEB) { K = (location.hash.match(/[#&]r=([A-Za-z0-9_-]{16,64})/) || [])[1] || localStorage.getItem("cuk.relay") || ""; if (K) { try { localStorage.setItem("cuk.relay", K); } catch (e) {} } }
   var app = document.getElementById("app"), ST = null, busy = false, fails = 0, lastDraw = "";
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function msg(t) { var m = document.getElementById("msg"); m.textContent = t; m.className = "msg on"; clearTimeout(msg.t); msg.t = setTimeout(function () { m.className = "msg"; }, 2200); }
   // on the TV's own second display the page talks to the hall page directly, with no network and no PIN
   var LOCAL = window.KioskLocal || null;
   if (LOCAL) { K = "local"; LEADER = true; }
+  var RELAY = null, ASKS = {}, askId = Date.now(), ME = Math.random().toString(36).slice(2, 10);
+  function relay() {
+    if (RELAY) return RELAY;
+    RELAY = new window.KioskRelay({ url: window.KioskRelay.url, apikey: window.KioskRelay.apikey, key: K, side: "ph",
+      onstate: function (up) { if (up) { clearTimeout(pollT); poll(); } },
+      onmsg: function (m, v) {
+        if (m.f === "*") { fails = 0; if (!busy) { ST = v; draw(); if (PK) takePick(); } return; } // the TV changed by itself or by another phone
+        var a = m.f === ME && ASKS[m.id]; if (a) { delete ASKS[m.id]; clearTimeout(a.t); a.ok(v); }
+      } });
+    return RELAY;
+  }
+  function ask(body) {
+    return new Promise(function (ok, no) {
+      var id = ++askId; ASKS[id] = { ok: ok, t: setTimeout(function () { delete ASKS[id]; no(new Error("silent")); }, 5000) };
+      relay().send({ f: ME, id: id }, body ? { c: body } : { view: LEADER ? "leader" : "" });
+    });
+  }
   function api(path, body) {
+    if (WEB) return ask(body);
     if (LOCAL) return new Promise(function (ok, no) { try { ok(JSON.parse((body ? LOCAL.cmd(JSON.stringify(body)) : LOCAL.state()) || "{}")); } catch (e) { no(e); } });
     // a screen that is switched off answers nothing at all: four seconds are enough to say so
     var ctl = typeof AbortController === "function" ? new AbortController() : null, tm = setTimeout(function () { if (ctl) ctl.abort(); }, 4000);
@@ -199,7 +223,7 @@ body.leader { overflow: hidden; }
   function poll() {
     if (!K) { drawPin(); return; }
     api("/api/state").then(function (s) { if (fails > 2) msg("Зв’язок з екраном відновлено"); fails = 0; ST = s; draw(); }).catch(function (e) { fails++; if (e.message === "pin") drawPin(); else draw(); })
-      .then(function () { clearTimeout(pollT); pollT = setTimeout(poll, LEADER ? 700 : 1200); });
+      .then(function () { clearTimeout(pollT); pollT = setTimeout(poll, WEB ? (fails ? 2500 : 8000) : LEADER ? 700 : 1200); });
   }
   // a quick second press waits for the first one instead of getting lost
   var SQ = [];
@@ -213,7 +237,7 @@ body.leader { overflow: hidden; }
 
   // ------------------------------------------------ the live picture (KIOSK-PREVIEW-01)
   // a small JPEG of the hall screen, asked every 2 s and only while this page is in front of somebody's eyes
-  var IMG = null, shotT = 0, shotBad = 0, shotOff = false, shotBusy = false;
+  var IMG = null, shotT = 0, shotBad = 0, shotOff = WEB, shotBusy = false;
   function shotNext(ms) { clearTimeout(shotT); if (!LEADER && !shotOff) shotT = setTimeout(shot, ms); }
   function shotSoon() { shotNext(450); }
   function shot() {
@@ -231,7 +255,7 @@ body.leader { overflow: hidden; }
   }
   function tall() { var p = document.getElementById("pv"); if (p && IMG) p.className = "pv" + (IMG.naturalHeight > IMG.naturalWidth ? " tall" : ""); }
   function placeShot() { var p = document.getElementById("pv"); if (!p || !IMG) return; p.innerHTML = ""; p.appendChild(IMG); tall(); }
-  document.addEventListener("visibilitychange", function () { if (!document.hidden) { shotNext(50); if (K && !LOCAL) { clearTimeout(pollT); poll(); } } });
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) { if (RELAY) RELAY.kick(); shotNext(50); if (K && !LOCAL && (!WEB || window.KioskRelay)) { clearTimeout(pollT); poll(); } } });
 
   // ------------------------------------------------ the Bible picker: book, chapter, verse
   var BOOKS = null, PK = null, pkSig = "";
@@ -361,6 +385,7 @@ body.leader { overflow: hidden; }
     else { var c = { cmd: "play", b: CL.list.id, id: CL.list.songs[v][0], pos: v }, t = CL.list.songs[v][2]; closePick(); send(c); msg("На екрані: " + t); }
   }
   function drawPin() {
+    if (WEB) { app.innerHTML = '<div class="wrap pin"><div class="eb">Church UA Екран</div><h2 style="margin:14px 0 6px">Відскануйте код з екрана</h2><div class="muted">На телевізорі: Меню → Пульт з телефону. Наведіть камеру телефону на код.</div></div>'; return; }
     app.innerHTML = '<div class="wrap pin"><div class="eb">Church UA Екран</div><h2 style="margin:14px 0 6px">Введіть PIN з екрана</h2><div class="muted">Налаштування → Пульт з телефону</div><div style="margin-top:28px"><input id="pin" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></div></div>';
     var i = document.getElementById("pin"); i.focus();
     i.oninput = function () { if (/^\d{6}$/.test(i.value)) { K = i.value; localStorage.setItem("cuk.pin", K); poll(); } };
@@ -415,7 +440,7 @@ body.leader { overflow: hidden; }
     if (LEADER) return drawLeader();
     var s = ST.song, off = fails > 2;
     var h = '<div class="wrap"><header><div><b>' + esc(ST.church) + "</b><span>" + esc(off ? "Немає зв’язку з екраном" : "Пульт · " + (ST.role === "foyer" ? "Фойє" : ST.role === "kids" ? "Дитяча" : "Зал") + " · " + ST.time) + '</span></div><div class="dot' + (off ? " off" : "") + '"></div></header>';
-    if (off) h += '<div class="card lost"><b>Немає зв’язку з екраном</b><div class="muted">Перевірте, чи ввімкнений телевізор і чи телефон у тій самій мережі Wi-Fi. Пульт під’єднається сам.</div></div>';
+    if (off) h += '<div class="card lost"><b>Немає зв’язку з екраном</b><div class="muted">Перевірте, чи ввімкнений телевізор і чи ' + (WEB ? "є інтернет на телефоні й на телевізорі. Якщо на телевізорі створили новий код, відскануйте його" : "телефон у тій самій мережі Wi-Fi") + '. Пульт під’єднається сам.</div></div>';
     if (ST.alert) h += '<div class="alarm"><i></i>Повітряна тривога<span>' + esc(ST.alert) + "</span></div>";
     var scr = ST.scripture, hold = ST.hold, now = s ? (s.no != null ? "№ " + s.no + " · " : "") + s.title : scr ? scr.ref : ST.title || "";
     h += '<div class="card scrn"><div id="pv" class="pv' + (shotOff ? " none" : "") + '"><div class="wait">Отримуємо картинку з екрана…</div></div><div class="on"><div><div class="eb">' + (off ? "Останнє з екрана" : s ? (ST.controlled ? "Наживо з Church UA" : "Пісня на екрані") : scr ? "Писання на екрані" : "Зараз на екрані") + '</div><div class="ttl">' + esc(now) + "</div></div>" + (off || shotOff ? "" : '<span class="live"><i></i>Наживо</span>') + "</div></div>";
@@ -451,8 +476,8 @@ body.leader { overflow: hidden; }
     h += "</div>";
     if (!(scr && scr.book)) h += scrCard();
     h += '<div class="card"><div class="eb">Обкладинки</div><div class="chips">' + (ST.covers || []).map(function (c) { return '<button class="chip' + (ST.cover === c[0] ? " cur" : "") + '" data-c=\'{"cmd":"cover","c":"' + c[0] + '"}\'>' + esc(c[1]) + "</button>"; }).join("") + "</div>" +
-      '<div class="chips"><button class="chip" data-c=\'{"cmd":"size","d":-1}\'>A−</button><button class="chip" data-c=\'{"cmd":"size","d":1}\'>A+</button><button class="chip" data-c=\'{"cmd":"hall"}\'>До залу</button><a class="chip" style="display:inline-flex;align-items:center;text-decoration:none" href="/leader?k=' + esc(K) + '">Екран ведучого</a></div></div>';
-    h += '<div class="muted" style="text-align:center;margin-top:18px">Church UA Екран · працює в мережі Wi-Fi церкви</div></div>';
+      '<div class="chips"><button class="chip" data-c=\'{"cmd":"size","d":-1}\'>A−</button><button class="chip" data-c=\'{"cmd":"size","d":1}\'>A+</button><button class="chip" data-c=\'{"cmd":"hall"}\'>До залу</button><a class="chip" style="display:inline-flex;align-items:center;text-decoration:none" href="' + (WEB ? "remote.html?view=leader#r=" + esc(K) : "/leader?k=" + esc(K)) + '">Екран ведучого</a></div></div>';
+    h += '<div class="muted" style="text-align:center;margin-top:18px">Church UA Екран · ' + (WEB ? "працює через інтернет" : "працює в мережі Wi-Fi церкви") + '</div></div>';
     var keepNo = document.getElementById("no"), keepRef = document.getElementById("ref"), a = document.activeElement && document.activeElement.id;
     var vNo = keepNo ? keepNo.value : "", vRef = keepRef ? keepRef.value : "";
     if (a === "no" || a === "ref") { lastDraw = ""; var fd = document.getElementById("found"); if (fd) fd.innerHTML = foundHtml(); return; } // do not redraw under a thumb that is typing
@@ -503,7 +528,12 @@ body.leader { overflow: hidden; }
   });
   document.addEventListener("keydown", function (e) { if (e.target.tagName === "INPUT" && e.key === "Enter") { var b = e.target.id === "no" ? "go" : "show"; document.getElementById(b).click(); } });
   if (LEADER && document.documentElement.requestFullscreen) document.addEventListener("click", function () { document.documentElement.requestFullscreen().catch(function () {}); }, { once: true });
-  draw(); poll(); shotNext(300);
+  draw();
+  if (!WEB) { poll(); shotNext(300); }
+  else if (!K) drawPin();
+  else { var rs = document.createElement("script"); rs.src = "relay.js"; rs.onload = poll; rs.onerror = function () { msg("Немає інтернету, спробуйте ще раз"); }; document.head.appendChild(rs); }
+  // another TV's code opened in the same tab
+  window.addEventListener("hashchange", function () { if (WEB) location.reload(); });
 })();
 </script>
 </body>

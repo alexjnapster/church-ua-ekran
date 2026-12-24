@@ -19,6 +19,8 @@
 
   var Q = (function () { var o = {}; location.search.replace(/[?&]([^=&]+)=?([^&]*)/g, function (_, k, v) { o[k] = decodeURIComponent(v); }); return o; })();
   var NATIVE = window.KioskNative || null;
+  // the web copy says which release it is (publish-web.sh adds ?v= to every script)
+  var WEB_VER = (function () { var l = document.getElementsByTagName("script"); for (var i = 0; i < l.length; i++) { var m = /app\.js\?v=([\d.]+)/.exec(l[i].src || ""); if (m) return m[1]; } return ""; })();
   var TIME_SHIFT = Q.at ? Date.parse(Q.at) - Date.now() : 0;
   function now() { return Date.now() + TIME_SHIFT; }
 
@@ -294,7 +296,7 @@
       if (isObj(b) && b.status === "active" && isFeed(b.feed)) {
         S.failures = 0; S.netFails = 0; S.offline = false; S.serverOnly = false; S.lastOk = Date.now();
         var changed = !S.feed || S.feed.generated_at !== b.feed.generated_at;
-        S.feed = b.feed; S.feedAt = Date.now();
+        S.feed = b.feed; S.feedAt = Date.now(); relayStart();
         // a service window that just began (or a first feed after start) brings the live check forward at once
         if (!S.live && liveIdleMs() < LIVE_IDLE_MS && S.liveNext && S.liveNext - Date.now() > 4500) { S.liveNext = Date.now() + 300; later("live", pollLive, 300); }
         if (changed) { store.set("feed", { token: S.token, feed: b.feed, at: S.feedAt }); applyRemoteSettings(b.feed); applyLook(); render(); }
@@ -371,6 +373,7 @@
     stopAll();
     store.set("feed", null); store.set("live", null);
     S.token = newToken(); store.set("token", S.token);
+    relayStop(); store.set("relay", null); // another church's phones must not follow the TV
     S.feed = null; S.live = null; S.liveRev = null; S.demo = false; S.prefs.demo = false; savePrefs();
     S.screen = "hall"; beginPairing();
   }
@@ -2293,8 +2296,52 @@
   window.__kioskState = function (phone) { if (phone) { S.phoneAt = Date.now(); svLoad(20000); if (S.dimOn) { renderCover(); renderHall(true); } } try { return JSON.stringify(kioskState()); } catch (e) { return "{}"; } };
   window.__kioskRemote = function (json) { try { remoteCmd(typeof json === "string" ? JSON.parse(json) : json); } catch (e) { /* ignore a bad command */ } return window.__kioskState(); };
   function remoteInfo() { try { return NATIVE && NATIVE.remoteInfo ? JSON.parse(NATIVE.remoteInfo()) : (S.demo || Q.remote ? { on: true, url: "http://192.168.1.24:8765/?k=481937", pin: "481937", host: "192.168.1.24:8765" } : null); } catch (e) { return null; } }
+  // KIOSK-REMOTE-WEB-01: a screen that is only a web page meets the phone in a room of Church UA's live channel (relay.js)
+  var RL = null, RLT = 0, RLS = {}, RLP = 0, RLJ = "";
+  var WEB_REMOTE = !NATIVE && !Q.remote && !!window.KioskRelay;
+  function relayOn() { return WEB_REMOTE && (MSX || !S.demo); }
+  function relayKey(make) {
+    var r = store.get("relay"); if (r && r.k) return r.k;
+    if (!make) return null;
+    var k = window.KioskRelay.newKey(); if (k) store.set("relay", { k: k, at: Date.now() }); return k;
+  }
+  function relayUrl(k) { return ORIGIN + "/ekran/remote.html#r=" + k; }
+  function relayStart(make) {
+    if (!relayOn() || S.phase !== "active" || RL) return;
+    var r = store.get("relay"); if (!make && (!r || !r.k || Date.now() - (r.at || 0) > 14 * 86400000)) return; // nobody uses it here: no open line
+    var k = relayKey(make); if (!k) return;
+    RL = new window.KioskRelay({ url: SUPA_URL, apikey: SUPA_KEY, key: k, side: "tv",
+      onstate: function () { if (S.screen === "remote") renderRemote(); },
+      onmsg: function (m, v) {
+        if (S.phase !== "active" || !v || !m.f) return;
+        // a repeated delivery must not turn two verses
+        var last = RLS[m.f] || 0; if (v.c && m.id <= last) return; if (v.c) RLS[m.f] = m.id;
+        RLP = Date.now(); var u = store.get("relay"); if (u && RLP - u.at > 3600000) { u.at = RLP; store.set("relay", u); }
+        var a = v.c ? window.__kioskRemote(v.c) : window.__kioskState(v.view === "leader" ? 0 : 1);
+        RL.send({ f: m.f, id: m.id }, JSON.parse(a)); if (!RLT) relayWatch();
+        // only the asker got this answer: the others get the next look at the TV even if it equals the one before
+        if (v.c) RLJ = "?";
+      } });
+  }
+  // while a phone is looking, what changes on the TV reaches it by itself, without the phone asking every second
+  function relayWatch() {
+    RLT = 0; if (!RL || Date.now() - RLP > 20000) { RLJ = ""; return; }
+    RLT = setTimeout(relayWatch, 600);
+    var j = window.__kioskState(0); if (j === RLJ) return; var first = !RLJ; RLJ = j; if (!first) RL.send({ f: "*", id: Date.now() }, JSON.parse(j));
+  }
+  function relayStop() { if (RL) RL.stop(); RL = null; RLS = {}; RLP = 0; }
+  function renderWebRemote() {
+    relayStart(true);
+    var k = relayKey(true), up = !!(RL && RL.up());
+    var body = k ? '<div class="give"><div class="tx"><div class="eyebrow">Пульт з телефону</div><div class="h1" style="font-size:84px">Керуйте екраном<br>з\u00a0телефону</div><div class="lead" style="margin-top:22px">Наведіть камеру телефону на код. Пісні й куплети, Біблія, обкладинки та оголошення. Телефон може бути в будь-якій мережі, потрібен лише інтернет.</div>' +
+      '<div class="glass card" style="margin-top:34px"><div class="kv"><span>Зв’язок</span><b>' + (up ? "Готово до роботи" : "Під’єднуємось…") + '</b></div><div class="kv"><span>Хто може керувати</span><b>Лише той, хто сканував цей код</b></div></div>' +
+      '<div class="btns" style="margin-top:26px;justify-content:flex-start"><button class="btn f" data-act="newpin">Новий код</button></div></div><div class="qrb"><div class="qr">' + qrSvg(relayUrl(k), 380) + '</div><div class="qr-t"><div class="qr-cap">Відскануйте камерою телефону</div></div></div></div>'
+      : '<div class="state"><div class="eyebrow">Пульт з телефону</div><div class="h1">Цей телевізор застарий для пульта</div><div class="lead">Керуйте з Church UA → Екрани → цей екран.</div></div>';
+    setMain(body, "remote:" + k + (up ? 1 : 0));
+  }
   function renderRemote() {
     setH($("foot"), '<div class="dots"></div><div class="hint"><span class="key">BACK</span>Назад</div>');
+    if (relayOn()) return renderWebRemote();
     var ri = remoteInfo();
     var body = ri && ri.on && ri.url ?
       '<div class="give"><div class="tx"><div class="eyebrow">Пульт з телефону</div><div class="h1" style="font-size:84px">Керуйте екраном<br>з\u00a0телефону</div><div class="lead" style="margin-top:22px">Телефон у тій самій мережі Wi-Fi: скануйте код. Куплети, номер пісні й Писання, а також екран ведучого співу з наступним куплетом і нотою.</div>' +
@@ -2872,7 +2919,7 @@
     clearTimeout(timers.health);
     if (S.demo || S.phase !== "active" || !S.token) { later("health", reportHealth, 10 * 60000); return; }
     var dv = S.device || {}, us = {}; try { us = NATIVE && NATIVE.updateStatus ? JSON.parse(NATIVE.updateStatus()) : {}; } catch (e) { us = {}; }
-    var body = { version: dv.version || "web", build: dv.build || 0, www: us.www || "", model: dv.model || navigator.userAgent.slice(0, 80), android: dv.android || "", uptime_min: Math.round((Date.now() - BOOTED) / 60000), songs: Object.keys(S.songs.all || {}).length, role: role(), offline_min: S.offline ? Math.round((Date.now() - S.lastOk) / 60000) : 0 };
+    var body = { version: dv.version || (WEB_VER ? "web " + WEB_VER : "web"), build: dv.build || 0, www: us.www || "", model: dv.model || navigator.userAgent.slice(0, 80), android: dv.android || "", uptime_min: Math.round((Date.now() - BOOTED) / 60000), songs: Object.keys(S.songs.all || {}).length, role: role(), offline_min: S.offline ? Math.round((Date.now() - S.lastOk) / 60000) : 0 };
     http("POST", ORIGIN + "/api/public/v1/screen-health", { Authorization: "Screen " + S.token, "Content-Type": "application/json", Accept: "application/json" }, JSON.stringify(body)).then(function (r) {
       later("health", reportHealth, r.status === 200 ? 6 * 3600000 : 30 * 60000);
     });
@@ -2920,7 +2967,7 @@
     return '<div class="card glass"><h4>Пристрій</h4><div class="kv"><span>Де працює</span><b>' + where + '</b></div>' +
       '<div class="kv"><span>Оновлення</span><b>Саме, з churches.tools</b></div>' +
       (MSX ? '<div style="margin-top:18px;font-size:24px;color:var(--mute)">Вийти: на головному екрані натисніть «Назад» двічі. Запуск при ввімкненні телевізора налаштовують у самому MSX</div>' : "") +
-      '<div class="menu-f" style="margin:18px 0 0">Church UA Екран web' + ALERT_CREDIT + '</div></div>';
+      '<div class="menu-f" style="margin:18px 0 0">Church UA Екран ' + esc(WEB_VER || "web") + ALERT_CREDIT + '</div></div>';
   }
   function renderSettings() {
     if (menuPin() && !(S.unlockedUntil > Date.now())) { renderPinPad(); return; }
@@ -2960,7 +3007,7 @@
       togRow("big", "Великий шрифт і контраст", "Для старших братів і сестер", !!S.prefs.big) +
       cycRow("overscan", "Поля екрана", "Якщо краї обрізані на цьому телевізорі", (S.prefs.overscan || 0) + "%") +
       cycRow("bible", "Переклад Біблії", "Для Писання на екрані" + (trs ? "" : " · список з’явиться з інтернетом"), trName()) +
-      '' + (MSX ? "" : '<button class="row f" data-act="go" data-arg="remote"><span>Пульт з телефону<small>Код для телефону ведучого пісні</small></span><b class="val">›</b></button>') + "</div>";
+      '<button class="row f" data-act="go" data-arg="remote"><span>Пульт з телефону<small>Код для телефону ведучого пісні</small></span><b class="val">›</b></button></div>';
     var di = col1.indexOf('<div class="card glass"><h4>Дії</h4>');
     col2 += col1.slice(di); col1 = col1b + col1.slice(0, di);
     var keep = focusedKey();
@@ -3019,7 +3066,7 @@
     if (S.menu) return;
     S.menu = true; renderCover();
     var hasPoll = S.feed && (activePoll(S.feed, now()) || (S.live && S.live.kind === "poll"));
-    var items = ["hall", "order", "songs", "bible", "week", "events", "give"].concat(hasPoll ? ["poll"] : []).concat(MSX ? ["settings"] : ["remote", "online", "settings"]); // in MSX: no phone remote server, and leaving the page would close the plugin
+    var items = ["hall", "order", "songs", "bible", "week", "events", "give"].concat(hasPoll ? ["poll"] : []).concat(MSX ? ["remote", "settings"] : ["remote", "online", "settings"]); // in MSX leaving the page would close the plugin
     var m = $("menu");
     m.innerHTML = '<div class="menu-h">' + logoHtml() + "<div><b>" + esc(churchName()) + "</b><span>Church UA Екран</span></div></div>" +
       items.map(function (k) { return '<button class="mi f' + (S.screen === k ? " cur" : "") + '" data-act="' + (k === "online" ? "online" : "go") + '" data-arg="' + k + '">' + icon(k) + (k === "online" ? "Church UA онлайн" : SCREENS[k]) + "</button>"; }).join("") +
@@ -3131,6 +3178,7 @@
     else if (name === "cycle") cyclePref(arg);
     else if (name === "welcomed") { S.prefs.welcomed = true; savePrefs(); renderPair(); }
     else if (name === "pin") { pinKey(arg); }
+    else if (name === "newpin" && relayOn()) { relayStop(); store.set("relay", null); relayKey(true); renderRemote(); toast("Новий код: старі телефони від’єднано"); }
     else if (name === "newpin") { if (NATIVE && NATIVE.remoteRotate) NATIVE.remoteRotate(); renderRemote(); toast("Новий PIN: старі телефони від’єднано"); }
     else if (name === "aldiag") { pollAlert(); setTimeout(renderSettings, 1500); }
     else if (name === "syssettings") { if (NATIVE && NATIVE.openSettings) NATIVE.openSettings(); }

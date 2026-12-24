@@ -159,7 +159,7 @@
     guide = document.createElement("div");
     guide.className = "msx-guide";
     guide.innerHTML = '<b>На цьому телевізорі пульт працює частково</b>' +
-      '<span>' + (env.year ? "Samsung " + env.year : "Цей телевізор") + ' має стару версію Media Station X' + (env.msx ? " (" + env.msx + ")" : "") + ': працюють лише ◀ ▶. Для всіх кнопок: у Media Station X відкрийте Settings → Start Parameter → Setup, введіть <i>id:web</i>, OK і підтвердьте перезапуск. У новій версії так само введіть <i>msx.rescueukraine.com</i>.</span>' +
+      '<span>' + (env.year ? "Samsung " + env.year : "Цей телевізор") + ' має стару версію Media Station X' + (env.msx ? " (" + env.msx + ")" : "") + ': працюють лише ◀ ▶. Для всіх кнопок: у Media Station X відкрийте Settings → Start Parameter → Setup, введіть <i>id:web</i>, OK і підтвердьте перезапуск. У новій версії так само введіть <i>msx.rescueukraine.com</i> і ввімкніть замок.</span>' +
       '<span>Або керуйте з телефону: Church UA → Екрани → цей екран.</span>';
     document.body.appendChild(guide);
     setTimeout(function () { if (guide) { guide.parentNode && guide.parentNode.removeChild(guide); guide = null; } }, 40000);

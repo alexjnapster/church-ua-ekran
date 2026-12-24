@@ -5,7 +5,7 @@ set -e
 cd "$(dirname "$0")/.."
 REPO=${1:-/home/claude/uachurches-19c86aba}
 rm -rf "$REPO/public/ekran" && mkdir -p "$REPO/public/ekran" "$REPO/public/cast"
-cp -r assets/www/app.js assets/www/app.css assets/www/qrcode.js assets/www/books.js assets/www/demo.js assets/www/alert-state.js assets/www/msx.js assets/www/sw.js assets/www/player.html assets/www/fonts "$REPO/public/ekran/"
+cp -r assets/www/app.js assets/www/app.css assets/www/qrcode.js assets/www/books.js assets/www/demo.js assets/www/alert-state.js assets/www/msx.js assets/www/relay.js assets/www/remote.html assets/www/sw.js assets/www/player.html assets/www/fonts "$REPO/public/ekran/"
 # ?v=<version> on every script and the stylesheet: a TV that keeps index.html for its 5-minute cache never mixes
 # a new app.js with an old app.css right after a release
 VER=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' AndroidManifest.xml)

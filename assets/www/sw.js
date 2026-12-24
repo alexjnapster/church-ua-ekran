@@ -5,7 +5,7 @@
    network fails, answers 5xx, or is slower than 4 s on a page that is already cached. ES5, no async/await. */
 var CACHE = "cuk-ekran-v1";
 var BASE = self.location.pathname.replace(/[^\/]*$/, "");
-var FILES = ["index.html", "app.js", "app.css", "qrcode.js", "books.js", "demo.js", "alert-state.js", "msx.js",
+var FILES = ["index.html", "app.js", "app.css", "qrcode.js", "books.js", "demo.js", "alert-state.js", "relay.js", "msx.js",
   "fonts/manrope-cyrillic-wght-normal.woff2", "fonts/manrope-latin-wght-normal.woff2",
   "fonts/lora-cyrillic-wght-normal.woff2", "fonts/lora-latin-wght-normal.woff2",
   "fonts/lora-cyrillic-wght-italic.woff2", "fonts/lora-latin-wght-italic.woff2"];
