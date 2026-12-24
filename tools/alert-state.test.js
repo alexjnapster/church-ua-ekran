@@ -124,3 +124,12 @@ test("an older end or a yellow end of the same place is not an all-clear", () =>
   assert.equal(both.on, false);
   assert.ok(both.endedAt);
 });
+test("KIOSK-ALERTS-QUIET-01: the source's own «no alert here» takes the card away after 3 min, without «Відбій»; a gap or an odd answer starts again", () => {
+  const q = (t, o = {}) => [{ ...ain([]), quiet: ["9001"], ...o }, T + t * 1000];
+  const steps = [[ain([row()]), T]]; for (let t = 30; t <= 210; t += 30) steps.push(q(t));
+  assert.equal(run(steps).on, true);
+  const st = run(steps.concat([q(240)])); assert.equal(st.on, false); assert.equal(A.view(st, T + 240000), null);
+  assert.equal(run(steps.concat([q(220, { reliable: false }), q(240)])).on, true);
+  assert.equal(run(steps.concat([[{ kind: "unavailable" }, T + 220000], q(240)])).on, true);
+  assert.equal(run(steps.concat([q(900)])).on, true);
+});

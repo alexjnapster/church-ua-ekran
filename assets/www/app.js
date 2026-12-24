@@ -1627,7 +1627,7 @@
     // an answer without `complete` comes from an older Church UA: never reliable enough to end anything
     // KIOSK-ALERTS-TYPICAL-01: how long an alert usually lasts here (Church UA, median of last week); display only
     S.alTypical = typeof b.typical_min === "number" && b.typical_min >= 1 && b.typical_min <= 720 ? Math.round(b.typical_min) : 0;
-    setAlert({ kind: "ain", reliable: b.status === "ok" && b.complete === true, alerts: mine(b.alerts), ended: mine(b.ended) }, c);
+    setAlert({ kind: "ain", reliable: b.status === "ok" && b.complete === true, alerts: mine(b.alerts), ended: mine(b.ended), quiet: Array.isArray(b.quiet) ? b.quiet : [] }, c);
     // KIOSK-ALERTS-DIAG-01: what the last answer said, for Налаштування → Пристрій (display only, no token)
     var rows = (Array.isArray(b.alerts) ? b.alerts : []).filter(function (a) { return isObj(a) && a.type === "air_raid"; });
     S.alDiag = { at: Date.now(), src: "Church UA", st: String(b.status) + (b.complete === true ? " · повні" : " · неповні"), n: rows.length,
@@ -3000,12 +3000,15 @@
   }
   window.__kioskUpdated = function () { S.updatePending = true; };
   function quietMoment() { var f = S.feed; return !S.live && !S.menu && S.screen !== "song" && (!f || ["weekday", "after"].indexOf(phaseInfo(f, now()).phase) >= 0 && !(S.cover && S.cover !== "dark")); }
+  // KIOSK-ALERTS-UPDATE-01: an alert keeps updates away, but one that the source stopped listing over 30 minutes ago only waits for its end; it
+  // is saved and shown again after the restart, and holding the update back kept the TV on the version with the mistake
+  function alertBusy() { return !!AL.on && !(AL.awaiting && AL.at > 0 && Date.now() - AL.at > 30 * 60000); }
   function maintenance() {
     if (freshen(now()) && S.screen === "hall") renderHall();
     if (S.updatePending && quietMoment()) { S.updatePending = false; if (NATIVE && NATIVE.reloadUpdated) NATIVE.reloadUpdated(); return; }
     // a clean restart once a night (03:30–03:40) frees memory on boxes that run for weeks
     var m = minOfDay(now());
-    if (m >= 210 && m < 220 && Date.now() - BOOTED > 20 * 3600000 && quietMoment() && !AL.on) restartNow();
+    if (m >= 210 && m < 220 && Date.now() - BOOTED > 20 * 3600000 && quietMoment() && !alertBusy()) restartNow();
   }
   setInterval(maintenance, 60000);
   // the congregation sees no remote hints: they fade 15 s after the last key, and come back on the next one
@@ -3016,7 +3019,7 @@
   setInterval(function () {
     if (!window.KioskNative || !KioskNative.setBusy) return;
     var ph = S.feed && S.phase === "active" ? phaseInfo(S.feed, now()).phase : "";
-    var b = S.screen !== "hall" || !!S.menu || !!S.quick || !!S.live || !!AL.on || /^(final|during|supper|offering)$/.test(ph) || document.body.classList.contains("s-pres") || document.body.classList.contains("s-presfull");
+    var b = S.screen !== "hall" || !!S.menu || !!S.quick || !!S.live || alertBusy() || /^(final|during|supper|offering)$/.test(ph) || document.body.classList.contains("s-pres") || document.body.classList.contains("s-presfull");
     try { KioskNative.setBusy(b); } catch (e) {}
   }, 20000);
   setInterval(function () { var q = (S.screen === "hall" || S.screen === "song") && !S.menu && Date.now() - (S.lastKey || 0) > 15000; if (document.body.classList.contains("quiet") !== q) document.body.classList.toggle("quiet", q); }, 2000);

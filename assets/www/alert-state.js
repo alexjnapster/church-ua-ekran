@@ -22,6 +22,9 @@
  *  KIOSK-ALERTS-HELD-04 (18 Dec 2026): such an oblast-wide alert also ends on the public source's own all-clear for
  *  the same oblast (alertnow false, changed after the alert began), and a later reported start is always a new alert.
  *  KIOSK-ALERTS-HELD-05 (22 Dec 2026): an official end counts only when it is red and later than the alert's own start.
+ *  KIOSK-ALERTS-QUIET-01 (25 Dec 2026, owner: «turn them off with alerts in UA»): `quiet` names the held alert when alerts.in.ua itself marks its
+ *  place «no alert» (a stated N, not a missing row) and the full, fresh list has nothing there, but no end is in its history. Heard on every
+ *  answer for 3 minutes, it takes the card away WITHOUT «Відбій», because no official end is known. Any other answer starts the count again.
  */
 (function (root, factory) {
   if (typeof module === "object" && module && module.exports) module.exports = factory();
@@ -37,6 +40,7 @@
   };
   var SHELTER = "Пройдіть до найближчого укриття";
   var ENDED_MS = 90000;        // «Відбій» stays on screen this long
+  var QUIET_MS = 180000, QUIET_N = 4, QUIET_GAP = 120000; // «no alert here» must be heard this long, this often, without a gap
   var RANK = { hromada: 0, city: 0, raion: 1, oblast: 2 };
 
   function isObj(x) { return !!x && typeof x === "object" && !Array.isArray(x); }
@@ -86,7 +90,7 @@
   // `fresh`: the data does update and simply no longer lists it, so the screen waits for the official end
   function hold(prev, fresh) {
     var s = {}; for (var k in prev) s[k] = prev[k];
-    s.unavailable = !fresh; s.awaiting = !!fresh; s.known = true; s.endedAt = 0;
+    s.unavailable = !fresh; s.awaiting = !!fresh; s.known = true; s.endedAt = 0; s.quiet = null;
     return s;
   }
   // KIOSK-ALERTS-HELD-05: history lists a whole week, so the same hromada has many finished alerts. Only a red end later
@@ -100,7 +104,7 @@
 
   /*
    * next(prev, input, now, place) → the new state. `input` is one of
-   *   { kind: "ain", reliable: true|false, alerts: [...], ended: [...] }   (rows for this screen's place; `alerts`
+   *   { kind: "ain", reliable: true|false, alerts: [...], ended: [...] }   (rows for this screen's place; `quiet`: held keys, `alerts`
    *                                                                        holds red and yellow rows)
    *   { kind: "public", on: true|false, since: ms|null }                   (oblast-only fallback source)
    *   { kind: "unavailable" }                                              (no answer that can be trusted)
@@ -127,7 +131,14 @@
         var official = input.reliable && arr(input.ended).some(function (e) {
           return isObj(e) && endsAfter(e, prev) && (sameSignal(prev, e) || (!!e.held && e.held === key && key.indexOf("o:") === 0));
         });
-        if (!official) return hold(prev, input.reliable);
+        if (!official) {
+          var h = hold(prev, input.reliable), q = isObj(prev.quiet) ? prev.quiet : null;
+          if (!input.reliable || !prev.awaiting || arr(input.quiet).indexOf(key.indexOf("o:") === 0 ? key : String(prev.uid)) < 0) return h;
+          if (!q || now - q.last > QUIET_GAP || now < q.last) q = { from: now, last: now, n: 0 };
+          h.quiet = { from: q.from, last: now, n: q.n + 1 };
+          if (h.quiet.n < QUIET_N || now - q.from < QUIET_MS) return h;
+          return { on: false, known: true, unavailable: false, warn: warnOf(yellows, place), endedAt: 0, endedPlace: null, at: now };
+        }
         return { on: false, known: true, unavailable: false, warn: warnOf(yellows, place), endedAt: now, endedPlace: prev.place, at: now };
       }
       return { on: false, known: true, unavailable: !input.reliable, warn: warnOf(yellows, place), endedAt: ended,
