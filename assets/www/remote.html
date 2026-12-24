@@ -44,7 +44,7 @@ header span { display: block; font-size: 13px; color: var(--mute); margin-top: 2
 .note b { font-size: 22px; color: var(--gold2); }
 .note span { font-size: 13px; color: var(--mute); display: block; }
 .pitch { height: 44px; padding: 0 18px; border-radius: 22px; background: var(--gold); color: var(--goldInk); font-weight: 800; font-size: 15px; }
-.inp { display: flex; gap: 8px; margin-top: 10px; }
+.inp { display: flex; gap: 8px; margin-top: 12px; }
 .inp input { flex: 1; min-width: 0; height: 52px; border-radius: 16px; background: rgba(0,0,0,.3); border: 1px solid var(--line); padding: 0 14px; font-size: 18px; outline: none; }
 .inp input:focus { border-color: var(--gold); }
 .inp button { height: 52px; padding: 0 18px; border-radius: 16px; background: rgba(255,255,255,.1); font-weight: 750; }
@@ -83,6 +83,23 @@ header span { display: block; font-size: 13px; color: var(--mute); margin-top: 2
 .pick b { display: block; font-size: 17px; font-weight: 800; color: var(--gold2); }
 .pick small { display: block; margin-top: 2px; font-size: 13px; color: var(--mute); }
 .pick svg { width: 18px; height: 18px; margin-left: auto; color: var(--gold2); flex: none; }
+/* one block, two lines: what to show, and below it the setting it is shown with */
+.duo { margin-top: 12px; border-radius: 18px; overflow: hidden; background: linear-gradient(160deg, rgba(232,194,122,.2), rgba(232,194,122,.07)); border: 1px solid rgba(232,194,122,.4); }
+.duo .pick { margin: 0; border: 0; border-radius: 0; background: none; min-height: 64px; }
+.duo button:active { background: rgba(255,255,255,.05); }
+.duo button:focus-visible { outline-offset: -3px; }
+.prow { display: flex; align-items: center; gap: 10px; width: calc(100% - 16px); min-height: 48px; margin-left: 16px; padding: 6px 16px 6px 0; border-top: 1px solid rgba(232,194,122,.2); text-align: left; font-size: 15px; }
+.prow span { flex: none; color: var(--mute); }
+.prow b { flex: 1; min-width: 0; text-align: right; font-weight: 700; line-height: 1.25; }
+.prow svg { flex: none; width: 18px; height: 18px; color: var(--gold2); opacity: .75; }
+.trs button { min-height: 58px; }
+.trs small { display: block; margin-top: 2px; font-size: 13px; font-weight: 500; color: var(--mute); }
+.trs svg { flex: none; width: 20px; height: 20px; color: var(--gold2); }
+.sheet.low { top: auto; max-height: calc(100% - max(28px, env(safe-area-inset-top) + 12px)); }
+.sh-h h2 .trh { display: inline-flex; align-items: center; justify-content: center; gap: 4px; width: auto; max-width: 100%; height: 30px; margin: 0 auto -6px; padding: 0 12px; border-radius: 15px; background: none; font-size: 14px; font-weight: 700; color: var(--gold2); position: relative; }
+.sh-h h2 .trh:before { content: ""; position: absolute; left: 0; right: 0; top: -8px; bottom: -8px; }
+.sh-h h2 .trh svg { width: 14px; height: 14px; }
+.sh-h h2 { display: flex; flex-direction: column; align-items: center; }
 /* the place in a songbook or a prepared set */
 .col { display: flex; align-items: center; width: 100%; min-height: 44px; margin: -4px 0 8px; padding: 0; text-align: left; font-size: 14px; font-weight: 700; color: var(--gold2); }
 .col span { min-width: 0; flex: 1; line-height: 1.3; }
@@ -145,16 +162,15 @@ body.docked .msg { bottom: calc(96px + env(safe-area-inset-bottom)); }
 .annl button.on { border-color: rgba(232,196,125,.55); background: rgba(232,196,125,.14); }
 .lost b { display: block; font-size: 17px; }
 .lost .muted { margin-top: 6px; line-height: 1.45; }
-.rec { display: flex; gap: 8px; margin: 12px -18px 0; padding: 0 18px; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.rec { display: flex; gap: 8px; margin: 10px -18px 0; padding: 0 18px; -webkit-mask-image: linear-gradient(90deg, transparent, #000 18px, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(90deg, transparent, #000 18px, #000 calc(100% - 44px), transparent); overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
 .rec::-webkit-scrollbar { display: none; }
 .rec .chip { flex: none; max-width: 240px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.recl { margin-top: 14px; }
-/* one row that scrolls sideways: Bible translations, songbooks */
+.recl { margin-top: 18px; }
+/* one row that scrolls sideways: songbooks */
 .strip { display: flex; gap: 8px; flex: none; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
 .strip::-webkit-scrollbar { display: none; }
 .strip .chip { flex: none; }
-.card .strip { margin: 10px -18px 0; padding: 0 18px; }
-.sheet > .strip { padding: 0 16px 12px; }
+.sheet > .strip { padding: 0 16px 12px; -webkit-mask-image: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 36px), transparent); }
 @media (prefers-reduced-motion: reduce) { .dock { transition: none !important; } }
 button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--gold2); outline-offset: 2px; }
 /* word search results */
@@ -239,7 +255,7 @@ body.leader { overflow: hidden; }
     api("/api/cmd", c).then(function (s) { ST = s; draw(); shotSoon(); }).catch(function () { SQ = []; msg("Екран не відповідає, спробуйте ще раз"); }).then(function () { busy = false; if (SQ.length) send(SQ.shift()); });
   }
   function ico(d) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"/></svg>'; }
-  var LEFT = ico("M15 5l-7 7 7 7"), RIGHT = ico("M9 5l7 7-7 7"), CLOSE = ico("M6 6l12 12M18 6L6 18");
+  var LEFT = ico("M15 5l-7 7 7 7"), RIGHT = ico("M9 5l7 7-7 7"), CLOSE = ico("M6 6l12 12M18 6L6 18"), DOWN = ico("M6 9l6 6 6-6"), CHECK = ico("M5 12.5l4.5 4.5L19 7.5");
 
   // ------------------------------------------------ the live picture (KIOSK-PREVIEW-01)
   // a small JPEG of the hall screen, asked every 2 s and only while this page is in front of somebody's eyes
@@ -267,10 +283,21 @@ body.leader { overflow: hidden; }
   var BOOKS = null, PK = null, pkSig = "";
   function bookName(code) { for (var i = 0; BOOKS && i < BOOKS.length; i++) if (BOOKS[i][0] === code) return BOOKS[i][1]; return ""; }
   function bookIdx(code) { for (var i = 0; BOOKS && i < BOOKS.length; i++) if (BOOKS[i][0] === code) return i; return -1; }
-  // KIOSK-BIBLE-TR-01: every translation Church UA has, in sight; the TV keeps the choice
-  function trStrip(inPick) {
-    if (!ST || !ST.trs || ST.trs.length < 2) return "";
-    return '<div class="strip trs" role="group" aria-label="Переклад Біблії">' + ST.trs.map(function (x) { var on = x[0] === ST.trid; return '<button class="chip' + (on ? " cur" : "") + '" aria-pressed="' + on + '" ' + (inPick ? 'data-p="t:' + esc(x[0]) + '"' : "data-c='" + esc(JSON.stringify({ cmd: "tr", id: x[0] })) + "'") + ">" + esc(x[1]) + "</button>"; }).join("") + "</div>";
+  // KIOSK-BIBLE-TR-02: the translation is a setting, so it is one calm line under «Вибрати уривок» with a full list behind it; the TV keeps
+  // the choice. The same list opens from the title of the picker and leads back to the same chapter.
+  function hasTr() { return !!(ST && ST.trs && ST.trs.length > 1); }
+  function trRow() { return hasTr() ? '<button class="prow" id="trb" data-pick="tr" aria-label="Переклад Біблії: ' + esc(ST.tr) + '"><span>Переклад</span><b>' + esc(ST.tr) + "</b>" + RIGHT + "</button>" : ""; }
+  // «Огієнко (1962)» under «Огієнко» says only what is new: 1962
+  function trNote(x) { var n = String(x[2] || ""), m = n.indexOf(x[1]) === 0 && /^\s*\(([^()]+)\)$/.exec(n.slice(x[1].length)); return m ? m[1] : n === x[1] ? "" : n; }
+  function openTr() { if (!hasTr()) return; PK = { step: "tr" }; pkSig = ""; document.body.classList.add("picking"); drawPick(true); }
+  function pickTr(id) {
+    var back = PK.back, was = ST.trid;
+    if (back) { PK.step = back; PK.back = null; } else closePick();
+    if (id === was) { if (PK) drawPick(true); return; }
+    api("/api/cmd", { cmd: "tr", id: id }).then(function (s) {
+      ST = s; if (!PK) { draw(); for (var i = 0; i < (ST.trs || []).length; i++) if (ST.trs[i][0] === id) msg("Переклад: " + ST.trs[i][1]); return; }
+      drawPick(true); if (PK.step === "verse") askChapter();
+    }).catch(function () { msg("Екран не відповідає"); });
   }
   // the chosen one is brought into sight, but a row somebody has moved stays where they left it
   var STRIP = {};
@@ -288,7 +315,7 @@ body.leader { overflow: hidden; }
     if (BOOKS) { go(); return; }
     api("/api/cmd", { cmd: "books" }).then(function (s) { if (!s.books) throw new Error("old"); BOOKS = s.books; delete s.books; ST = s; go(); }).catch(function () { msg("Екран не відповідає"); });
   }
-  function closePick() { document.body.classList.remove("picking"); var b = document.getElementById(CL ? CL.svc ? "svc" : "cols" : "pick"); PK = CL = null; if (b) b.focus({ preventScroll: true }); }
+  function closePick() { document.body.classList.remove("picking"); var b = document.getElementById(CL ? CL.svc ? "svc" : "cols" : PK && PK.step === "tr" ? "trb" : "pick"); PK = CL = null; if (b) b.focus({ preventScroll: true }); }
   function askChapter() {
     var ask = PK; ask.n = 0; ask.ready = false;
     api("/api/cmd", { cmd: "chapter", book: PK.book, chapter: PK.chapter }).then(function (s) { ST = s; takePick(); }).catch(function () { msg("Екран не відповідає"); });
@@ -303,7 +330,10 @@ body.leader { overflow: hidden; }
   function drawPick(top) {
     if (!PK) return;
     var sc = ST && ST.scripture || {}, h, i, title, body = "";
-    if (PK.step === "book") {
+    if (PK.step === "tr") {
+      title = "Переклад Біблії";
+      body = '<div class="sl trs" role="radiogroup" aria-label="Переклад Біблії">' + ST.trs.map(function (x) { var on = x[0] === ST.trid, n = trNote(x); return '<button role="radio" aria-checked="' + on + '" class="' + (on ? "cur" : "") + '" data-p="t:' + esc(x[0]) + '"><span>' + esc(x[1]) + (n ? "<small>" + esc(n) + "</small>" : "") + "</span>" + (on ? CHECK : "") + "</button>"; }).join("") + "</div>";
+    } else if (PK.step === "book") {
       title = "Виберіть книгу";
       body = '<div class="bks">';
       for (i = PK.nt ? 39 : 0; i < (PK.nt ? 66 : 39); i++) body += '<button class="bk' + (BOOKS[i][0] === (PK.book || sc.book) ? " cur" : "") + '" data-p="b' + i + '">' + esc(BOOKS[i][1]) + "</button>";
@@ -323,11 +353,11 @@ body.leader { overflow: hidden; }
       }
       body += "</div>";
     }
-    h = '<div class="sh-h"><button data-p="back" aria-label="Назад" class="' + (PK.step === "book" ? "gone" : "") + '">' + LEFT + "</button><h2>" + esc(title) + '</h2><button data-p="close" aria-label="Закрити">' + CLOSE + "</button></div>" +
-      (PK.step === "book" ? '<div class="seg"><button data-p="ot" class="' + (PK.nt ? "" : "cur") + '">Старий Завіт</button><button data-p="nt" class="' + (PK.nt ? "cur" : "") + '">Новий Завіт</button></div>' : "") + trStrip(true) + '<div class="sh-b">' + body + "</div>";
+    h = '<div class="sh-h"><button data-p="back" aria-label="Назад" class="' + (PK.step === "book" || PK.step === "tr" && !PK.back ? "gone" : "") + '">' + LEFT + "</button><h2>" + esc(title) + (PK.step !== "tr" && hasTr() ? '<button class="trh" data-p="tr" aria-label="Змінити переклад: ' + esc(ST.tr) + '">' + esc(ST.tr) + DOWN + "</button>" : "") + '</h2><button data-p="close" aria-label="Закрити">' + CLOSE + "</button></div>" +
+      (PK.step === "book" ? '<div class="seg"><button data-p="ot" class="' + (PK.nt ? "" : "cur") + '">Старий Завіт</button><button data-p="nt" class="' + (PK.nt ? "cur" : "") + '">Новий Завіт</button></div>' : "") + '<div class="sh-b">' + body + "</div>";
     if (h === pkSig) return; pkSig = h;
     var sh = document.getElementById("sheet"), old = sh.querySelector(".sh-b"), y = old && !top ? old.scrollTop : 0;
-    sh.innerHTML = h; var nb = sh.querySelector(".sh-b"); nb.scrollTop = y; stripSee(sh, "pick");
+    sh.className = "sheet" + (PK.step === "tr" && !PK.back ? " low" : ""); sh.setAttribute("aria-label", PK.step === "tr" ? "Переклад Біблії" : "Вибір уривка"); sh.innerHTML = h; var nb = sh.querySelector(".sh-b"); nb.scrollTop = y;
     var cur = top && nb.querySelector(".cur.bk, .cur.cell"); if (cur) nb.scrollTop = Math.max(0, cur.offsetTop - nb.offsetTop - nb.clientHeight / 3);
   }
   document.getElementById("shade").addEventListener("click", closePick);
@@ -339,9 +369,9 @@ body.leader { overflow: hidden; }
     var a = el.getAttribute("data-p"), v = +a.slice(1), at = bookName(PK.book) + " " + PK.chapter;
     if (navigator.vibrate) navigator.vibrate(8);
     if (a === "close") closePick();
-    else if (a.slice(0, 2) === "t:") {
-      api("/api/cmd", { cmd: "tr", id: a.slice(2) }).then(function (s) { ST = s; if (!PK) return; drawPick(false); if (PK.step === "verse") askChapter(); }).catch(function () { msg("Екран не відповідає"); });
-    }
+    else if (a.slice(0, 2) === "t:") pickTr(a.slice(2));
+    else if (a === "tr") { PK.back = PK.step; PK.step = "tr"; drawPick(true); }
+    else if (a === "back" && PK.step === "tr") { PK.step = PK.back; PK.back = null; drawPick(true); if (PK.step === "verse" && !PK.ready) askChapter(); }
     else if (a === "back") { PK.first = 0; PK.range = false; PK.step = PK.step === "verse" && BOOKS[bookIdx(PK.book)][2] > 1 ? "chapter" : "book"; if (PK.step === "book") PK.nt = bookIdx(PK.book) >= 39; drawPick(true); }
     else if (a === "ot" || a === "nt") { PK.nt = a === "nt"; drawPick(true); }
     else if (a === "all") show(at);
@@ -387,7 +417,7 @@ body.leader { overflow: hidden; }
       CL.lists.forEach(function (x, i) { if (x[3] !== last) { last = x[3]; body += "<h3>" + (x[3] ? "Збірки" : "Збірники" + (many ? ". Вибраний стане основним" : "")) + "</h3>"; } body += '<button data-p="l' + i + '" class="' + (ST.col && ST.col.id === x[0] ? "cur" : "") + '"><span>' + esc(x[1]) + (x[0] === "today" ? " · сьогодні" : "") + "</span><em>" + esc(x[2]) + "</em>" + "</button>"; });
       if (!CL.lists.length) body = '<div class="hintl">На цьому екрані ще немає пісень. Вони приходять з Church UA самі.</div>';
     } else body = songsHtml();
-    sh.setAttribute("aria-label", CL.svc ? "Порядок служіння" : "Вибір пісні");
+    sh.className = "sheet"; sh.setAttribute("aria-label", CL.svc ? "Порядок служіння" : "Вибір пісні");
     var tabs = songs && many && !CL.svc ? '<div class="strip" role="group" aria-label="Збірник">' + CL.lists.map(function (x, i) { var on = x[0] === CL.list.id; return '<button class="chip' + (on ? " cur" : "") + '" aria-pressed="' + on + '" data-p="l' + i + '">' + esc(x[1]) + (x[0] === "today" ? " · сьогодні" : "") + "</button>"; }).join("") + "</div>" : "";
     sh.innerHTML = '<div class="sh-h"><button data-p="back" aria-label="Назад" class="' + (songs && many ? "" : "gone") + '">' + LEFT + "</button><h2>" + esc(songs ? CL.list.title : "Пісні церкви") + '</h2><button data-p="close" aria-label="Закрити">' + CLOSE + "</button></div>" + tabs +
       (songs && !CL.svc && CL.list.songs.length > 12 ? '<input class="flt" id="flt" placeholder="№ або назва" autocomplete="off" aria-label="Пошук у списку">' : "") + '<div class="sh-b"><div class="sl" id="sl">' + body + "</div></div>";
@@ -460,7 +490,7 @@ body.leader { overflow: hidden; }
       (wait ? '<button class="back" data-c=\'{"cmd":"svback"}\'>Повернутися до служіння<small>на тому самому місці</small></button>' : '<div class="muted" style="margin-top:6px">' + (v.next ? "Далі: " + esc(v.next) : "Це останній пункт") + "</div>") + "</div>";
   }
   function scrCard() {
-    return '<div class="card"><div class="eb">Писання</div><button class="pick" id="pick" data-pick="1"><span><b>Вибрати уривок</b><small>Книга, розділ, вірш' + (ST.tr ? " · " + esc(ST.tr) : "") + "</small></span>" + RIGHT + "</button>" + trStrip(false) +
+    return '<div class="card"><div class="eb">Писання</div><div class="duo"><button class="pick" id="pick" data-pick="1"><span><b>Вибрати уривок</b><small>Книга, розділ, вірш' + (ST.tr && !hasTr() ? " · " + esc(ST.tr) : "") + "</small></span>" + RIGHT + "</button>" + trRow() + "</div>" +
       '<div class="inp"><input id="ref" placeholder="Івана 3:16–18" autocomplete="off" aria-label="Посилання"><button id="show">Показати</button></div>' + (ST.sermon ? '<div class="chips"><button class="chip" data-c=\'' + esc(JSON.stringify({ cmd: "scripture", ref: ST.sermon })) + "'>Текст проповіді: " + esc(ST.sermon) + "</button></div>" : "") +
       (ST.refs && ST.refs.length ? '<div class="muted recl">Нещодавні</div><div class="rec">' + ST.refs.map(function (x) { return '<button class="chip" data-c=\'' + esc(JSON.stringify({ cmd: "scripture", ref: x })) + "'>" + esc(x) + "</button>"; }).join("") + "</div>" : "") + "</div>";
   }
@@ -512,7 +542,7 @@ body.leader { overflow: hidden; }
     var vNo = keepNo ? keepNo.value : "", vRef = keepRef ? keepRef.value : "";
     if (a === "no" || a === "ref") { lastDraw = ""; var fd = document.getElementById("found"); if (fd) fd.innerHTML = foundHtml(); return; } // do not redraw under a thumb that is typing
     var rx = Array.prototype.map.call(app.querySelectorAll(".rec"), function (x) { return x.scrollLeft; });
-    app.innerHTML = h; placeShot(); stripSee(app, "main");
+    app.innerHTML = h; placeShot();
     Array.prototype.forEach.call(app.querySelectorAll(".rec"), function (x, k) { x.scrollLeft = rx[k] || 0; });
     var dk = document.getElementById("dock"), sub = s ? (s.cur && s.cur.label ? s.cur.label : "Куплет " + (s.i + 1)) + " із " + s.n : scr ? "Писання" : led ? sv.title : "Екран зали";
     if (s) sub = (s.i + 1) + " із " + s.n + (ST.col ? " · " + ST.col.title : "");
@@ -553,7 +583,7 @@ body.leader { overflow: hidden; }
   if (LEADER) document.body.className = "leader";
   document.addEventListener("click", function (e) {
     var el = e.target; while (el && el !== document && !el.getAttribute("data-c") && !el.getAttribute("data-pick")) el = el.parentNode;
-    if (el && el !== document && el.getAttribute("data-pick")) { var dp = el.getAttribute("data-pick"); if (dp === "1") openPick(); else if (dp === "svc") openSvc(); else openCol(dp === "cols" ? "" : dp); return; }
+    if (el && el !== document && el.getAttribute("data-pick")) { var dp = el.getAttribute("data-pick"); if (dp === "1") openPick(); else if (dp === "tr") openTr(); else if (dp === "svc") openSvc(); else openCol(dp === "cols" ? "" : dp); return; }
     if (el && el !== document) { e.preventDefault(); try { send(JSON.parse(el.getAttribute("data-c"))); } catch (x) { /* bad button */ } }
   });
   document.addEventListener("keydown", function (e) { if (e.target.tagName === "INPUT" && e.key === "Enter") { var b = e.target.id === "no" ? "go" : "show"; document.getElementById(b).click(); } });

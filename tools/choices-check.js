@@ -4,7 +4,7 @@
 const { chromium } = require('playwright'); const http = require('http'), fs = require('fs'), path = require('path');
 const WWW = path.resolve(process.argv[2] || 'assets/www'), SH = process.env.SHOTS;
 const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
-const TR = [['UBIO', 'Огієнко', true], ['UTT', 'Турконяк LXX'], ['UKRK', 'Куліш'], ['HOM', 'Хоменко'], ['PHIL', 'Філарет'], ['GYZ', 'Гижа'], ['CUV23', 'Сучасний УБТ'], ['UMT', 'Сучасна мова'], ['PPCH', 'Попченко (НЗ)'], ['TUB', 'Турконяк']];
+const TR = [['UBIO', 'Огієнко', true], ['UTT', 'Турконяк LXX', false, 'УБТ Рафаїла Турконяка LXX (2011)'], ['UKRK', 'Куліш', false, 'Куліш, Нечуй-Левицький, Пулюй (1903)'], ['HOM', 'Хоменко', false, 'Переклад Івана Хоменка (1963)'], ['PHIL', 'Філарет', false, 'Переклад Патріарха Філарета (2004)'], ['GYZ', 'Гижа', false, 'Олександр Гижа (2019)'], ['CUV23', 'Сучасний УБТ', false, 'Сучасний переклад УБТ (2020-2023)'], ['UMT', 'Сучасна мова', false, 'Свята Біблія: Сучасною мовою'], ['PPCH', 'Попченко (НЗ)', false, 'Новий Завіт. Юрій Попченко'], ['TUB', 'Турконяк', false, 'УБТ Рафаїла Турконяка (1997-2007)']];
 const id = n => '11111111-1111-4111-8111-1111111111' + String(n).padStart(2, '0');
 const row = (n, number, t) => ({ id: id(n), number, title: t || 'Пісня ' + n });
 const BOOKS = [
@@ -19,7 +19,7 @@ const song = n => ({ id: id(n), title: 'Пісня ' + n, author: null, credit_l
   await tv.route('**/rest/v1/**', async r => {
     const q = r.request(), u = new URL(q.url()); if (q.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: H });
     const g = k => (u.searchParams.get(k) || '').replace(/^\w+\./, '');
-    if (u.pathname.endsWith('/bible_translations')) return r.fulfill({ headers: H, json: TR.map(x => ({ id: x[0], short_name: x[1], name: x[1], language: 'uk', is_default: !!x[2] })) });
+    if (u.pathname.endsWith('/bible_translations')) return r.fulfill({ headers: H, json: TR.map(x => ({ id: x[0], short_name: x[1], name: x[3] || x[1] + ' (1962)', language: 'uk', is_default: !!x[2] })) });
     if (u.pathname.endsWith('/bible_verses')) {
       const t = g('translation_id'); if (slow) await new Promise(z => setTimeout(z, slow));
       return r.fulfill({ headers: H, json: t === 'PPCH' && g('book_code') === 'RUT' ? [] : Array.from({ length: 18 }, (_, i) => ({ verse: i + 1, text: `[${t}] А тепер ось Боаз, наш родич, що була ти з його служницями, ось він цієї ночі буде віяти ячмінь на току.` })).filter(v => u.searchParams.getAll('verse').every(x => { const [o, n] = x.split('.'); return o === 'gte' ? v.verse >= +n : v.verse <= +n; })) });
@@ -63,11 +63,14 @@ const song = n => ({ id: id(n), title: 'Пісня ' + n, author: null, credit_l
   await cmd({ cmd: 'scripture', ref: 'Рут 3:2' }); await on(/\[UBIO\] А тепер/, 'the verse'); await big('.scr-t', 'a verse'); await snapTv('t1-verse');
   await tv.evaluate(() => { window.__S.prefs.ts = undefined; }); for (const d of [1, -1, -1, 1]) await cmd({ cmd: 'size', d }); await big('.scr-t', 'a verse after A+ and A−');
   // 2. the translation: in sight on the phone, changes the verse on the screen, never an empty page, kept after a restart
-  await ph.goto(`http://127.0.0.1:${srv.address().port}/?k=123456`); await ph.waitForSelector('.trs'); ok(await ph.locator('.trs .chip').count() === 10, 'not every translation is offered'); ok(await ph.textContent('.trs .cur') === 'Огієнко', 'the current translation'); await ph.locator('.trs').scrollIntoViewIfNeeded(); await snap('p1-translations');
-  slow = 600; const seen = []; await ph.tap('.trs .chip:text-is("Хоменко")'); for (let i = 0; i < 12; i++) { seen.push(await main()); await tv.waitForTimeout(100); } slow = 0;
+  await ph.goto(`http://127.0.0.1:${srv.address().port}/?k=123456`); await ph.waitForSelector('#trb'); ok(/Огієнко/.test(await ph.textContent('#trb')), 'the current translation'); await ph.locator('#trb').scrollIntoViewIfNeeded(); await snap('p1-translations');
+  const pick = async n => { await ph.tap('#trb'); await ph.waitForSelector('.sheet.low .trs'); await ph.waitForTimeout(350); await ph.tap('.trs button:has(span:text-matches("^' + n.replace(/[()]/g, '.') + '"))'); }, onRow = n => ph.waitForFunction(x => { const e = document.querySelector('#trb b'); return e && e.textContent === x; }, n, { timeout: 4000 }).catch(() => fail.push('the phone does not show the new translation: ' + n));
+  await ph.tap('#trb'); await ph.waitForSelector('.sheet.low .trs'); ok(await ph.locator('.trs button').count() === 10, 'not every translation is offered'); ok(/КулішКуліш, Нечуй-Левицький, Пулюй \(1903\)/.test(await ph.textContent('.trs')), 'the full name of a translation is cut'); ok(/Огієнко/.test(await ph.textContent('.trs .cur')) && /1962/.test(await ph.textContent('.trs .cur')), 'the current one is not marked'); await snap('p1b-list');
+  await ph.tap('[data-p="close"]'); await ph.waitForTimeout(400); ok(await ph.evaluate(() => document.activeElement && document.activeElement.id) === 'trb', 'the focus does not come back');
+  slow = 600; const seen = []; await pick('Хоменко'); for (let i = 0; i < 12; i++) { seen.push(await main()); await tv.waitForTimeout(100); } slow = 0;
   await on(/\[HOM\].*/, 'the verse in the new translation'); ok(seen.every(t => /\[(UBIO|HOM)\]/.test(t)), 'an empty page while the translation changed'); await big('.scr-t', 'a verse in another translation');
-  await ph.waitForFunction(() => (document.querySelector('.trs .cur') || {}).textContent === 'Хоменко', null, { timeout: 4000 }).catch(() => fail.push('the phone does not mark the new translation'));
-  await ph.tap('#pick'); await ph.waitForSelector('.sheet .trs'); await snap('p2-picker'); await ph.tap('.sheet .trs .chip:text-is("Турконяк LXX")'); await on(/\[UTT\]/, 'translation from the picker');
+  await onRow('Хоменко');
+  await ph.tap('#pick'); await ph.waitForSelector('.sheet .trh'); await ph.waitForTimeout(400); await snap('p2-picker'); await ph.tap('.trh'); await ph.waitForSelector('.sheet .trs'); await ph.tap('[data-p="back"]'); await ph.waitForSelector('.sheet .cell'); await ph.tap('.trh'); await ph.waitForSelector('.sheet .trs'); await snap('p2b-list'); await ph.tap('.trs button:has(span:text-matches("^Турконяк LXX"))'); await on(/\[UTT\]/, 'translation from the picker');
   await ph.waitForTimeout(500); ok(await ph.locator('.sheet .cell').count() >= 18, 'the verses of the picker are gone'); await ph.tap('[data-p="v5"]'); await on(/5\[UTT\]/, 'a verse after the change');
   await cmd({ cmd: 'tr', id: 'NOPE' }); ok((await st()).trid === 'UTT', 'an unknown translation'); await cmd({ cmd: 'tr', id: 'HOM' }); await cmd({ cmd: 'tr', id: 'GYZ' }); await on(/\[GYZ\]/, 'two quick changes'); ok((await st()).trid === 'GYZ', 'the last choice wins');
   await cmd({ cmd: 'hall' }); await cmd({ cmd: 'tr', id: 'UTT' }); ok((await st()).tr === 'Турконяк LXX', 'a change with no verse on');

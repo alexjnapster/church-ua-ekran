@@ -2006,7 +2006,7 @@
       var rows = x.status === 200 ? parse(x) : null; if (!Array.isArray(rows) || !rows.length) return;
       var list = rows.filter(function (t) { return t.language === "uk" || t.language === "ru"; }).slice(0, 12);
       var def = (rows.filter(function (t) { return t.is_default; })[0] || list[0] || rows[0]).id;
-      store.set("bibletr", { def: def, list: list.map(function (t) { return [t.id, t.short_name || t.name]; }) });
+      store.set("bibletr", { def: def, list: list.map(function (t) { return [t.id, t.short_name || t.name, t.name || ""]; }) });
       if (S.screen === "settings") renderSettings();
     });
   }
@@ -2015,7 +2015,7 @@
   var trWant = "";
   function trList() { return (store.get("bibletr") || {}).list || []; }
   var trAsked = 0;
-  function trOffer() { var l = trList(); if (!l.length && Date.now() - trAsked > 30000) { trAsked = Date.now(); loadTranslations(); } return l; }
+  function trOffer() { var l = trList(); if (Date.now() - trAsked > (l.length && l[0].length > 2 ? 86400000 : 30000)) { trAsked = Date.now(); loadTranslations(); } return l; }
   function setTr(id) {
     if (id === trId() || !trList().some(function (x) { return x[0] === id; })) { trWant = ""; return; }
     trWant = id;
