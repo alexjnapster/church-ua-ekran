@@ -12,6 +12,8 @@
  *     and the same signal; then the screen says «Відбій тривоги». A missing row, an empty answer (fresh or
  *     not), a neighbouring raion, partial / stale / unavailable data, a restart or a change of source is never
  *     an end: the last confirmed alert stays, marked «Дані не оновлюються».
+ *  KIOSK-ALERTS-HELD-06 (24 Dec 2026): an alert taken from the public source while Church UA did not answer is held after it
+ *  answers again. Then app.js keeps asking the public source too, and its own all-clear (HELD-04 rule) ends it.
  *  4. When there is no trustworthy state and no alert, the screen says «Дані про тривоги недоступні».
  *  KIOSK-ALERTS-HELD-02 (18 Dec 2026): an alert held while fresh, complete data no longer lists it says
  *  «Чекаємо на офіційний відбій» (the data does update); «Дані не оновлюються» only when it really does not. An alert
@@ -179,6 +181,12 @@
 
   function hhmm(ms) { var d = new Date(ms); return (d.getHours() < 10 ? "0" : "") + d.getHours() + ":" + (d.getMinutes() < 10 ? "0" : "") + d.getMinutes(); }
 
+  // KIOSK-ALERTS-DATE-01: an alert that began on another day says so («23.12, 14:03»), or an old one looks like today's
+  function began(ms, now) {
+    var a = new Date(ms), b = new Date(now);
+    return (a.toDateString() === b.toDateString() ? "" : a.getDate() + "." + (a.getMonth() < 9 ? "0" : "") + (a.getMonth() + 1) + ", ") + hhmm(ms);
+  }
+
   /*
    * view(state, now) → what to draw, or null. { tone: "red" | "yellow" | "ok" | "grey", title, place, since,
    * source, lines: [{ cls, text }] }. The shelter line is always first for a declared alert.
@@ -200,7 +208,7 @@
       if (dur || st.raion) lines.push({ cls: "when", text: [raionShort(st.raion), dur ? "триває " + dur : ""].filter(Boolean).join(" · ") });
       if (st.unavailable) lines.push({ cls: "stale", text: "Дані не оновлюються · сигнал не скасовано" });
       else if (st.awaiting) lines.push({ cls: "stale", text: "Чекаємо на офіційний відбій" });
-      return { tone: "red", title: KIND[st.type] || KIND.air_raid, place: st.place || "", since: st.since ? hhmm(st.since) : "",
+      return { tone: "red", title: KIND[st.type] || KIND.air_raid, place: st.place || "", since: st.since ? began(st.since, now) : "",
         source: st.src === "ain" ? "Дані: alerts.in.ua" : "", lines: lines };
     }
     if (st.endedAt && now - st.endedAt < ENDED_MS) {
@@ -212,7 +220,7 @@
       var wd = lasting(st.warn.since, now);
       if (wd || st.warn.raion) wl.push({ cls: "when", text: [raionShort(st.warn.raion), wd ? "триває " + wd : ""].filter(Boolean).join(" · ") });
       if (st.unavailable) wl.push({ cls: "stale", text: "Дані не оновлюються" });
-      return { tone: "yellow", title: "Попередження · жовтий рівень", place: st.warn.place || "", since: st.warn.since ? hhmm(st.warn.since) : "", source: "Дані: alerts.in.ua", lines: wl };
+      return { tone: "yellow", title: "Попередження · жовтий рівень", place: st.warn.place || "", since: st.warn.since ? began(st.warn.since, now) : "", source: "Дані: alerts.in.ua", lines: wl };
     }
     if (st.unavailable) {
       return { tone: "grey", title: "Дані про тривоги недоступні", place: "Стежте за офіційними сповіщеннями", since: "", source: "", lines: [] };
@@ -220,5 +228,5 @@
     return null;
   }
 
-  return { next: next, restore: restore, view: view, heldParam: heldParam, KIND: KIND, THREAT: THREAT, SHELTER: SHELTER, ENDED_MS: ENDED_MS };
+  return { next: next, restore: restore, view: view, heldParam: heldParam, began: began, KIND: KIND, THREAT: THREAT, SHELTER: SHELTER, ENDED_MS: ENDED_MS };
 });

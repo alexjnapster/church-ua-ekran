@@ -496,7 +496,8 @@ body.dim .alert, body.dim .toast { opacity: .5; }
 body.dim #main, body.dim .bg { display: none; }
 
 /* ---------- settings values, remote ---------- */
-.row .val { font-size: 26px; font-weight: 700; color: var(--gold2); white-space: nowrap; margin-left: 24px; }
+.row > span { flex: 1 1 auto; min-width: 0; }
+.row .val { flex: none; max-width: 58%; text-align: right; font-size: 26px; font-weight: 700; color: var(--gold2); margin-left: 24px; }
 .kv b.pin { font-size: 40px; letter-spacing: .18em; color: var(--gold2); font-variant-numeric: tabular-nums; }
 
 /* ---------- big print, high contrast ---------- */
@@ -1410,3 +1411,5 @@ html.msx body.quiet:not(.s-song):not(.s-live) .foot .hint { opacity: .6; }
 .dock { bottom: 42px; flex-direction: column; align-items: center; }
 .dock-h { display: flex; align-items: center; margin-top: 12px; padding: 6px 22px 6px 12px; border-radius: 28px; background: rgba(10,14,28,.92); color: rgba(255,255,255,.86); font-size: 22px; font-weight: 600; }
 .dock-h .key { margin: 0 12px 0 0; color: #fff; }
+/* a switched-off toggle needs its track in the light hall too */
+body.day .tog:not(.on) { background: rgba(60,45,20,.22); }

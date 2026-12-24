@@ -19,7 +19,7 @@ window.DEMO = (function () {
     var start = phase === "final" ? t + 4 * 60000 + 21000 : phase === "before" ? t + 12 * 60000 + 34000 : phase === "during" ? t - 27 * 60000 : phase === "supper" ? t - 55 * 60000 : phase === "offering" ? t - 69 * 60000 : phase === "after" ? t - 100 * 60000 : at(t, (7 - new Date(t).getDay()) % 7 || 7, 10, 0);
     return {
       v: 1, generated_at: iso(t),
-      screen: { name: "Головний зал", room: "Головний зал · вул. Січеславська, 12", tiles: ["order_of_service", "next_week", "events", "announcements", "urgent", "verse", "giving", "birthdays", "prayers", "newcomer"], black: false, tv_size_in: 65, farthest_row_m: 14, night_sleep: { enabled: true, from: "23:00", to: "06:00" }, look: null },
+      screen: { name: "Головний зал", room: "Головний зал · вул. Січеславська, 12", tiles: ["order_of_service", "next_week", "events", "announcements", "urgent", "verse", "giving", "birthdays", "prayers", "newcomer"], black: false, tv_size_in: 65, farthest_row_m: 14, night_sleep: { enabled: true, from: "23:00", to: "06:00" }, look: { kiosk: { ts: iso(t) } } },
       congregation: { name: "Церква Христова · Дніпро", slug: "dnipro", logo_url: null, accent_color: (/[?&]accent=([0-9a-f]{6})/i.exec(location.search) || [0, "7c9cff"])[1].replace(/^/, "#"), language: "uk", timezone: "Europe/Kyiv" },
       order_of_service: {
         title: "Недільне служіння", starts_at: iso(start), is_live: phase === "during" || phase === "supper" || phase === "offering", communion: true,

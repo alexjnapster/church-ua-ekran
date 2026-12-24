@@ -24,7 +24,7 @@ const service = c => { let moved, reason;
   tv.on('pageerror', e => fail.push('TV: ' + e.message));
   await tv.route('**/rest/v1/**', async r => {
     const q = r.request(), u = new URL(q.url()); if (q.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: H });
-    if (u.pathname.endsWith('/bible_verses')) return r.fulfill({ headers: H, json: [{ verse: 1, text: 'Вірш.' }] });
+    if (u.pathname.endsWith('/bible_verses')) return r.fulfill({ headers: H, json: [{ verse: +(/verse=gte\.(\d+)/.exec(u.search) || [0, 1])[1], text: 'Вірш.' }] });
     const fn = u.pathname.split('/').pop();
     if (fn === 'touch_screen') return r.fulfill({ headers: H, json: { status: 'active' } });
     if (fn === 'get_screen_feed') return r.fulfill({ headers: H, json: { status: 'active', feed: await tv.evaluate(on => { const f = window.DEMO.feed(Date.now(), 'weekday'); f.screen.look = Object.assign({}, f.screen.look, { kiosk: { service: on } }); return f; }, allow) } });
@@ -72,7 +72,7 @@ const service = c => { let moved, reason;
   await ph.tap('#svc'); await ph.waitForSelector('[data-p="s4"]'); await snap('v2-list');
   await ph.tap('[data-p="s0"]'); await at(0, 0, 'start from the first item'); await hall('Рядок 0\\.1', 'the hall does not show the song'); await shows('Служіння триває', 'the phone does not show the service'); await ph.waitForTimeout(1500); await snap('v3-song');
   // four quick taps are four steps
-  for (let i = 0; i < 4; i++) await ph.tap('.big.pri'); await at(2, 0, 'four quick taps'); await hall('Івана 3:16', 'the hall does not show the verse');
+  for (let i = 0; i < 4; i++) await ph.tap('.big.pri'); await at(2, 0, 'four quick taps'); await hall('Івана 3:16.*Вірш', 'the hall does not show the verse');
   await ph.waitForTimeout(1300); await ph.tap('.big >> nth=0'); await at(1, 0, 'one back'); await ph.waitForTimeout(1300); await ph.tap('.big >> nth=0'); await at(0, 2, 'back to the last verse of the song'); await hall('Рядок 0\\.3', 'the hall is not on the last verse');
   await ph.waitForTimeout(1300); await ph.tap('.pip >> nth=1'); await at(0, 1, 'a verse by its number');
   // covers and a song of this screen: the service stays where it was

@@ -628,7 +628,7 @@
     var sub = f ? (f.screen.room || f.screen.name || "") : "Екран для залу";
     var offline = S.phase === "active" && !S.demo ? ((S.offline && Date.now() - (S.lastOk || 0) > 150000) || (S.lastOk && Date.now() - S.lastOk > Math.max(3 * 60000, 2 * feedInterval() + 30000))) : S.offline;
     // away from the hall the alert is one quiet line under the clock instead of a pill over the page
-    var alertD = AL && AL.on && AL.level !== "yellow" && S.phase === "active" && (S.screen !== "hall" || S.menu || document.body.classList.contains("calm")) ? '<span class="net-d al"><i></i>' + esc(ALERT_KIND[AL.type] || "Повітряна тривога") + (AL.since ? " · з " + esc(hhmm(AL.since)) : "") + " · в укриття</span>" : "";
+    var alertD = AL && AL.on && AL.level !== "yellow" && S.phase === "active" && (S.screen !== "hall" || S.menu || document.body.classList.contains("calm")) ? '<span class="net-d al"><i></i>' + esc(ALERT_KIND[AL.type] || "Повітряна тривога") + (AL.since ? " · з " + (dayKey(AL.since) === dayKey(now()) ? "" : esc(ALS.began(AL.since, now()).split(" ")[0]) + " ") + esc(hhmm(AL.since)) : "") + " · в укриття</span>" : "";
     var net = "", netD = alertD || (offline ? '<span class="net-d"><i></i>' + (S.serverOnly ? "Church UA не відповідає" : "Без інтернету") + ' · збережене ' + esc(savedWhen(S.feedAt || S.lastOk || t, t)) + "</span>" : "");
     var demo = S.demo ? '<div class="demo-pill">ДЕМО</div>' : "";
     var sl = streamLive(); if (sl && streamPref() !== "off" && S.phase === "active" && !document.body.classList.contains("s-song")) demo += '<div class="live-pill"><i></i>Наживо на YouTube</div>';
@@ -831,7 +831,10 @@
   var slideSeq = 0;
   var PAR = 0;
   function showSlide(html, key, force) {
-    var main = $("main"), cur = main.querySelector(".slide.on");
+    // KIOSK-SLIDE-RACE-01: the page that counts is the newest one, also in the two frames before it fades in. Looking only at the page already
+    // visible put a second page of the same verse on top, and when the text came in just then, the empty one stayed on the screen.
+    var main = $("main"), all = main.querySelectorAll(".slide"), cur = all.length ? all[all.length - 1] : null;
+    if (cur && cur.classList.contains("off")) cur = main.querySelector(".slide.on");
     if (cur && cur.getAttribute("data-k") === key && !force) return;
     // the same page with the same words is never drawn again: a feed refresh must not make a verse or a song blink
     if (cur && cur.getAttribute("data-k") === key) { if (cur.__html !== html) cur.innerHTML = cur.__html = html; fitText(cur); return; }
@@ -860,7 +863,7 @@
       if (limW && rw) limW = Math.min(limW, rw - 24);
       var portraitWrap = /\blyr\b/.test(el.className) && rw && rh && rw < rh; if (portraitWrap) limW = rw + 1;
       if (rh && el.getAttribute("data-h")) limH = rw < rh ? rh * 0.7 : Math.min(limH, rh * 0.82);
-      var s = Math.round(max * (1 + 0.1 * (S.prefs.ts || 0)) * (S.prefs.big ? 1.12 : 1));
+      var s = Math.round(max * (1 + 0.1 * (+S.prefs.ts || 0)) * (S.prefs.big ? 1.12 : 1));
       if (/\b(lyr|scr-t)\b/.test(el.className)) { var need = rowFloor(); if (need > s) s = Math.min(need, Math.round(max * 1.35)); }
       // lyrics keep their own line breaks while they can: the size is the largest at which every line fits
       var keep = /\blyr\b/.test(el.className) && !(rw && rh && rw < rh);
@@ -1475,7 +1478,7 @@
   }
   function textSize(d) {
     if (S.screen === "song") { SONG.size = clamp(SONG.size + d, -3, 4); S.prefs.songSize = SONG.size; savePrefs(); renderSong(); return; }
-    S.prefs.ts = clamp((S.prefs.ts || 0) + d, -2, 2); savePrefs();
+    S.prefs.ts = clamp((+S.prefs.ts || 0) + d, -2, 2); savePrefs();
     var on = $("main").querySelector(".slide.on"); if (on) fitText(on);
     toast("Розмір тексту " + (S.prefs.ts > 0 ? "+" : "") + S.prefs.ts);
   }
@@ -1655,7 +1658,7 @@
       // held: the alert on screen, so the server can look up its official end
       http("GET", ORIGIN + "/api/public/v1/screen-alerts?v=2&oblast=" + encodeURIComponent(c[4]) + (held ? "&held=" + encodeURIComponent(held) : ""), { Authorization: "Screen " + S.token, Accept: "application/json" }).then(function (r) {
         var b = r.status === 200 ? parse(r) : null;
-        if (isObj(b) && (b.status === "ok" || b.status === "stale") && Array.isArray(b.alerts)) { applyAlertList(b, c); later("alert", pollAlert, 30000); return; }
+        if (isObj(b) && (b.status === "ok" || b.status === "stale") && Array.isArray(b.alerts)) { applyAlertList(b, c); publicEnd(c); later("alert", pollAlert, 30000); return; }
         // no token in Church UA, an older Church UA, or the service is down: the public source, and ask again later
         // a passing failure (no network, the service down) asks again in 3 min; anything else (off, 404, an HTML page
         // or 406 from a Church UA without this route, a refused token) in 30 min
@@ -1665,6 +1668,17 @@
       return;
     }
     pollPublicAlert(c);
+  }
+  // KIOSK-ALERTS-HELD-06: an alert that came from the public source (Church UA did not answer then) and that Church UA's data does not list
+  // is held until an official end. The source that raised it is asked for its own all-clear; anything else it says changes nothing.
+  function publicEnd(c) {
+    if (!(AL.on && AL.awaiting && AL.src === "public" && !AL.uid)) return;
+    var id = AL.since;
+    http("GET", "https://ubilling.net.ua/aerialalerts/", { Accept: "application/json" }).then(function (r) {
+      var b = r.status === 200 ? parse(r) : null, row = b && isObj(b.states) ? b.states[c[4]] : null;
+      var since = isObj(row) && row.alertnow === false ? Date.parse(String(row.changed || "").replace(" ", "T") + "+02:00") : NaN;
+      if (isFinite(since) && AL.on && AL.awaiting && AL.src === "public" && !AL.uid && AL.since === id) setAlert({ kind: "public", on: false, since: since }, c);
+    });
   }
   function pollPublicAlert(c) {
     http("GET", "https://ubilling.net.ua/aerialalerts/", { Accept: "application/json" }).then(function (r) {
@@ -1996,6 +2010,24 @@
       if (S.screen === "settings") renderSettings();
     });
   }
+  // KIOSK-BIBLE-TR-01: the translation from the phone, kept on this screen. The passage on the screen changes at once, when the
+  // chapter in the new translation is here: until then the old text stays, never an empty page.
+  var trWant = "";
+  function trList() { return (store.get("bibletr") || {}).list || []; }
+  var trAsked = 0;
+  function trOffer() { var l = trList(); if (!l.length && Date.now() - trAsked > 30000) { trAsked = Date.now(); loadTranslations(); } return l; }
+  function setTr(id) {
+    if (id === trId() || !trList().some(function (x) { return x[0] === id; })) { trWant = ""; return; }
+    trWant = id;
+    var old = S.prefs.bible, set = false, r = parseRef(wordNow()), fin = function () {
+      set = true; if (trWant !== id) return;
+      trWant = ""; S.prefs.bible = id; savePrefs(); SCR.page = 0; H.sig = ""; if (S.pick) S.pick = null;
+      if (S.screen === "hall") renderHall(true); else if (S.screen === "settings") renderSettings(); else if (S.screen === "bible") renderBible(true);
+      toast("Переклад: " + trName());
+    };
+    if (!r) { fin(); return; }
+    S.prefs.bible = id; chapterGet(r.book, r.chapter, fin); if (!set) S.prefs.bible = old;
+  }
   function trName() { var l = (store.get("bibletr") || {}).list || [], id = trId(); for (var i = 0; i < l.length; i++) if (l[i][0] === id) return l[i][1]; return id === "UBIO" ? "Огієнко" : id; }
   // verses → pages that stay readable from the back row
   function scripturePages(verses, limit) {
@@ -2194,7 +2226,7 @@
         var wp = wordPreview(sr); out.scripture.cur = wp.cur; out.scripture.nx = wp.next;
       }
     }
-    out.tr = trName(); out.title = nowTitle();
+    out.tr = trName(); out.trid = trWant || trId(); out.trs = trOffer(); var mb = myBook(); if (mb) out.book = { id: mb.id, title: mb.title }; out.title = nowTitle();
     if (S.pick && Date.now() - S.pick.at < 300000) out.pick = S.pick;
     if (S.sendBooks) { S.sendBooks = false; out.books = BK.books; }
     out.sermon = sermonRef(f);
@@ -2223,17 +2255,18 @@
   function normWords(x) { return String(x || "").toLowerCase().replace(/[’ʼ'`]/g, "").replace(/[^a-zа-яєіїґёыэъ0-9]+/g, " ").trim(); }
   // a Latin i typed inside a Cyrillic word (a common slip on phone keyboards) counts as і
   function songNorm(x) { return normWords(String(x || "").replace(/([а-яєіїґА-ЯЄІЇҐ])[iI]/g, "$1і").replace(/[iI]([а-яєіїґА-ЯЄІЇҐ])/g, "і$1")).replace(/[ґїіыэєёъ]/g, function (c) { return FOLD[c]; }); }
-  function findSongs(q) {
+  // `pref`: the songbook this phone has chosen; the same number or words found there come first
+  function findSongs(q, pref) {
     loadSongsCache();
     var nq = songNorm(q);
     if (/^\d{1,4}$/.test(nq)) {
       var byNo = [], bk0 = books();
-      for (var b0 = 0; b0 < bk0.length; b0++) for (var j0 = 0; j0 < bk0[b0].songs.length; j0++) { var s0 = bk0[b0].songs[j0]; if (String(s0.number || "").indexOf(nq) === 0) byNo.push({ id: s0.id, no: s0.number, title: s0.title, line: firstLine(s0.id), book: bk0[b0].title }); }
-      byNo.sort(function (a, b) { return String(a.no).length - String(b.no).length || a.no - b.no; });
-      return byNo.slice(0, 8);
+      for (var b0 = 0; b0 < bk0.length; b0++) for (var j0 = 0; j0 < bk0[b0].songs.length; j0++) { var s0 = bk0[b0].songs[j0]; if (String(s0.number || "").indexOf(nq) === 0) byNo.push({ id: s0.id, no: s0.number, title: s0.title, line: firstLine(s0.id), book: bk0[b0].title, o: bk0[b0].id === pref ? 0 : 1 }); }
+      byNo.sort(function (a, b) { return String(a.no).length - String(b.no).length || a.no - b.no || a.o - b.o; });
+      return byNo.slice(0, 8).map(function (x) { delete x.o; return x; });
     }
     if (nq.length < 2) return [];
-    var words = nq.split(" "), seen = {}, out = [], bk = books();
+    var words = nq.split(" "), seen = {}, out = [], bk = books().slice().sort(function (a, b) { return (a.id === pref ? 0 : 1) - (b.id === pref ? 0 : 1); });
     for (var b = 0; b < bk.length; b++) for (var j = 0; j < bk[b].songs.length; j++) {
       var m = bk[b].songs[j]; if (seen[m.id]) continue;
       var sb = songBlob(m), t = sb.t, body = sb.b;
@@ -2273,12 +2306,12 @@
     else if (c.cmd === "stanza" && S.screen === "song") { SONG.i = clamp(+c.i || 0, 0, Math.max(0, (SONG.n || 1) - 1)); renderSong(); }
     else if (c.cmd === "sound") ytSound(!S.ytSound);
     else if (c.cmd === "presfull") { S.prefs.presFull = !S.prefs.presFull; savePrefs(); if (S.screen === "hall") renderHall(true); toast(S.prefs.presFull ? "Слайди на весь екран" : "Слайди із заголовком"); }
-    else if (c.cmd === "find") { S.found = { q: String(c.q || "").slice(0, 40), at: Date.now(), list: findSongs(String(c.q || "")) }; }
+    else if (c.cmd === "find") { S.found = { q: String(c.q || "").slice(0, 40), at: Date.now(), list: findSongs(String(c.q || ""), c.b) }; }
     else if (c.cmd === "song") {
       loadSongsCache();
       var hit = null, no = String(c.no || "").trim();
       if (c.id) hit = { id: String(c.id) };
-      else { S.quick = { typed: no }; hit = quickMatch(); S.quick = null; }
+      else { hit = c.b ? colRows(String(c.b)).filter(function (x) { return String(x.number) === no; })[0] : null; if (!hit) { S.quick = { typed: no }; hit = quickMatch(); S.quick = null; } }
       if (hit) { closeMenu(true); SB.list = currentList(); openSong(hit.id, c.plan || null); } else toast("Пісні № " + no + " немає у збірнику");
     } else if (c.cmd === "cover") { if (S.screen !== "hall" && S.screen !== "song") go("hall"); setCoverTo(String(c.c || "auto")); }
     else if (c.cmd === "annrotate") annRotate(!!c.on);
@@ -2295,8 +2328,9 @@
     else if (c.cmd === "svitem") svItem(c.id);
     // back to the service: whatever this screen put over it goes away, Church UA's «Чорний» or logo too
     else if (c.cmd === "svback") { S.returnSong = null; S.held = null; closeMenu(true); if (S.screen !== "hall") go("hall"); if (S.cover) setCoverTo("auto", true); var sb = svLed(); if (sb && sb.mode !== "live") svSend({ type: "mode", mode: "live" }); }
-    else if (c.cmd === "lists") S.sendLists = true;
-    else if (c.cmd === "list") S.sendList = String(c.b || "");
+    else if (c.cmd === "lists") { S.sendLists = true; if (c.b) S.sendList = String(c.b); }
+    else if (c.cmd === "tr") setTr(String(c.id || ""));
+    else if (c.cmd === "list") { S.sendList = String(c.b || ""); if (c.keep) setMyBook(S.sendList); }
     else if (c.cmd === "play") {
       loadSongsCache(); var pc = colOf(String(c.b || ""), String(c.id || ""), +c.pos);
       if (pc) { closeMenu(true); S.cover = null; openSong(pc.ids[pc.pos], null, pc); } else toast("Цієї пісні вже немає у збірнику");
@@ -2585,7 +2619,21 @@
       return next();
     }, function () { S.songs.sync = "fail"; shown(); return false; });
   }
-  function books() { return S.songs.index ? S.songs.index.songbooks.filter(function (b) { return b.songs && b.songs.length; }) : []; }
+  // KIOSK-SONG-ORDER-01: songs go by their number, the ones without a number after them as Church UA lists them (its own rule
+  // for songbooks with printed numbers, compareExplicit). Sorted once per index.
+  var BKS = { of: null, list: [] };
+  function books() {
+    var idx = S.songs.index; if (!idx) return [];
+    if (BKS.of !== idx) {
+      BKS = { of: idx, list: idx.songbooks.filter(function (b) { return b.songs && b.songs.length; }).map(function (b) {
+        var c = {}, k; for (k in b) c[k] = b[k];
+        c.songs = b.songs.map(function (x, i) { var n = x.number == null ? NaN : parseInt(x.number, 10); return { x: x, i: i, n: isNaN(n) ? Infinity : n }; })
+          .sort(function (p, q) { return p.n === q.n ? p.i - q.i : p.n < q.n ? -1 : 1; }).map(function (o) { return o.x; });
+        return c;
+      }) };
+    }
+    return BKS.list;
+  }
   function todaySet() {
     var idx = S.songs.index; if (!idx || !idx.sets) return null; var k = dayKey(now());
     var s = idx.sets.filter(function (x) { return x.scheduled_date === k; })[0] || null;
@@ -2678,6 +2726,14 @@
     var first = set.items.slice().sort(function (a, b) { return a.position - b.position; })[0], m = first && findSong(first.song_id);
     return m ? '<button class="sb-go f" data-act="startset"><span>▶ Почати служіння</span><b>' + (m.number != null ? "№ " + esc(m.number) + " · " : "") + esc(sc(m.title)) + "</b></button>" : "";
   }
+  // KIOSK-MY-BOOK-01: the main songbook of this screen, one choice for the TV's settings and every phone remote. Looking into another
+  // songbook on the TV (a tab opens as the focus passes over it) does not change it.
+  function myBook() { var id = S.prefs.songbook; if (!id) return null; loadSongsCache(); return books().filter(function (b) { return b.id === id; })[0] || null; }
+  function setMyBook(id) {
+    loadSongsCache(); var b = books().filter(function (x) { return x.id === id; })[0]; if (!b) return;
+    S.prefs.songbook = b.id; savePrefs(); S.songs.book = b.id; store.set("book", b.id);
+    if (S.screen === "settings") renderSettings();
+  }
   function setBook(id) { S.songs.book = id; S.songs.typed = ""; SB.top = 0; S.songs.chosenAt = Date.now(); if (id !== "today" && id !== "often" && id !== "recent" && String(id).indexOf("set:") !== 0) store.set("book", id); }
   function renderSongs(fast) {
     var main0 = $("main"), sl = main0.querySelector('.slide[data-k="songs"]');
@@ -2695,6 +2751,7 @@
       return;
     }
     loadSongsCache();
+    if (!todaySet() && !(S.songs.chosenAt && Date.now() - S.songs.chosenAt < 30 * 60000) && myBook()) S.songs.book = myBook().id;
     if (todaySet() && S.songs.book !== "today" && !(S.songs.chosenAt && Date.now() - S.songs.chosenAt < 30 * 60000)) { S.songs.book = "today"; prefetchSongs(todaySet().items.map(function (x) { return x.song_id; })); }
     setH($("foot"), '<div class="dots"></div><div class="hint"><span class="key">0–9</span>Номер<span class="key">OK</span>Відкрити<span class="key">BACK</span>' + (S.songs.typed ? "Стерти" : "Назад") + '</div>');
     var bk = books(), typed = S.songs.typed, list = currentList(), set = todaySet();
@@ -2905,8 +2962,11 @@
 
   // ------------------------------------------------------------------ settings from Church UA (screens.settings.look.kiosk)
   // A manager sets these per screen in Church UA; they win over the TV's own menu. restart_at restarts the app once.
-  var REMOTE_KEYS = ["theme", "lyricFont", "start", "layout", "role", "big", "calm", "autosleep", "weekgive", "stream", "celebrations", "lobby", "motion", "presFull", "givebar", "alerts", "city", "bible", "overscan", "ts", "alertRegion", "tz", "light"];
+  var REMOTE_KEYS = ["theme", "lyricFont", "start", "layout", "role", "big", "calm", "autosleep", "weekgive", "stream", "celebrations", "lobby", "motion", "presFull", "givebar", "alerts", "city", "bible", "overscan", "alertRegion", "tz", "light"];
   function kioskRemote() { var f = S.feed, l = f && f.screen && f.screen.look; return l && isObj(l.kiosk) ? l.kiosk : null; }
+  // KIOSK-TEXT-SIZE-01: `ts` in look.kiosk is the time Church UA saved the settings, not our text size of the same name. Taken for
+  // the size it left every fitted line (verses, songs, titles) at the browser's 16 px. A size kept wrong by an older version goes too.
+  if (S.prefs.ts != null && typeof S.prefs.ts !== "number") { delete S.prefs.ts; savePrefs(); }
   function applyRemoteSettings(f) {
     var l = f && f.screen && f.screen.look, k = l && isObj(l.kiosk) ? l.kiosk : null; if (!k) return;
     var changed = false;
@@ -3021,15 +3081,40 @@
       togRow("big", "Великий шрифт і контраст", "Для старших братів і сестер", !!S.prefs.big) +
       cycRow("overscan", "Поля екрана", "Якщо краї обрізані на цьому телевізорі", (S.prefs.overscan || 0) + "%") +
       cycRow("bible", "Переклад Біблії", "Для Писання на екрані" + (trs ? "" : " · список з’явиться з інтернетом"), trName()) +
+      (books().length > 1 ? cycRow("songbook", "Основний збірник", "Перший тут і на пульті", myBook() ? myBook().title : "Не вибрано") : "") +
       '<button class="row f" data-act="go" data-arg="remote"><span>Пульт з телефону<small>Код для телефону ведучого пісні</small></span><b class="val">›</b></button></div>';
     var di = col1.indexOf('<div class="card glass"><h4>Дії</h4>');
     col2 += col1.slice(di); col1 = col1b + col1.slice(0, di);
-    var keep = focusedKey();
-    $("main").innerHTML = '<div class="slide on scroll" data-k="settings"><div class="set"><div class="set-col">' + col1 + '</div><div class="set-col">' + col2 + "</div></div></div>";
+    // KIOSK-SET-STILL-01: a changed value is written into the page that is already there. Drawing the page anew threw it back to the top
+    // and rolled it down to the row again: every press of OK made the whole page jump.
+    var html = '<div class="slide on scroll" data-k="settings"><div class="set"><div class="set-col">' + col1 + '</div><div class="set-col">' + col2 + "</div></div></div>";
+    var was = $("main").firstElementChild, fresh = document.createElement("div"); fresh.innerHTML = html;
+    if (was && was.getAttribute("data-k") === "settings" && $("main").children.length === 1 && sameTree(was, fresh.firstElementChild)) return;
+    var keep = focusedKey(), top = was && was.getAttribute("data-k") === "settings" ? was.scrollTop : 0;
+    $("main").innerHTML = html;
+    if (top) $("main").firstElementChild.scrollTop = top;
     if (!restoreFocus(keep)) focusFirst();
   }
 
-  function cycRow(k, t, sub, val) { return '<button class="row f" data-act="cycle" data-arg="' + k + '"><span>' + esc(t) + "<small>" + esc(sub) + '</small></span><b class="val">' + esc(val) + " ›</b></button>"; }
+  // brings `a` (on the screen) to `b` (just built) without replacing a single element; false when the two are not the same shape
+  function sameShape(a, b) {
+    if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName || a.childNodes.length !== b.childNodes.length) return false;
+    if (a.nodeType === 1 && (a.getAttribute("data-act") !== b.getAttribute("data-act") || a.getAttribute("data-arg") !== b.getAttribute("data-arg"))) return false;
+    for (var i = 0; i < a.childNodes.length; i++) if (!sameShape(a.childNodes[i], b.childNodes[i])) return false;
+    return true;
+  }
+  function sameTree(a, b) {
+    if (!sameShape(a, b)) return false;
+    (function walk(x, y) {
+      if (x.nodeType === 3) { if (x.nodeValue !== y.nodeValue) x.nodeValue = y.nodeValue; return; }
+      if (x.nodeType !== 1) return;
+      var c = String(y.getAttribute("class") || "") + (/(^| )focus( |$)/.test(x.getAttribute("class") || "") ? " focus" : ""); if (c !== (x.getAttribute("class") || "")) x.setAttribute("class", c);
+      var st = y.getAttribute("style"); if (st != null && st !== x.getAttribute("style")) x.setAttribute("style", st);
+      for (var i = 0; i < x.childNodes.length; i++) walk(x.childNodes[i], y.childNodes[i]);
+    })(a, b);
+    return true;
+  }
+  function cycRow(k, t, sub, val) { return '<button class="row f" data-act="cycle" data-arg="' + k + '"><span>' + esc(t) + "<small>" + esc(sub) + '</small></span><b class="val">' + esc(val) + "\u00a0›</b></button>"; }
   function togRow(k, t, sub, on) { return '<button class="row f" data-act="toggle" data-arg="' + k + '"><span>' + esc(t) + "<small>" + esc(sub) + '</small></span><div class="tog' + (on ? " on" : "") + '"></div></button>'; }
   function cyclePref(k) {
     function nextOf(list, cur) { var i = list.indexOf(cur); return list[(i + 1) % list.length]; }
@@ -3046,6 +3131,7 @@
     else if (k === "tz") { S.prefs.tz = nextOf(["", "Europe/Kyiv", "Europe/Warsaw", "Europe/Berlin", "Europe/London", "America/New_York", "America/Chicago", "America/Los_Angeles"], S.prefs.tz || ""); savePrefs(); renderSettings(); renderChrome(); return; }
     else if (k === "city") { S.prefs.city = nextOf([""].concat(CITIES.map(function (c) { return c[0]; })).concat(["off"]), S.prefs.city || ""); WX = null; pollWeather(); pollAlert(); }
     else if (k === "bible") { var l = ((store.get("bibletr") || {}).list || []).map(function (x) { return x[0]; }); if (!l.length) { loadTranslations(); toast("Потрібен інтернет, щоб отримати переклади"); return; } S.prefs.bible = nextOf(l, trId()); }
+    else if (k === "songbook") { var bl = books().map(function (b) { return b.id; }); setMyBook(nextOf(bl, S.prefs.songbook)); return; }
     savePrefs(); renderSettings();
   }
 

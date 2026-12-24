@@ -14,6 +14,7 @@ KSPASS="${KSPASS:-$(cat keystore/kspass 2>/dev/null || true)}"; [[ -n "$KSPASS" 
 # (tools/layout-check.js, 33 screens x 5 TV sizes x normal/long texts). SKIP_LAYOUT=1 only for a shell-only rebuild.
 # alert safety rules (KIOSK-ALERTS-SAFETY): the state machine must pass its transition tests on every build
 node --test tools/alert-state.test.js >/dev/null || { node --test tools/alert-state.test.js | grep -E "not ok|Error" ; echo "alert-state tests failed"; exit 1; }
+if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/alert-public-check.js assets/www || { echo "public alert check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/layout-check.js assets/www ${LAYOUT_SHOTS:+--shots "$LAYOUT_SHOTS" --all-shots} || { echo "layout check failed: fix before release"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/offline-check.js assets/www || { echo "week-offline check failed"; exit 1; }; fi
 # the internet dropping and returning (and Church UA answering 500) for 3 hours: back online every time, no piling timers
@@ -34,6 +35,7 @@ if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/service-check.js assets/www |
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/dock-check.js assets/www || { echo "remote bar check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/ann-check.js assets/www || { echo "announcements check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/web-remote-check.js assets/www || { echo "web phone remote check failed"; exit 1; }; fi
+if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/choices-check.js assets/www || { echo "choices check failed (text size, translation, songbook, settings page)"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/bible-tv-check.js assets/www || { echo "TV Bible picker check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/steady-check.js assets/www || { echo "steady screen check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/awake-check.js assets/www || { echo "awake check failed"; exit 1; }; fi
