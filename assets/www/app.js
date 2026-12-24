@@ -1446,7 +1446,8 @@
     // from a song (or a cover opened from one) the first button goes back to the words, at the same verse
     var inSong = S.screen === "song" || !!(S.cover && S.returnSong);
     var d = $("dock"), cur = S.screen === "song" ? "auto" : S.cover || "auto";
-    d.innerHTML = '<div class="dock-in' + (covers().length > 8 ? " many" : "") + '"><button class="dk f" data-act="go" data-arg="songs"><i class="ci ci-songs">♪</i>Пісні</button><span class="dk-sep"></span>' + covers().map(function (c) { var name = c[0] === "auto" && inSong ? "Пісня" : c[1]; return '<button class="dk f' + (cur === c[0] ? " cur" : "") + '" data-act="cover" data-arg="' + c[0] + '"><i class="ci ci-' + (c[0] === "auto" && inSong ? "song" : c[0]) + '"></i>' + name + "</button>"; }).join("") +
+    // KIOSK-BIBLE-DOCK-01 (owner, 25 Dec 2026): the Bible beside the songs; the songs keep their place, one step from «Зал»
+    d.innerHTML = '<div class="dock-in' + (covers().length > 9 ? " many most" : " many") + '"><button class="dk f" data-act="go" data-arg="bible"><i class="ci ci-bible">' + icon("bible") + '</i>Біблія</button><button class="dk f" data-act="go" data-arg="songs"><i class="ci ci-songs">♪</i>Пісні</button><span class="dk-sep"></span>' + covers().map(function (c) { var name = c[0] === "auto" && inSong ? "Пісня" : c[1]; return '<button class="dk f' + (cur === c[0] ? " cur" : "") + '" data-act="cover" data-arg="' + c[0] + '"><i class="ci ci-' + (c[0] === "auto" && inSong ? "song" : c[0]) + '"></i>' + name + "</button>"; }).join("") +
       '<span class="dk-sep"></span><button class="dk f sm" data-act="textsize" data-arg="-1">A−</button><button class="dk f sm" data-act="textsize" data-arg="1">A+</button></div><div class="dock-h">' + (MSX ? BACK_KEY : '<span class="key">BACK</span>') + "Закрити</div>";
     d.hidden = false;
     setFocus(d.querySelector(".dk.cur") || d.querySelector(".dk"));
@@ -1920,7 +1921,9 @@
   var BP = { step: "books", book: "", chapter: 0, typed: "", typedAt: 0 };
   function openBible() {
     var r = S.screen === "hall" || S.screen === "bible" ? parseRef(wordNow()) : null;
-    if (r) { BP.book = r.book; BP.chapter = r.chapter; }
+    // the passage on the screen, else the last one shown here: the picker opens at its book, also after a restart
+    var last = r || (BP.book ? null : parseRef((store.get("refs") || [])[0] || ""));
+    if (last) { BP.book = last.book; BP.chapter = last.chapter; }
     if (S.screen === "song") S.returnSong = songCopy(SONG);
     BP.cur = r; BP.nt = bookAt(BP.book) >= 39; BP.step = "books"; BP.typed = "";
     closeDock(); go("bible");
@@ -1931,13 +1934,19 @@
     for (var i = 1; i <= n; i++) out += '<button class="bc f' + (i === now ? " cur" : "") + '" data-act="bible" data-arg="' + pre + i + '" style="width:calc(' + (100 / cols).toFixed(3) + "% - 10px);height:" + h + "px;font-size:" + (h < 70 ? 30 : 36) + 'px">' + i + "</button>";
     return '<div class="bg-n">' + out + "</div>";
   }
+  // the last passages shown here, one press from the list of books
+  function bibleRecent() {
+    var l = (store.get("refs") || []).filter(function (x) { return typeof x === "string" && parseRef(x); }).slice(0, 3), room = 42;
+    l = l.filter(function (x) { room -= x.length; return room >= 0; });
+    return l.length ? '<div class="bp-r"><span>Нещодавні</span>' + l.map(function (x) { return '<button class="chip f" data-act="bible" data-arg="r:' + esc(x) + '">' + esc(x) + "</button>"; }).join("") + "</div>" : "";
+  }
   function renderBible(keep) {
     var tall = window.innerHeight > window.innerWidth * 1.1, fk = keep ? focusedKey() : null, bi = bookAt(BP.book), h, want = "", cur = BP.cur || {};
     if (bi < 0) BP.step = "books";
     var here = cur.book === BP.book;
     if (BP.step === "books") {
       var list = BP.nt ? BK.books.slice(39) : BK.books.slice(0, 39), cols = tall ? 3 : 5, bh = tall ? 92 : 66;
-      h = '<div class="bp-h"><div><div class="eyebrow">Біблія · ' + esc(trName()) + '</div><div class="h2">Книга</div></div><div class="bp-t"><button class="chip f' + (BP.nt ? "" : " cur") + '" data-act="bible" data-arg="ot">Старий Завіт</button><button class="chip f' + (BP.nt ? " cur" : "") + '" data-act="bible" data-arg="nt">Новий Завіт</button></div></div><div class="bg-n">' +
+      h = '<div class="bp-h"><div><div class="eyebrow">Біблія · ' + esc(trName()) + '</div><div class="h2">Книга</div></div>' + (tall ? "" : bibleRecent()) + '<div class="bp-t"><button class="chip f' + (BP.nt ? "" : " cur") + '" data-act="bible" data-arg="ot">Старий Завіт</button><button class="chip f' + (BP.nt ? " cur" : "") + '" data-act="bible" data-arg="nt">Новий Завіт</button></div></div><div class="bg-n">' +
         list.map(function (b) { return '<button class="bc bk f' + (b[0] === BP.book ? " cur" : "") + '" data-act="bible" data-arg="b:' + b[0] + '" style="width:calc(' + (100 / cols).toFixed(3) + "% - 10px);height:" + bh + 'px">' + esc(b[1]) + "</button>"; }).join("") + "</div>";
       want = bi >= 0 && (bi >= 39) === !!BP.nt ? "b:" + BP.book : "b:" + list[0][0];
     } else if (BP.step === "chapters") {
@@ -1957,6 +1966,7 @@
     var v = String(a).split(":"); BP.typed = "";
     if (a === "ot" || a === "nt") { BP.nt = a === "nt"; renderBible(true); return; }
     if (a === "up") { bibleUp(); return; }
+    if (v[0] === "r") { S.quickAutoAt = Date.now(); pickWord(String(a).slice(2)); return; }
     if (v[0] === "b") { if (BP.book !== v[1]) BP.chapter = 0; BP.book = v[1]; if (BK.books[bookAt(BP.book)][2] > 1) { BP.step = "chapters"; renderBible(); return; } v = ["c", "1"]; }
     if (v[0] === "c") {
       BP.chapter = +v[1]; BP.step = "verses"; renderBible();
@@ -3375,7 +3385,7 @@
     var dir = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Up: "up", Down: "down", Left: "left", Right: "right" }[k] || { 38: "up", 40: "down", 37: "left", 39: "right" }[code];
     var isOk = k === "Enter" || code === 13 || code === 23;
     // the song opened itself a moment ago: an OK pressed «to confirm» must not also act on the next screen
-    if (isOk && S.quickAutoAt && Date.now() - S.quickAutoAt < 1500) { e.preventDefault(); okDown = 0; return; }
+    if (isOk && !S.dock && S.quickAutoAt && Date.now() - S.quickAutoAt < 1500) { e.preventDefault(); okDown = 0; return; }
     var digit = /^[0-9]$/.test(k) ? k : (code >= 48 && code <= 57 ? String(code - 48) : code >= 96 && code <= 105 ? String(code - 96) : null);
     if (S.quick) {
       e.preventDefault();
@@ -3518,6 +3528,7 @@
   if (S.prefs.big) document.body.classList.add("big");
   if (Q.screen) S.screen = Q.screen;
   else if (S.prefs.start && S.prefs.start !== "hall" && SCREENS[S.prefs.start]) S.screen = S.prefs.start;
+  if (S.demo && Q.refs === "1") store.set("refs", ["2 Коринтян 13:11–13", "Псалми 119:105–112", "1 Солунян 5:16–18"]);
   if (Q.screen === "bible") { BP.book = Q.book || ""; BP.chapter = +Q.ch || 0; BP.nt = Q.nt === "1"; BP.step = Q.ch ? "verses" : Q.book ? "chapters" : "books"; }
   if (Q.songs === "0") { S.songs.index = null; S.songs.all = {}; }
   // opened by a person: awake before the first frame, or the night clock and a dark backlight flash for a moment

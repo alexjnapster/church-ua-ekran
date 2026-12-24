@@ -44,9 +44,23 @@ const WWW = path.resolve(process.argv[2] || 'assets/www'), H = { 'access-control
     await key('ok'); await want('b:GEN', 'OK over a verse'); await key('ok'); await want('c:4', 'the chapter on the screen'); await key('7'); await key('ok'); await p.waitForTimeout(400);
     if (!/немає/.test(await p.textContent('#main'))) fail.push(tag + 'a missing chapter is not explained');
     await key('back'); await want('c:7', 'one step back'); await key('back'); await want('b:GEN', 'two steps back'); await key('back'); await ref('Буття 4:14', 'back to the verse');
+    // KIOSK-BIBLE-DOCK-01: ▼ on the hall, the Bible is two steps from «Зал» and the songs still one; the last passages are one press away
+    const go = async (to, dir) => { for (let i = 0; i < 9 && await at() !== to; i++) await key(dir); await want(to, 'on the way ' + dir); };
+    await p.evaluate(() => { window.__kioskRemote({ cmd: 'hall' }); }); await p.waitForTimeout(400); await key('down'); await want('auto', '▼ opens at «Зал»'); await key('left'); await want('songs', 'songs one step away'); await key('left'); await want('bible', 'no Bible in the ▼ menu');
+    await key('ok'); await want('b:GEN', 'the ▼ picker opens at the last book'); await key('down'); await want('b:JOS', 'down a row'); await go('b:RUT', 'right'); await key('ok'); await key('3'); await key('ok'); await p.waitForTimeout(400); await key('2'); await key('ok'); await ref('Рут 3:2', 'picked from ▼');
+    await key('down'); await go('bible', 'left'); await key('ok'); await want('b:RUT', 'the book on the screen'); 
+    const list = await p.$$eval('.bp-r .chip', l => l.map(e => e.textContent)); if (list[0] !== 'Рут 3:2' || !list.includes('Буття 4:15')) fail.push(tag + 'recent passages: ' + list);
+    await p.evaluate(() => { window.__kioskRemote({ cmd: 'hall' }); }); await p.waitForTimeout(300);
+    // a page from a file can lose its storage on reload (only here), so what the app saved is put back by hand
+    const kept = await p.evaluate(() => localStorage.getItem('cuk.refs')); await p.addInitScript(v => localStorage.setItem('cuk.refs', v), kept || '[]');
+    await p.reload(); await p.waitForFunction(() => window.__S && window.__S.phase === 'active', null, { timeout: 15000 }); await p.waitForTimeout(800);
+    if (await p.evaluate(() => window.__S.dimOn)) await key('left'); // at night the first press only wakes the screen
+    await key('down'); await go('bible', 'left'); await key('ok'); await want('b:RUT', 'the last book after a restart'); for (let i = 0; i < 3 && !/^r:/.test(await at() || ''); i++) await key('up');
+    if (/^r:/.test(await at() || '')) { const r = (await at()).slice(2); await key('ok'); await ref(r, 'a recent passage'); } else fail.push(tag + '▲ does not reach the recent passages: ' + await at());
+    await key('back'); await key('down'); await go('bible', 'left'); await key('ok'); await key('back'); if (await p.evaluate(() => window.__S.screen) !== 'hall') fail.push(tag + 'BACK from the books does not lead to the hall');
     await p.close();
   }
   await b.close();
   if (fail.length) { console.log('✗ ' + fail.join('\n✗ ')); process.exit(1); }
-  console.log('Bible picker on the TV: books, chapters, verses, digits, back, next/previous verse OK (Android remote and MSX)');
+  console.log('Bible picker on the TV: books, chapters, verses, digits, back, next/previous verse, ▼ menu, recent passages OK (Android remote and MSX)');
 })();

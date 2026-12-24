@@ -1322,6 +1322,11 @@ body.day .glass { background: linear-gradient(160deg, rgba(255,255,255,.86), rgb
   box-shadow: inset 0 1px 0 rgba(255,255,255,.9), 0 24px 60px rgba(80,60,20,.14); }
 body.day .lyr, body.day .scr-t, body.day .verse-t { text-shadow: none; }
 body.day .hint { color: rgba(29,25,18,.62); }
+/* KIOSK-DAY-DOCK-01: the ▼ menu had dark letters on its dark panel in the light theme */
+body.day .dock-in { background: #fffcf5; border-color: rgba(29,25,18,.14); box-shadow: 0 40px 110px rgba(60,40,10,.34); }
+body.day .dk .ci { background-color: rgba(29,25,18,.1); } body.day .dk.cur:not(.focus) { background: rgba(29,25,18,.07); }
+body.day .ci-songs { color: #fff6e2; } body.day .dk.focus .ci { box-shadow: 0 0 0 2px rgba(255,246,226,.75); }
+body.day .live-pill { color: #8f1d22; }
 body.day .key { border-color: rgba(29,25,18,.25); }
 body.day .pip, body.day .dot b { background: rgba(29,25,18,.2); }
 body.day .pip.on { background: var(--gold); }
@@ -1395,6 +1400,14 @@ body.day .bc.f.focus { background: linear-gradient(180deg, var(--gold2), var(--g
 
 /* KIOSK-ANN-01: a ninth and tenth cover still fit the row */
 .dock-in.many .dk { width: 136px; margin: 0 2px; font-size: 20px; } .dock-in.many .dk.sm { width: 84px; font-size: 30px; } .dock-in.many .dk-sep { margin: 0 8px; }
+/* KIOSK-BIBLE-DOCK-01: the Bible beside the songs, and room for a tenth cover (a broadcast) */
+.dock-in.most .dk { width: 122px; margin: 0 1px; font-size: 19px; } .dock-in.most .dk.sm { width: 74px; font-size: 28px; }
+.ci-bible { background: linear-gradient(135deg, #e9d2a4, #8a5a2b) !important; color: #2b1a08; display: flex; align-items: center; justify-content: center; }
+.dk .ci-bible svg { width: 28px; height: 28px; margin: 0; }
+.bp-r { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; margin: 0 28px 0 40px; padding-right: 28px; border-right: 1px solid var(--line); }
+.bp-r span { flex: none; font-size: 24px; color: var(--mute); }
+.bp-r .chip { flex: none; margin: 0 0 0 14px; font-size: 26px; white-space: nowrap; }
+.bp-r + .bp-t .chip:first-child { margin-left: 0; }
 /* MSX-CLEAN-01: Media Station X draws its own «≡ menu» in the bottom right corner (x 1745-1820), so our hints end before it */
 html.msx .foot { right: 220px; }
 html.msx .ps-n { right: 150px; }
