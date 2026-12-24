@@ -241,7 +241,8 @@ public class MainActivity extends Activity {
                     }
                 }
             }).start();
-            main.postDelayed(this, Updater.apkWaiting ? 15 * 60 * 1000L : 6 * 3600 * 1000L);
+            // hourly (the manifest is a few hundred bytes): a kiosk left open got a new version up to 6 hours late
+            main.postDelayed(this, Updater.apkWaiting ? 15 * 60 * 1000L : 3600 * 1000L);
         }
     };
 

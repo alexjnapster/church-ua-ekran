@@ -597,7 +597,8 @@
     return f >= 36 ? 2 : f >= 27 ? 1 : 0;
   }
   // write HTML only when it differs: a rewrite per second restarts animations and costs a repaint on a TV stick
-  // MSX: BACK leaves Media Station X, so the way back is the yellow key, and green / red turn verses and slides
+  // MSX-BACK-01: in Media Station X the «Назад» key goes one step back, as on Android (msx.js catches it). Newer Samsung
+  // remotes have no digits and no colour keys, so every hint names only the arrows, OK and «Назад».
   var MSX = /[?&]msx=1(&|$)/.test(location.search);
   // flex gap arrived in Chrome 84; older TV engines get margins instead (body.nogap in app.css)
   (function () {
@@ -606,9 +607,13 @@
     document.body.appendChild(d); var ok = d.scrollHeight === 1 && !Q.nogap; document.body.removeChild(d);
     if (!ok) document.body.classList.add("nogap");
   })();
+  // the return arrow as it is printed on Samsung and LG remotes (drawn: the fonts have no such sign)
+  var BACK_KEY = '<span class="key kb"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M9 5L4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>';
   function msxHint(html) {
-    return html.replace(/<span class="key">BACK<\/span>/g, '<span class="key ky">\u25CF</span>')
-      .replace(/<span class="key">\u25C0 \u25B6<\/span>/g, '<span class="key kr">\u25CF</span><span class="key kg">\u25CF</span>');
+    html = html.replace(/<span class="key">0–9<\/span>[^<]*/g, "");
+    // an MSX of 2015–2016 keeps «Назад» for itself: no promise there (its own guide points to the phone)
+    if (window.__msxMode === "player") return html.replace(/<span class="key">BACK<\/span>[^<]*/g, "");
+    return html.replace(/<span class="key">BACK<\/span>/g, BACK_KEY);
   }
   function setH(el, html) { if (MSX && html && el && el.id === "foot") html = msxHint(html); if (!el || el.__h === html) return false; el.innerHTML = html; el.__h = html; return true; }
   function renderChrome() {
@@ -791,7 +796,7 @@
     b.style.transition = "transform " + left + "ms linear"; b.style.transform = "scaleX(1)";
   }
   // KIOSK-TOUR-01: the first half-minute after pairing says which screen this is and which keys do what; any key
-  // closes it, «Підказки пульта» in Налаштування shows it again. MSX gets its colour keys (no arrows there)
+  // closes it, «Підказки пульта» in Налаштування shows it again. MSX also learns «Назад»
   var TOUR_MS = 25000;
   function tourOn() { return !!S.tourUntil && Date.now() < S.tourUntil; }
   function startTour(ms) {
@@ -803,7 +808,7 @@
   function tourHtml(f) {
     var sc = f && f.screen && f.screen.name ? f.screen.name : "Екран";
     var keys = MSX
-      ? [['<span class="key">OK</span>', "Меню", "розклад, збірник, налаштування"], ['<span class="key">0–9</span>', "Пісня за номером", "наберіть номер зі збірника"], ['<span class="key kr">\u25CF</span><span class="key kg">\u25CF</span>', "Куплети", "червона назад, зелена вперед"]]
+      ? [['<span class="key">OK</span>', "Меню", "розклад, збірник, налаштування"], [BACK_KEY, "Назад", "завжди на один крок"], ['<span class="key">\u25B2</span>', "Пісня за номером", "номер зі збірника"], ['<span class="key">\u25C0 \u25B6</span>', "Куплети", "у пісні: назад і вперед"]]
       : [['<span class="key">OK</span>', "Меню", "розклад, збірник, налаштування"], ['<span class="key">\u25B2</span>', "Пісня за номером", "або цифри на пульті"], ['<span class="key">\u25C0 \u25B6</span>', "Куплети", "у пісні: назад і вперед"]];
     var cells = keys.map(function (k) { return '<div><div class="tour-k">' + k[0] + "</div><b>" + k[1] + "</b><span>" + k[2] + "</span></div>"; }).join("");
     var left = Math.max(0, S.tourUntil - Date.now()), whole = S.tourMs || TOUR_MS;
@@ -814,9 +819,10 @@
   }
   function footHint() {
     if (S.touch) return "";
-    if (S.cover === "word") return '<div class="hint"><span class="key">◀ ▶</span>Вірші<span class="key">OK</span>Книга й розділ' + (MSX ? "" : '<span class="key">BACK</span>' + (S.returnSong ? "До пісні" : "До залу")) + "</div>";
+    if (S.cover === "word") return '<div class="hint"><span class="key">◀ ▶</span>Вірші<span class="key">OK</span>Книга й розділ' + '<span class="key">BACK</span>' + (S.returnSong ? "До пісні" : "До залу") + "</div>";
     if (S.cover === "ann") return '<div class="hint">' + (annAll(S.feed).length > 1 ? '<span class="key">◀ ▶</span>Інше оголошення<span class="key">OK</span>' + (S.prefs.annRotate ? "Зупинити" : "Гортати самі") : "") + '<span class="key">BACK</span>' + (S.returnSong ? "До пісні" : "До залу") + "</div>";
     if (S.cover && S.returnSong) return '<div class="hint"><span class="key">BACK</span>До пісні<span class="key">▼</span>Інша обкладинка</div>';
+    if (S.cover) return '<div class="hint"><span class="key">OK</span>Меню<span class="key">▼</span>Обкладинки<span class="key">BACK</span>До залу</div>';
     return '<div class="hint"><span class="key">OK</span>Меню<span class="key">▼</span>Обкладинки<span class="key">▲</span>Пісня за номером</div>';
   }
   var slideSeq = 0;
@@ -1370,7 +1376,7 @@
     return COVERS.slice(0, 8).concat([["video", s.status === "live" ? "Наживо" : "Запис"]], COVERS.slice(8));
   }
   // KIOSK-ANN-01: «Оголошення» as a cover. The church's announcements from Church UA one by one, turned only by a person
-  // (‹ › on the phone, ◀ ▶ on the TV, green / red in MSX). First what a manager pinned to this screen, then the news.
+  // (‹ › on the phone, ◀ ▶ on the TV and in MSX). First what a manager pinned to this screen, then the news.
   function annAll(f) {
     if (!f) return [];
     var pins = [];
@@ -1421,7 +1427,7 @@
     var inSong = S.screen === "song" || !!(S.cover && S.returnSong);
     var d = $("dock"), cur = S.screen === "song" ? "auto" : S.cover || "auto";
     d.innerHTML = '<div class="dock-in' + (covers().length > 8 ? " many" : "") + '"><button class="dk f" data-act="go" data-arg="songs"><i class="ci ci-songs">♪</i>Пісні</button><span class="dk-sep"></span>' + covers().map(function (c) { var name = c[0] === "auto" && inSong ? "Пісня" : c[1]; return '<button class="dk f' + (cur === c[0] ? " cur" : "") + '" data-act="cover" data-arg="' + c[0] + '"><i class="ci ci-' + (c[0] === "auto" && inSong ? "song" : c[0]) + '"></i>' + name + "</button>"; }).join("") +
-      '<span class="dk-sep"></span><button class="dk f sm" data-act="textsize" data-arg="-1">A−</button><button class="dk f sm" data-act="textsize" data-arg="1">A+</button></div>';
+      '<span class="dk-sep"></span><button class="dk f sm" data-act="textsize" data-arg="-1">A−</button><button class="dk f sm" data-act="textsize" data-arg="1">A+</button></div><div class="dock-h">' + (MSX ? BACK_KEY : '<span class="key">BACK</span>') + "Закрити</div>";
     d.hidden = false;
     setFocus(d.querySelector(".dk.cur") || d.querySelector(".dk"));
     dockTimer();
@@ -1482,7 +1488,7 @@
     var keys = PAD.map(function (k, i) { return '<b class="pk' + (i === q.pad ? " on" : "") + (k === "ok" ? " go" : k === "del" ? " del" : "") + '">' + (k === "ok" ? "Відкрити" : k === "del" ? "⌫" : k) + "</b>"; }).join("");
     var fl = m ? firstLine(m.id) : "";
     el.innerHTML = '<div class="qk-a"><div class="qk-l">♪ Пісня №</div><div class="qk-n">' + (q.typed ? esc(q.typed) : "<i>—</i>") + '<span class="caret"></span></div><div class="qk-t">' + (m ? esc(m.title) : q.typed ? "Немає такого номера" : "Виберіть цифри стрілками") + "</div>" +
-      (fl && fl !== m.title ? '<div class="qk-f">' + esc(fl) + "</div>" : "") + '<div class="qk-h"><span class="key">OK</span>Ввести<span class="key">BACK</span>Скасувати</div></div><div class="qk-pad">' + keys + "</div>";
+      (fl && fl !== m.title ? '<div class="qk-f">' + esc(fl) + "</div>" : "") + '<div class="qk-h"><span class="key">OK</span>Ввести' + (MSX ? BACK_KEY : '<span class="key">BACK</span>') + 'Скасувати</div></div><div class="qk-pad">' + keys + "</div>";
     el.hidden = false;
   }
   var PAD = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "del", "0", "ok"];
@@ -1879,7 +1885,7 @@
     chapterGet(book, ch, function (rows) { pk.ready = true; pk.n = chapterMax(book, ch); pk.missing = !!rows && !rows.length; });
   }
   // KIOSK-BIBLE-TV-01: the same picker on the TV itself (Android remote and Media Station X): book, chapter, verse.
-  // Arrows move, digits jump to a number, BACK (yellow in MSX) goes one step up. OK on a verse shows it in the hall.
+  // Arrows move, digits jump to a number, BACK goes one step up. OK on a verse shows it in the hall.
   var BP = { step: "books", book: "", chapter: 0, typed: "", typedAt: 0 };
   function openBible() {
     var r = S.screen === "hall" || S.screen === "bible" ? parseRef(wordNow()) : null;
@@ -1912,7 +1918,7 @@
         (none ? '<div class="lead" style="margin-top:40px">У перекладі «' + esc(trName()) + "» цього розділу немає. Інший переклад можна вибрати в Налаштуваннях.</div>" + '<div class="btns"><button class="btn f" data-act="bible" data-arg="up">Інший розділ</button></div>' : bibleGrid(chapterMax(BP.book, BP.chapter), "v:", here && cur.chapter === BP.chapter ? cur.from : 0, tall));
       want = none ? "up" : "v:" + (here && cur.chapter === BP.chapter ? cur.from : 1);
     }
-    setH($("foot"), '<div class="dots"></div><div class="hint">' + (BP.step === "books" ? "" : '<span class="key">0–9</span>Номер') + '<span class="key">OK</span>Вибрати' + (MSX ? '<span class="key ky">●</span>' : '<span class="key">BACK</span>') + "Назад</div>");
+    setH($("foot"), '<div class="dots"></div><div class="hint">' + (BP.step === "books" ? "" : '<span class="key">0–9</span>Номер') + '<span class="key">OK</span>Вибрати' + '<span class="key">BACK</span>Назад</div>');
     $("main").innerHTML = '<div class="slide on" data-k="bible"><div class="bp">' + h + "</div></div>";
     if (!(fk && restoreFocus(fk)) && !restoreFocus("bible|" + want + "|")) focusFirst();
   }
@@ -2399,7 +2405,7 @@
   function renderWelcome() {
     setH($("foot"), '<div class="dots"></div><div class="hint"><span class="key">OK</span>Почати</div>');
     setMain('<div class="hello"><div class="hello-mark">' + ICON_CROSS + '</div><div class="eyebrow">Church UA Екран</div><div class="h1">Екран для вашої церкви</div>' +
-      '<div class="hello-row"><div><b>Розклад і оголошення</b><span>з Church UA, самі собою</span></div><div><b>Збірник і Писання</b><span>великим шрифтом, навіть без інтернету</span></div>' + (MSX ? "<div><b>Пульт телевізора</b><span>цифри для пісні, кольорові для куплетів</span></div>" : "<div><b>Пульт з телефону</b><span>для ведучого пісні</span></div>") + "</div>" +
+      '<div class="hello-row"><div><b>Розклад і оголошення</b><span>з Church UA, самі собою</span></div><div><b>Збірник і Писання</b><span>великим шрифтом, навіть без інтернету</span></div>' + (MSX ? "<div><b>Пульт телевізора</b><span>стрілки, OK і «Назад», нічого зайвого</span></div>" : "<div><b>Пульт з телефону</b><span>для ведучого пісні</span></div>") + "</div>" +
       '<div class="btns"><button class="btn pri f" data-act="welcomed">Почати</button><button class="btn f" data-act="demo">Подивитися приклад</button></div></div>', "hello");
     clearTimeout(timers.hello); timers.hello = setTimeout(function () { if (!S.prefs.welcomed && S.phase !== "active") act("welcomed"); }, 45000);
   }
@@ -2629,7 +2635,7 @@
     }
     loadSongsCache();
     if (todaySet() && S.songs.book !== "today" && !(S.songs.chosenAt && Date.now() - S.songs.chosenAt < 30 * 60000)) { S.songs.book = "today"; prefetchSongs(todaySet().items.map(function (x) { return x.song_id; })); }
-    setH($("foot"), '<div class="dots"></div><div class="hint"><span class="key">0–9</span>Номер<span class="key">OK</span>Відкрити<span class="key">◀</span>Назад</div>');
+    setH($("foot"), '<div class="dots"></div><div class="hint"><span class="key">0–9</span>Номер<span class="key">OK</span>Відкрити<span class="key">BACK</span>' + (S.songs.typed ? "Стерти" : "Назад") + '</div>');
     var bk = books(), typed = S.songs.typed, list = currentList(), set = todaySet();
     var filtered = typed ? byNumber(list, typed) : list;
     var exact = typed ? list.filter(function (s) { return String(s.number) === typed; })[0] || anyBook(typed) : null;
@@ -2913,7 +2919,7 @@
     var me = window.__msxEnv, where = MSX ? "Media Station X" + (me && me.platform ? " · " + me.platform + (me.year ? " (" + me.year + ")" : "") + (me.msx ? " · MSX " + me.msx : "") : "") : window.cast && window.cast.framework ? "Google Cast" : "Браузер";
     return '<div class="card glass"><h4>Пристрій</h4><div class="kv"><span>Де працює</span><b>' + where + '</b></div>' +
       '<div class="kv"><span>Оновлення</span><b>Саме, з churches.tools</b></div>' +
-      (MSX ? '<div style="margin-top:18px;font-size:24px;color:var(--mute)">Вийти в Media Station X: кнопка BACK. Запуск при ввімкненні телевізора налаштовують у самому MSX</div>' : "") +
+      (MSX ? '<div style="margin-top:18px;font-size:24px;color:var(--mute)">Вийти: на головному екрані натисніть «Назад» двічі. Запуск при ввімкненні телевізора налаштовують у самому MSX</div>' : "") +
       '<div class="menu-f" style="margin:18px 0 0">Church UA Екран web' + ALERT_CREDIT + '</div></div>';
   }
   function renderSettings() {
@@ -3017,7 +3023,7 @@
     var m = $("menu");
     m.innerHTML = '<div class="menu-h">' + logoHtml() + "<div><b>" + esc(churchName()) + "</b><span>Church UA Екран</span></div></div>" +
       items.map(function (k) { return '<button class="mi f' + (S.screen === k ? " cur" : "") + '" data-act="' + (k === "online" ? "online" : "go") + '" data-arg="' + k + '">' + icon(k) + (k === "online" ? "Church UA онлайн" : SCREENS[k]) + "</button>"; }).join("") +
-      '<div class="sp"></div><div class="menu-f">' + (MSX ? '<span class="key ky" style="margin:0 10px 0 0">\u25CF</span>жовта — закрити меню' : "◀ BACK — закрити меню") + "</div>";
+      '<div class="sp"></div><div class="menu-f">' + (MSX ? BACK_KEY + "Закрити меню" : "◀ BACK — закрити меню") + "</div>";
     m.hidden = false;
     var scrim = document.createElement("div"); scrim.className = "scrim"; scrim.id = "scrim"; scrim.setAttribute("data-act", "closemenu");
     $("stage").insertBefore(scrim, m);
@@ -3188,6 +3194,11 @@
       if (S.leaveAt && Date.now() - S.leaveAt < 4000) { S.leaveAt = 0; try { NATIVE.exit(); } catch (e) {} return; }
       S.leaveAt = Date.now(); toast("Натисніть «Назад» ще раз, щоб вийти"); return;
     }
+    // Media Station X: twice «Назад» on the main screen leaves (one press only says so, never by accident in a service)
+    if (MSX && window.__msxExit) {
+      if (S.leaveAt && Date.now() - S.leaveAt < 4000) { S.leaveAt = 0; window.__msxExit(); return; }
+      S.leaveAt = Date.now(); toast("Натисніть «Назад» ще раз, щоб вийти"); return;
+    }
     openMenu();
   }
   window.__kioskBack = back;
@@ -3198,6 +3209,8 @@
   window.__kioskData = function () { return { feed: S.feed, extras: S.extras }; }; // tests and adb inspection only
   window.__kioskUi = function () { return { screen: S.screen, menu: !!S.menu, quick: !!S.quick, dock: !!S.dock }; };
   window.__kioskResume = function () { render(); };
+  // MSX: the TV came back from standby or the network returned: fresh content now, not at the next poll
+  window.__kioskFresh = function () { if (S.phase === "active" && !S.demo) { later("feed", pollFeed, 300); later("live", pollLive, 100); } render(); };
   window.__kioskCover = function (c) { setCoverTo(c); };
 
   document.addEventListener("keydown", function (e) {
@@ -3255,7 +3268,8 @@
       if (isOk && !e.repeat && S.cover === "ann" && annAll(S.feed).length > 1) { e.preventDefault(); annRotate(!S.prefs.annRotate); return; }
       if (isOk && !e.repeat) { e.preventDefault(); openMenu(); return; }
     }
-    if (!S.menu && S.screen === "hall" && isOk && !e.repeat && !focused) { e.preventDefault(); openMenu(); return; }
+    // «OK Меню» holds on every page with nothing to choose (Розклад, Події, Пожертва), not only in the hall
+    if (!S.menu && isOk && !e.repeat && !focused) { e.preventDefault(); openMenu(); return; }
     if (!S.menu && S.screen === "bible" && digit) { e.preventDefault(); bibleDigit(digit); return; }
     if (!S.menu && S.screen === "songs" && digit) { e.preventDefault(); act("digit", digit); return; }
     if (!S.menu && S.screen === "settings" && digit && $("main").querySelector('[data-k="pin"]')) { e.preventDefault(); pinKey(digit); return; }

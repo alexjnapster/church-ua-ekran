@@ -8,9 +8,10 @@ const fs = require('fs');
 const path = require('path');
 const WWW = path.resolve(process.argv[2] || 'assets/www');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.woff2': 'font/woff2' };
-let mode = 'ok', extra = '';
+let mode = 'ok', extra = '', libHits = 0;
 const srv = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://localhost');
+  if (/^msx\.benzac\.de/.test(req.headers.host || '')) { libHits++; res.writeHead(200, { 'content-type': 'text/javascript' }); return res.end('window.TVXVideoPlugin={init:function(){},executeAction:function(){},setupPlayer:function(){window.__lib=1;}};window.TVXPluginTools={onReady:function(f){f();}};'); }
   if (mode === '500') { res.writeHead(503); return res.end('down'); }
   const send = () => {
     if (!u.pathname.startsWith('/ekran/')) { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('other'); }
@@ -26,7 +27,7 @@ const srv = http.createServer((req, res) => {
 (async () => {
   await new Promise(r => srv.listen(0, r));
   const base = 'http://localhost:' + srv.address().port + '/ekran/index.html';
-  const b = await chromium.launch();
+  const b = await chromium.launch({ args: ['--host-resolver-rules=MAP msx.benzac.de:80 127.0.0.1:' + srv.address().port] });
   const ctx = await b.newContext({ viewport: { width: 1920, height: 1080 }, timezoneId: 'Europe/Kyiv' });
   const p = await ctx.newPage();
   const errs = []; p.on('pageerror', e => errs.push(e.message));
@@ -45,6 +46,12 @@ const srv = http.createServer((req, res) => {
     localStorage.setItem('cuk.feed', JSON.stringify({ token: 'tok-offline', feed: DEMO.feed(at, 'weekday'), at }));
     localStorage.setItem('cuk.extras', JSON.stringify({ token: 'tok-offline', extras: DEMO.extras(at, {}), at }));
   });
+  // MSX: its library is kept too, so the TV remote works after an offline start; an MSX start twice online, then without internet
+  for (let i = 0; i < 2; i++) { await p.goto(base + '?demo=1&nosplash=1&msx=1'); await p.waitForTimeout(1500); }
+  if (!libHits || !(await p.evaluate(() => window.__lib === 1))) fail.push('the MSX library did not load online');
+  await ctx.setOffline(true); await p.goto(base + '?demo=1&nosplash=1&msx=1').catch(() => {}); await p.waitForTimeout(2500);
+  if (!(await p.evaluate(() => window.__lib === 1).catch(() => false))) fail.push('no MSX library after an offline start: the TV remote would be dead');
+  await ctx.setOffline(false);
   // 2. TV switched on with no internet at all
   await ctx.setOffline(true);
   await p.goto(base + '?nosplash=1').catch(e => fail.push('offline start: ' + e.message.split('\n')[0]));

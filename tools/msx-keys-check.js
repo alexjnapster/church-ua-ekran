@@ -31,7 +31,7 @@ const path = require('path');
   if (v0 === v1) fail.push('green did not move to the next verse');
   await send('KEY_RED', 1500); const v2 = await verse();
   if (v2 !== v0) fail.push('red did not go back to the first verse');
-  await step('song stays on yellow (covers)', 'KEY_YELLOW', { screen: 'song' });
+  await step('yellow on a song goes one step back, as the hint says', 'KEY_YELLOW', { screen: 'songs' });
   // arrows from the invisible neighbour items work like Android arrows
   await p.goto(base + '&screen=songs'); await p.waitForTimeout(2500);
   await step('songs list', [], { screen: 'songs' });

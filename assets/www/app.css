@@ -409,7 +409,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .portrait .cd-n { font-size: 220px; }
 
 /* ---------- covers dock (▼ on the hall), quick picker, capsule ---------- */
-.dock { position: absolute; left: 0; right: 0; bottom: 40px; z-index: 55; display: flex; justify-content: center; animation: rise .35s cubic-bezier(.2,.7,.2,1) both; }
+.dock { position: absolute; left: 0; right: 0; bottom: 24px; z-index: 55; display: flex; justify-content: center; animation: rise .35s cubic-bezier(.2,.7,.2,1) both; }
 .dock-in { display: flex; align-items: center; padding: 16px; border-radius: 44px; background: rgba(10,14,28,.92); border: 1px solid rgba(255,255,255,.14); box-shadow: 0 40px 120px rgba(0,0,0,.6); }
 .dk { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 150px; height: 128px; border-radius: 30px; font-size: 22px; font-weight: 700; color: var(--mute); margin: 0 4px; }
 .dk.sm { width: 96px; font-size: 32px; font-weight: 800; }
@@ -1397,3 +1397,16 @@ body.day .bc.f.focus { background: linear-gradient(180deg, var(--gold2), var(--g
 /* MSX-CLEAN-01: Media Station X draws its own «≡ menu» in the bottom right corner (x 1745-1820), so our hints end before it */
 html.msx .foot { right: 220px; }
 html.msx .ps-n { right: 150px; }
+/* MSX-PREMIUM-01 (owner's photos 2026-12-23): a bright TV turned the warm glow in the corner into a pale patch and the hint
+   on it could not be read. In MSX the glow is quieter there and the hint stands on its own soft shade. */
+html.msx .o2 { opacity: .1; }
+html.msx .bg::after { opacity: .03; }
+html.msx .foot .hint { font-size: 28px; font-weight: 600; } html.msx .foot .key { height: 44px; min-width: 50px; font-size: 22px; border-radius: 12px; }
+html.msx .kv b { max-width: 72%; white-space: normal; }
+html.msx body:not(.day) .foot .hint { color: rgba(255,255,255,.86); text-shadow: 0 1px 10px rgba(0,0,0,.75); }
+html.msx body:not(.day) .foot .key { color: #fff; border-color: rgba(255,255,255,.42); background: rgba(6,9,20,.5); }
+html.msx body.quiet:not(.s-song):not(.s-live) .foot .hint { opacity: .6; }
+.key.kb { min-width: 48px; } .menu-f .key { margin: 0 12px 0 0; }
+.dock { bottom: 42px; flex-direction: column; align-items: center; }
+.dock-h { display: flex; align-items: center; margin-top: 12px; padding: 6px 22px 6px 12px; border-radius: 28px; background: rgba(10,14,28,.92); color: rgba(255,255,255,.86); font-size: 22px; font-weight: 600; }
+.dock-h .key { margin: 0 12px 0 0; color: #fff; }

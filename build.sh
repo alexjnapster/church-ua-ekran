@@ -19,6 +19,10 @@ if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/offline-check.js assets/www |
 # the internet dropping and returning (and Church UA answering 500) for 3 hours: back online every time, no piling timers
 # the Samsung/LG remote inside Media Station X: OK, digits, colour keys and arrows land where they should
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/msx-keys-check.js assets/www || { echo "MSX keys check failed"; exit 1; }; fi
+# the TVX plugin library is Media Station X's own (npm tvx-plugin); it is used for this check only and never shipped
+MSXLIB=tools/vendor-test/tvx-plugin-module.min.js
+if [[ "${SKIP_LAYOUT:-0}" != 1 && ! -f "$MSXLIB" ]]; then mkdir -p tools/vendor-test; (cd tools/vendor-test && npm pack --silent tvx-plugin@1.1.79 >/dev/null 2>&1 && tar -xzf tvx-plugin-1.1.79.tgz --strip-components=1 package/tvx-plugin-module.min.js; rm -f tvx-plugin-*.tgz) || true; fi
+if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/msx-host-check.js assets/www || { echo "MSX host check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/net-flap-check.js assets/www || { echo "network flap check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/offline-start-check.js assets/www || { echo "offline start check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/songs-sync-check.js assets/www || { echo "songbook sync check failed"; exit 1; }; fi

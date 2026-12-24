@@ -7,3 +7,4 @@ kspass
 .env
 node_modules/
 .DS_Store
+tools/vendor-test/
