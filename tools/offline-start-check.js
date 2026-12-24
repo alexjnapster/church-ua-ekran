@@ -8,9 +8,9 @@ const fs = require('fs');
 const path = require('path');
 const WWW = path.resolve(process.argv[2] || 'assets/www');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.woff2': 'font/woff2' };
-let mode = 'ok', extra = '', libHits = 0;
+let mode = 'ok', extra = '', libHits = 0, open = 0;
 const srv = http.createServer((req, res) => {
-  const u = new URL(req.url, 'http://localhost');
+  const u = new URL(req.url, 'http://localhost'); open++; res.on('close', () => { open--; });
   if (/^msx\.benzac\.de/.test(req.headers.host || '')) { libHits++; res.writeHead(200, { 'content-type': 'text/javascript' }); return res.end('window.TVXVideoPlugin={init:function(){},executeAction:function(){},setupPlayer:function(){window.__lib=1;}};window.TVXPluginTools={onReady:function(f){f();}};'); }
   if (mode === '500') { res.writeHead(503); return res.end('down'); }
   const send = () => {
@@ -74,7 +74,11 @@ const srv = http.createServer((req, res) => {
   await p.goto(base + '?demo=1&nosplash=1', { waitUntil: 'commit', timeout: 20000 }).catch(e => fail.push('slow start: ' + e.message.split('\n')[0]));
   const slowMs = Date.now() - t0;
   if (slowMs > 5500) fail.push('slow start took ' + slowMs + ' ms');
-  await p.waitForTimeout(9000); // let the slow answers finish before the next step
+  // let every slow answer finish before the next step: the browser asks for 6 files at a time, so they come in waves of 7 s
+  // and one still on its way would hold step 5 back past the worker's 4 s
+  await p.waitForTimeout(9000); if (process.env.DEBUG) console.log('still open after 9 s:', open);
+  for (let quiet = 0, n = 0; quiet < 5 && n < 200; n++) { quiet = open ? 0 : quiet + 1; await p.waitForTimeout(200); }
+  if (open) fail.push('slow answers never finished: ' + open);
   // 5. a new release is used at once when the network is fine
   mode = 'ok'; extra = 'window.__swFresh = 1;';
   await p.goto(base + '?demo=1&nosplash=1');

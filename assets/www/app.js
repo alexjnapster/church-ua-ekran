@@ -823,7 +823,7 @@
   function footHint() {
     if (S.touch) return "";
     if (S.cover === "word") return '<div class="hint"><span class="key">◀ ▶</span>Вірші<span class="key">OK</span>Книга й розділ' + '<span class="key">BACK</span>' + (S.returnSong ? "До пісні" : "До залу") + "</div>";
-    if (S.cover === "ann") return '<div class="hint">' + (annAll(S.feed).length > 1 ? '<span class="key">◀ ▶</span>Інше оголошення<span class="key">OK</span>' + (S.prefs.annRotate ? "Зупинити" : "Гортати самі") : "") + '<span class="key">BACK</span>' + (S.returnSong ? "До пісні" : "До залу") + "</div>";
+    if (S.cover === "ann") return '<div class="hint">' + (annAll(S.feed).length > 1 ? '<span class="key">◀ ▶</span>Інше оголошення<span class="key">OK</span>' + (annAuto() ? "Зупинити" : "Гортати самі") : "") + '<span class="key">BACK</span>' + (S.returnSong ? "До пісні" : "До залу") + "</div>";
     if (S.cover && S.returnSong) return '<div class="hint"><span class="key">BACK</span>До пісні<span class="key">▼</span>Інша обкладинка</div>';
     if (S.cover) return '<div class="hint"><span class="key">OK</span>Меню<span class="key">▼</span>Обкладинки<span class="key">BACK</span>До залу</div>';
     return '<div class="hint"><span class="key">OK</span>Меню<span class="key">▼</span>Обкладинки<span class="key">▲</span>Пісня за номером</div>';
@@ -1389,7 +1389,9 @@
       if (it.kind === "pin_announcement" && p.title) pins.push(p);
       else if (it.kind === "note" && p.text) pins.push({ title: p.title || p.text, head: p.title || "", note: p.text });
     });
-    return pins.concat((f.announcements || []).filter(function (a) { return a && a.title && !pins.some(function (p) { return p.title === a.title; }); }));
+    // then the news, then the events the church chose for «Оголошення» (SCREEN-ANN-02); a title is shown once
+    (f.announcements || []).concat(f.announcement_events || []).forEach(function (a) { if (a && a.title && !pins.some(function (p) { return p.title === a.title; })) pins.push(a); });
+    return pins;
   }
   // the place is kept by the title, so a new announcement that arrives does not change the page somebody is reading
   function annAt(f) {
@@ -1400,13 +1402,25 @@
   }
   function annGo(i) { var a = annAt(S.feed), n = a.list.length; if (!n) return; i = (i + n) % n; S.ann = { i: i, t: a.list[i].title }; S.annT = Date.now(); H.sig = ""; renderHall(true); }
   // one stands still until somebody turns it, or they take turns by themselves (the choice stays on this screen)
-  var ANN_MS = 15000;
-  setInterval(function () { if (S.prefs.annRotate && S.cover === "ann" && S.screen === "hall" && !S.menu && !S.dock && annAll(S.feed).length > 1 && Date.now() - (S.annT || 0) >= ANN_MS) annStep(1); }, 1000);
-  function annRotate(on) { S.prefs.annRotate = on; savePrefs(); S.annT = Date.now(); H.sig = ""; renderHall(true); renderChrome(); toast(on ? "Оголошення гортаються самі" : "Оголошення стоїть на місці"); }
+  // KIOSK-ANN-02: the church sets the start in Church UA (screen.ann); a press on this screen wins until the church
+  // changes its setting again. annBase is what the church had when somebody pressed.
+  function annSet() { var a = S.feed && S.feed.screen && S.feed.screen.ann; return isObj(a) ? a : null; }
+  function annAuto() {
+    var a = annSet(), p = S.prefs, base;
+    if (!a) return !!p.annRotate;
+    base = !!a.rotate;
+    if (typeof p.annRotate !== "boolean") return base;
+    if (typeof p.annBase !== "boolean") { p.annBase = base; savePrefs(); }
+    else if (p.annBase !== base) { delete p.annRotate; delete p.annBase; savePrefs(); return base; }
+    return p.annRotate;
+  }
+  function annMs() { var a = annSet(), n = a ? +a.seconds : 0; return (n >= 5 && n <= 120 ? n : 15) * 1000; }
+  setInterval(function () { if (S.cover === "ann" && annAuto() && S.cover === "ann" && S.screen === "hall" && !S.menu && !S.dock && annAll(S.feed).length > 1 && Date.now() - (S.annT || 0) >= annMs()) annStep(1); }, 1000);
+  function annRotate(on) { var a = annSet(); S.prefs.annRotate = on; if (a) S.prefs.annBase = !!a.rotate; else delete S.prefs.annBase; savePrefs(); S.annT = Date.now(); H.sig = ""; renderHall(true); renderChrome(); toast(on ? "Оголошення гортаються самі" : "Оголошення стоїть на місці"); }
   function annStep(d) { annGo(annAt(S.feed).i + d); }
   function annCover(f) {
     var a = annAt(f);
-    if (!a.list.length) return '<div class="state"><div class="eyebrow">Оголошення</div><div class="h1">Оголошень зараз немає</div><div class="lead">Щойно в Church UA з’явиться нова новина для всіх, її можна буде показати тут.</div></div>';
+    if (!a.list.length) return '<div class="state"><div class="eyebrow">Оголошення</div><div class="h1">Оголошень зараз немає</div><div class="lead">Щойно в Church UA з’явиться нова новина або подія для всіх, її можна буде показати тут.</div></div>';
     var x = a.list[a.i], pos = a.list.length > 1 ? (a.i + 1) + " із " + a.list.length : "";
     if (x.note) return '<div class="item"><div class="eyebrow">' + esc(x.head || "Оголошення") + (pos ? " · " + pos : "") + '</div><div class="verse-t" style="font-style:normal" data-fit="104" data-min="44" data-h="640">' + esc(x.note) + "</div></div>";
     return annHtml(x, pos);
@@ -2184,7 +2198,7 @@
     if (S.pick && Date.now() - S.pick.at < 300000) out.pick = S.pick;
     if (S.sendBooks) { S.sendBooks = false; out.books = BK.books; }
     out.sermon = sermonRef(f);
-    var an = annAll(f); if (S.screen === "hall" && S.cover === "ann") out.ann = { i: annAt(f).i, rotate: !!S.prefs.annRotate, list: an.map(function (x) { return String(x.title).slice(0, 90); }) };
+    var an = annAll(f); if (S.screen === "hall" && S.cover === "ann") out.ann = { i: annAt(f).i, rotate: annAuto(), list: an.map(function (x) { return String(x.title).slice(0, 90); }) };
     var hold = S.screen === "song" ? null : S.returnSong || (S.held && Date.now() - S.held.at < 3 * 3600000 ? S.held : null), col = S.screen === "song" ? SONG.col : hold && hold.col;
     if (hold) { var hm = findSong(hold.id) || {}, hso = S.songs.all[hold.id] || {}; out.hold = { no: hm.number != null ? hm.number : null, title: hso.title || hm.title || "Пісня", i: hold.i, n: hold.n || 1 }; }
     if (col) out.col = { id: col.id, title: col.title, pos: col.pos, n: col.ids.length, song: col.ids[col.pos], set: isSet(col.id) };
@@ -3313,7 +3327,7 @@
       if (dir === "down") { e.preventDefault(); openDock(); return; }
       // over Scripture OK chooses the next passage; the menu stays one BACK away
       if (isOk && !e.repeat && S.cover === "word") { e.preventDefault(); openBible(); return; }
-      if (isOk && !e.repeat && S.cover === "ann" && annAll(S.feed).length > 1) { e.preventDefault(); annRotate(!S.prefs.annRotate); return; }
+      if (isOk && !e.repeat && S.cover === "ann" && annAll(S.feed).length > 1) { e.preventDefault(); annRotate(!annAuto()); return; }
       if (isOk && !e.repeat) { e.preventDefault(); openMenu(); return; }
     }
     // «OK Меню» holds on every page with nothing to choose (Розклад, Події, Пожертва), not only in the hall

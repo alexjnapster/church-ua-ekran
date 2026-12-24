@@ -78,9 +78,19 @@ let slow = 0, dead = false; const asked = [];
   await press('Escape'); ok((await st()).cover === 'auto', 'BACK leaves the announcements');
   await tv.evaluate(() => { window.__S.feed.items = [{ key: 'n', kind: 'note', payload: { text: 'Чай після зібрання' }, ends_at: null }, { key: 'p', kind: 'pin_announcement', payload: { title: 'Прибирання', excerpt: 'Субота, 10:00' }, ends_at: null }, { key: 'x', kind: 'note', payload: { text: 'Старе' }, ends_at: '2020-01-01T00:00:00Z' }]; });
   await cmd({ cmd: 'cover', c: 'ann' }); await on(/1 із 3Чай після зібрання/, 'a note for this screen'); await cmd({ cmd: 'next' }); await on(/2 із 3Прибирання/, 'a pinned announcement');
+  // Church UA's own settings: events after the news, one title once, rotate and seconds; a press wins until the church changes its mind
+  const church = (rotate, seconds) => tv.evaluate(a => { const f = window.__S.feed; f.items = []; f.screen.ann = a; f.announcements = [{ title: 'Новина' }, null]; f.announcement_events = [{ title: 'Новина' }, { title: 'Подія', excerpt: 'Субота' }, { title: 'Подія' }]; window.__kioskRemote({ cmd: 'size', d: 0 }); }, { rotate, seconds });
+  const rot = async (v, what) => { const s = await st(); ok(s.ann && s.ann.rotate === v, what + ': ' + JSON.stringify(s.ann)); };
+  await cmd({ cmd: 'hall' }); await church(true, 10); await cmd({ cmd: 'cover', c: 'ann' });
+  await rot(false, 'an older press on this screen must stay'); await church(false, 10); await rot(false, 'church: stand still');
+  await church(true, 10); await rot(true, 'church: rotate'); ok((await st()).ann.list.join() === 'Новина,Подія', 'news and events: ' + (await st()).ann.list);
+  await cmd({ cmd: 'ann', i: 0 }); await on(/1 із 2Новина/, 'the news come first'); await tv.waitForTimeout(8000); await on(/1 із 2Новина/, 'turned before 10 s'); await tv.waitForTimeout(3500); await on(/2 із 2Подія/, '10 s from Church UA');
+  await press('Enter'); await rot(false, 'OK stops it'); await church(true, 30); await rot(false, 'a press must win over the same setting'); await tv.waitForTimeout(11500); await on(/2 із 2Подія/, 'turned after OK');
+  await church(false, 30); await rot(false, 'church stopped it'); await church(true, 10); await rot(true, 'a new choice in Church UA wins');
+  await tv.evaluate(() => { const f = window.__S.feed; f.screen.ann = { rotate: 'x', seconds: 'y' }; f.announcement_events = null; }); await on(/Новина/, 'odd values');
   await cmd({ cmd: 'cover', c: 'prayer' }); await on(/Помолимось разом/, 'prayer words');
   await b.close(); srv.closeAllConnections(); srv.close();
   if (fail.length) { console.log('✗ ' + fail.join('\n✗ ')); process.exit(1); }
-  console.log('announcements: phone button, list, ‹ ›, TV arrows, empty state, place kept, back to the song OK');
+  console.log('announcements: phone button, list, ‹ ›, TV arrows, empty state, place kept, back to the song, events and settings from Church UA OK');
   process.exit(0);
 })();
