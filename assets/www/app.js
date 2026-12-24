@@ -729,8 +729,8 @@
     renderChrome();
     if (S.cover && S.cover !== "dark") {
       H.sig = "cover:" + S.cover;
-      var chtml = coverHtml(S.cover, f, t);
-      showSlide(chtml, "cover:" + S.cover, chtml !== H.coverHtml); H.coverHtml = chtml;
+      var chtml = coverHtml(S.cover, f, t), ck = "cover:" + S.cover + (S.cover === "ann" && S.ann && S.ann.t != null ? ":" + S.ann.t : "");
+      showSlide(chtml, ck, chtml !== H.coverHtml); H.coverHtml = chtml;
       setH($("foot"), '<div class="dots"></div>' + footHint());
       return;
     }
@@ -815,6 +815,7 @@
   function footHint() {
     if (S.touch) return "";
     if (S.cover === "word") return '<div class="hint"><span class="key">◀ ▶</span>Вірші<span class="key">OK</span>Книга й розділ' + (MSX ? "" : '<span class="key">BACK</span>' + (S.returnSong ? "До пісні" : "До залу")) + "</div>";
+    if (S.cover === "ann") return '<div class="hint">' + (annAll(S.feed).length > 1 ? '<span class="key">◀ ▶</span>Інше оголошення<span class="key">OK</span>' + (S.prefs.annRotate ? "Зупинити" : "Гортати самі") : "") + '<span class="key">BACK</span>' + (S.returnSong ? "До пісні" : "До залу") + "</div>";
     if (S.cover && S.returnSong) return '<div class="hint"><span class="key">BACK</span>До пісні<span class="key">▼</span>Інша обкладинка</div>';
     return '<div class="hint"><span class="key">OK</span>Меню<span class="key">▼</span>Обкладинки<span class="key">▲</span>Пісня за номером</div>';
   }
@@ -1076,10 +1077,10 @@
     }).join("");
     return '<div class="events"><div class="eyebrow">' + esc(ey) + '</div><div class="h2">' + esc(title) + '</div><div class="ev-row">' + cards + "</div></div>";
   }
-  function annHtml(a) {
+  function annHtml(a, pos) {
     if (!a) return "";
     return '<div class="ann">' + (a.cover_image_url ? '<div class="pic" style="background-image:url(\'' + esc(a.cover_image_url) + '\')"></div>' : "") +
-      '<div class="tx"><div class="eyebrow">Оголошення</div><div class="h1" data-fit="96" data-min="56" data-h="380">' + esc(sc(a.title)) + "</div>" + (a.excerpt ? '<div class="lead" style="margin-top:32px">' + esc(a.excerpt) + "</div>" : "") + "</div></div>";
+      '<div class="tx"><div class="eyebrow">Оголошення' + (pos ? " · " + pos : "") + '</div><div class="h1" data-fit="96" data-min="56" data-h="380">' + esc(sc(a.title)) + "</div>" + (a.excerpt ? '<div class="lead" style="margin-top:32px">' + esc(a.excerpt) + "</div>" : "") + "</div></div>";
   }
   // SCREEN-GIVING-MONTH-01 / GIVING-LINK-JAR-01: «Зібрано цього місяця» from Church UA (get_screen_giving, screen token):
   // the month's sum of a collection with a Monobank jar, or of the jar behind the donation button when no collection has
@@ -1132,7 +1133,7 @@
     return '<div class="people"><div class="eyebrow">Іменинники</div><div class="h1">Вітаємо з днем народження</div><div class="bd-row">' + cards + "</div></div>";
   }
   function prayersHtml(list) {
-    return '<div class="people"><div class="eyebrow">Молитовні потреби</div><div class="h2">Давайте помолимось разом</div>' + list.slice(0, 2).map(function (p, i) { return '<div class="pr glass" style="animation-delay:' + (i * 6) + 's"><b>' + esc(p.title) + "</b>" + (p.body ? "<p>" + esc(p.body.slice(0, 220)) + "</p>" : "") + "</div>"; }).join("") + "</div>";
+    return '<div class="people"><div class="eyebrow">Молитовні потреби</div><div class="h2">Помолимось разом</div>' + list.slice(0, 2).map(function (p, i) { return '<div class="pr glass" style="animation-delay:' + (i * 6) + 's"><b>' + esc(p.title) + "</b>" + (p.body ? "<p>" + esc(p.body.slice(0, 220)) + "</p>" : "") + "</div>"; }).join("") + "</div>";
   }
   function newcomerHtml(n, f) {
     var rows = [["Адреса", [n.address, n.city].filter(Boolean).join(", ")], ["Що взяти", n.what_to_bring], ["Чого чекати", n.expect], ["Діти", n.children], ["Парковка", n.parking], ["Одяг", n.dress]].filter(function (r) { return r[1]; }).slice(0, 4);
@@ -1362,20 +1363,54 @@
   }
 
   // ------------------------------------------------------------------ screen covers (from the home TV's «Церква» tab)
-  var COVERS = [["auto", "Зал"], ["church", "Церква"], ["supper", "Спомин"], ["prayer", "Молитва"], ["word", "Писання"], ["week", "Розклад"], ["give", "Пожертва"], ["dark", "Темно"]];
+  var COVERS = [["auto", "Зал"], ["church", "Церква"], ["supper", "Спомин"], ["prayer", "Молитва"], ["word", "Писання"], ["week", "Розклад"], ["give", "Пожертва"], ["ann", "Оголошення"], ["dark", "Темно"]];
   // the church's YouTube broadcast joins the covers: «Наживо» while it runs, «Запис» afterwards
   function covers() {
     var s = stream(); if (!s || s.status === "upcoming") return COVERS;
-    return COVERS.slice(0, 7).concat([["video", s.status === "live" ? "Наживо" : "Запис"]], COVERS.slice(7));
+    return COVERS.slice(0, 8).concat([["video", s.status === "live" ? "Наживо" : "Запис"]], COVERS.slice(8));
+  }
+  // KIOSK-ANN-01: «Оголошення» as a cover. The church's announcements from Church UA one by one, turned only by a person
+  // (‹ › on the phone, ◀ ▶ on the TV, green / red in MSX). First what a manager pinned to this screen, then the news.
+  function annAll(f) {
+    if (!f) return [];
+    var pins = [];
+    (f.items || []).forEach(function (it) {
+      if (!isObj(it) || !isObj(it.payload) || Date.parse(it.ends_at) <= now()) return;
+      var p = it.payload;
+      if (it.kind === "pin_announcement" && p.title) pins.push(p);
+      else if (it.kind === "note" && p.text) pins.push({ title: p.title || p.text, head: p.title || "", note: p.text });
+    });
+    return pins.concat((f.announcements || []).filter(function (a) { return a && a.title && !pins.some(function (p) { return p.title === a.title; }); }));
+  }
+  // the place is kept by the title, so a new announcement that arrives does not change the page somebody is reading
+  function annAt(f) {
+    var l = annAll(f), a = S.ann || (S.ann = { i: 0, t: null }), i;
+    if (a.t != null && !(l[a.i] && l[a.i].title === a.t)) for (i = 0; i < l.length; i++) if (l[i].title === a.t) { a.i = i; break; }
+    a.i = clamp(a.i, 0, Math.max(0, l.length - 1)); a.t = l[a.i] ? l[a.i].title : null;
+    return { list: l, i: a.i };
+  }
+  function annGo(i) { var a = annAt(S.feed), n = a.list.length; if (!n) return; i = (i + n) % n; S.ann = { i: i, t: a.list[i].title }; S.annT = Date.now(); H.sig = ""; renderHall(true); }
+  // one stands still until somebody turns it, or they take turns by themselves (the choice stays on this screen)
+  var ANN_MS = 15000;
+  setInterval(function () { if (S.prefs.annRotate && S.cover === "ann" && S.screen === "hall" && !S.menu && !S.dock && annAll(S.feed).length > 1 && Date.now() - (S.annT || 0) >= ANN_MS) annStep(1); }, 1000);
+  function annRotate(on) { S.prefs.annRotate = on; savePrefs(); S.annT = Date.now(); H.sig = ""; renderHall(true); renderChrome(); toast(on ? "Оголошення гортаються самі" : "Оголошення стоїть на місці"); }
+  function annStep(d) { annGo(annAt(S.feed).i + d); }
+  function annCover(f) {
+    var a = annAt(f);
+    if (!a.list.length) return '<div class="state"><div class="eyebrow">Оголошення</div><div class="h1">Оголошень зараз немає</div><div class="lead">Щойно в Church UA з’явиться нова новина для всіх, її можна буде показати тут.</div></div>';
+    var x = a.list[a.i], pos = a.list.length > 1 ? (a.i + 1) + " із " + a.list.length : "";
+    if (x.note) return '<div class="item"><div class="eyebrow">' + esc(x.head || "Оголошення") + (pos ? " · " + pos : "") + '</div><div class="verse-t" style="font-style:normal" data-fit="104" data-min="44" data-h="640">' + esc(x.note) + "</div></div>";
+    return annHtml(x, pos);
   }
   function coverHtml(c, f, t) {
     if (c === "week") return weekHtml(f, t);
     if (c === "give") return f.giving ? giveHtml(f.giving, f) : '<div class="give"><div class="tx"><div class="eyebrow">Пожертва</div><div class="h1">Підтримати служіння</div></div>' + (giveUrl(f) ? qrBlock(giveUrl(f), 400) : "") + "</div>";
     if (c === "video") { var sv = stream(); if (sv) return videoHtml({ v: sv.video_id, sound: sv.status !== "live" }, (sv.status === "live" ? "Наживо · " : "Запис · ") + (sv.title || "Служіння")); }
     if (c === "supper") return supperHtml(f);
+    if (c === "ann") return annCover(f);
     if (c === "offering") return offeringHtml(f);
     if (c === "word") { var wr = S.wordRef || sermonRef(f); return wr ? scriptureHtml(wr, S.wordRef ? "Писання" : "Текст проповіді") : '<div class="state"><div class="eyebrow">Писання</div><div class="h1">Текст ще не вибрано</div><div class="lead">Додайте посилання до проповіді в порядку служіння в Church UA або надішліть його з телефону через «Пульт».</div></div>'; }
-    if (c === "prayer") return '<div class="live cov silence"><div class="glow"></div><div class="h1 serif" style="font-size:120px;font-weight:500;font-style:italic;margin-top:10px">Давайте помолимось</div><div class="lead" style="margin-top:28px">Молитва</div></div>';
+    if (c === "prayer") return '<div class="live cov silence"><div class="glow"></div><div class="h1 serif" style="font-size:120px;font-weight:500;font-style:italic;margin-top:10px">Помолимось разом</div><div class="lead" style="margin-top:28px">Молитва</div></div>';
     var nxt = nextServiceText(f, t);
     return '<div class="live cov">' + logoHtml("logo-big") + '<div class="h1" style="margin-top:56px;font-size:104px">' + esc(f.congregation.name) + '</div><div class="lead" style="margin-top:22px">' + esc(nxt || "Ласкаво просимо!") + "</div></div>";
   }
@@ -1385,7 +1420,7 @@
     // from a song (or a cover opened from one) the first button goes back to the words, at the same verse
     var inSong = S.screen === "song" || !!(S.cover && S.returnSong);
     var d = $("dock"), cur = S.screen === "song" ? "auto" : S.cover || "auto";
-    d.innerHTML = '<div class="dock-in"><button class="dk f" data-act="go" data-arg="songs"><i class="ci ci-songs">♪</i>Пісні</button><span class="dk-sep"></span>' + covers().map(function (c) { var name = c[0] === "auto" && inSong ? "Пісня" : c[1]; return '<button class="dk f' + (cur === c[0] ? " cur" : "") + '" data-act="cover" data-arg="' + c[0] + '"><i class="ci ci-' + (c[0] === "auto" && inSong ? "song" : c[0]) + '"></i>' + name + "</button>"; }).join("") +
+    d.innerHTML = '<div class="dock-in' + (covers().length > 8 ? " many" : "") + '"><button class="dk f" data-act="go" data-arg="songs"><i class="ci ci-songs">♪</i>Пісні</button><span class="dk-sep"></span>' + covers().map(function (c) { var name = c[0] === "auto" && inSong ? "Пісня" : c[1]; return '<button class="dk f' + (cur === c[0] ? " cur" : "") + '" data-act="cover" data-arg="' + c[0] + '"><i class="ci ci-' + (c[0] === "auto" && inSong ? "song" : c[0]) + '"></i>' + name + "</button>"; }).join("") +
       '<span class="dk-sep"></span><button class="dk f sm" data-act="textsize" data-arg="-1">A−</button><button class="dk f sm" data-act="textsize" data-arg="1">A+</button></div>';
     d.hidden = false;
     setFocus(d.querySelector(".dk.cur") || d.querySelector(".dk"));
@@ -1405,6 +1440,7 @@
       S.returnSong = songCopy(SONG);
       S.screen = "hall"; closeMenu(true); $("urgent").hidden = true; renderChrome();
     } else if (c === "auto" && S.returnSong) { S.cover = null; closeDock(); backToSong(); return; }
+    if (c === "ann" && S.cover !== "ann") { S.ann = null; S.annT = Date.now(); } // opened anew: from the first one
     // KIOSK-COVER-FADE-01 (2.0): the old page dissolves into the cover (slow crossfade) instead of cutting to empty
     S.cover = c === "auto" ? null : c; closeDock(); H.sig = ""; coverSwap(); renderHall(true);
     if (!quiet) toast(c === "auto" ? "Автопілот залу" : "Обкладинка: " + (covers().filter(function (x) { return x[0] === c; })[0] || ["", "Відео"])[1]);
@@ -1665,6 +1701,9 @@
     if (alertRoom(Math.round((a.bottom - hostR.top) / k + 20))) a = el.getBoundingClientRect();
     var qs = document.querySelectorAll(".main .qr, .main .qr-t, .main .qr-url, .main .mini-qr, .main .scr-r, .main .cl-qr"), hit = null;
     for (var i = 0; i < qs.length; i++) {
+      // a code on the page that is just leaving does not count: the alert would jump over the next page's title
+      var pg = qs[i]; while (pg && !(pg.classList && pg.classList.contains("slide"))) pg = pg.parentNode;
+      if (pg && pg.classList.contains("off")) continue;
       var r = qs[i].getBoundingClientRect();
       if (r.width && r.left < a.right + 8 && r.right > a.left - 8 && r.top < a.bottom + 8 && r.bottom > a.top - 8) { hit = r; break; }
     }
@@ -2121,7 +2160,7 @@
       out.song = { id: null, no: null, title: S.live.title, i: li, n: lst.length, cur: stanzaOut(lst[li]), next: stanzaOut(lst[li + 1]), key: null }; out.controlled = true;
     }
     if (S.live) out.live = { kind: S.live.kind, title: S.live.title || S.live.reference || "" };
-    var sref = S.screen === "hall" ? (S.cover === "word" ? (S.wordRef || sermonRef(f)) : S.live && S.live.kind === "scripture" ? S.live.reference : null) : null;
+    var sref = S.screen === "hall" && S.cover !== "ann" ? (S.cover === "word" ? (S.wordRef || sermonRef(f)) : S.live && S.live.kind === "scripture" ? S.live.reference : null) : null;
     if (sref) {
       out.scripture = { ref: sref, page: SCR.page, pages: SCR.n };
       var sr = parseRef(sref);
@@ -2136,6 +2175,7 @@
     if (S.pick && Date.now() - S.pick.at < 300000) out.pick = S.pick;
     if (S.sendBooks) { S.sendBooks = false; out.books = BK.books; }
     out.sermon = sermonRef(f);
+    var an = annAll(f); if (S.screen === "hall" && S.cover === "ann") out.ann = { i: annAt(f).i, rotate: !!S.prefs.annRotate, list: an.map(function (x) { return String(x.title).slice(0, 90); }) };
     var hold = S.screen === "song" ? null : S.returnSong || (S.held && Date.now() - S.held.at < 3 * 3600000 ? S.held : null), col = S.screen === "song" ? SONG.col : hold && hold.col;
     if (hold) { var hm = findSong(hold.id) || {}, hso = S.songs.all[hold.id] || {}; out.hold = { no: hm.number != null ? hm.number : null, title: hso.title || hm.title || "Пісня", i: hold.i, n: hold.n || 1 }; }
     if (col) out.col = { id: col.id, title: col.title, pos: col.pos, n: col.ids.length, song: col.ids[col.pos], set: isSet(col.id) };
@@ -2202,6 +2242,7 @@
     if (c.cmd === "next" || c.cmd === "prev") {
       var d = c.cmd === "next" ? 1 : -1;
       if (S.screen === "song") songStep(d);
+      else if (S.screen === "hall" && S.cover === "ann") annStep(d);
       else if (svHere()) svStep(d);
       else if (S.screen === "hall" && wordNow()) scriptureStep(d);
       else if (S.screen === "hall") nextSlide(d);
@@ -2217,6 +2258,8 @@
       else { S.quick = { typed: no }; hit = quickMatch(); S.quick = null; }
       if (hit) { closeMenu(true); SB.list = currentList(); openSong(hit.id, c.plan || null); } else toast("Пісні № " + no + " немає у збірнику");
     } else if (c.cmd === "cover") { if (S.screen !== "hall" && S.screen !== "song") go("hall"); setCoverTo(String(c.c || "auto")); }
+    else if (c.cmd === "annrotate") annRotate(!!c.on);
+    else if (c.cmd === "ann") { if (S.cover !== "ann" || S.screen !== "hall") { if (S.screen !== "hall" && S.screen !== "song") go("hall"); setCoverTo("ann", true); } annGo(Math.max(0, Math.round(+c.i || 0))); }
     else if (c.cmd === "verse") verseStep(+c.d < 0 ? -1 : 1);
     else if (c.cmd === "books") S.sendBooks = true;
     else if (c.cmd === "chapter") pickChapter(String(c.book || ""), Math.round(+c.chapter || 0));
@@ -3200,7 +3243,7 @@
       if (digit) { e.preventDefault(); quickOpen(digit); return; }
     }
     if (!S.menu && S.screen === "hall" && S.phase === "active") {
-      if (dir === "left" || dir === "right") { e.preventDefault(); var dd = dir === "right" ? 1 : -1; if (S.cover === "word" && wordNow()) { scriptureStep(dd); return; } if (svHere()) { svStep(dd); return; } if (S.live && S.live.kind === "scripture" && !S.cover && scripturePage(dd)) return; nextSlide(dd); return; }
+      if (dir === "left" || dir === "right") { e.preventDefault(); var dd = dir === "right" ? 1 : -1; if (S.cover === "word" && wordNow()) { scriptureStep(dd); return; } if (S.cover === "ann") { annStep(dd); return; } if (svHere()) { svStep(dd); return; } if (S.live && S.live.kind === "scripture" && !S.cover && scripturePage(dd)) return; nextSlide(dd); return; }
       if (digit) { e.preventDefault(); quickOpen(digit); return; }
       // ▲ reaches the «Пісня №» capsule by the clock; OK there opens the number pad, ▼ leaves it
       if (dir === "up" && !S.capFocus && $("top").querySelector(".capsule")) { e.preventDefault(); capFocus(true, "up"); return; }
@@ -3209,6 +3252,7 @@
       if (dir === "down") { e.preventDefault(); openDock(); return; }
       // over Scripture OK chooses the next passage; the menu stays one BACK away
       if (isOk && !e.repeat && S.cover === "word") { e.preventDefault(); openBible(); return; }
+      if (isOk && !e.repeat && S.cover === "ann" && annAll(S.feed).length > 1) { e.preventDefault(); annRotate(!S.prefs.annRotate); return; }
       if (isOk && !e.repeat) { e.preventDefault(); openMenu(); return; }
     }
     if (!S.menu && S.screen === "hall" && isOk && !e.repeat && !focused) { e.preventDefault(); openMenu(); return; }

@@ -35,7 +35,7 @@ const WWW = path.resolve(process.argv[2] || 'assets/www'), H = { 'access-control
   const word = () => window.__kioskRemote({ cmd: 'scripture', ref: 'Буття 4:15' });
   await run('verse from the phone', '', word, /Вірш 15/);
   await run('verse with a red alert', '&demo=1&alert=red', word, /15/);
-  await run('prayer cover', '', () => window.__kioskRemote({ cmd: 'cover', c: 'prayer' }), /Давайте помолимось/);
+  await run('prayer cover', '', () => window.__kioskRemote({ cmd: 'cover', c: 'prayer' }), /Помолимось разом/);
   await run('schedule cover', '', () => window.__kioskRemote({ cmd: 'cover', c: 'week' }), /./);
   await run('live words', '&x=live=', () => {}, /Світло над містом|Перший куплет/);
   await run('song', '&demo=1&screen=song&song=s23', () => {}, /./);

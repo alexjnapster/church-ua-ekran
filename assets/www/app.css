@@ -424,6 +424,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .ci-prayer { background: radial-gradient(circle, #f7e2ae, #3a2c12) !important; }
 .ci-week { background: linear-gradient(135deg, #9fd8c4, #2f7a65) !important; }
 .ci-give { background: linear-gradient(135deg, #ffb4a8, #c9465a) !important; }
+.ci-ann { background: linear-gradient(135deg, #ffd9a0, #c77a2e) !important; }
 .ci-dark { background: #000 !important; border: 1px solid rgba(255,255,255,.3); }
 .quick { position: absolute; left: 50%; bottom: 130px; transform: translateX(-50%); z-index: 58; min-width: 760px; padding: 36px 56px 30px; border-radius: 44px; text-align: center;
   background: linear-gradient(180deg, #121830, #0a0e1c); border: 1px solid rgba(var(--goldRgb),.35); box-shadow: 0 0 0 2000px rgba(3,5,12,.55), 0 40px 140px rgba(0,0,0,.65), 0 0 80px rgba(var(--goldRgb),.12); animation: rise .3s both; }
@@ -1390,3 +1391,9 @@ body.day .bc.f.focus { background: linear-gradient(180deg, var(--gold2), var(--g
 .svp .srow .no { color: var(--faint); }
 .svp .srow.cur .no, .svp .srow.cur .tag { color: var(--gold2); }
 .svp .srow.cur { background: rgba(var(--goldRgb),.08); }
+
+/* KIOSK-ANN-01: a ninth and tenth cover still fit the row */
+.dock-in.many .dk { width: 136px; margin: 0 2px; font-size: 20px; } .dock-in.many .dk.sm { width: 84px; font-size: 30px; } .dock-in.many .dk-sep { margin: 0 8px; }
+/* MSX-CLEAN-01: Media Station X draws its own «≡ menu» in the bottom right corner (x 1745-1820), so our hints end before it */
+html.msx .foot { right: 220px; }
+html.msx .ps-n { right: 150px; }

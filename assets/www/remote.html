@@ -139,6 +139,8 @@ body.docked .msg { bottom: calc(96px + env(safe-area-inset-bottom)); }
 .dock .t small { margin-top: 2px; font-size: 12px; color: var(--mute); }
 .swp { touch-action: pan-y; }
 .lost { border-color: rgba(255,179,107,.45); background: rgba(255,179,107,.08); }
+.annl button { display: block; width: 100%; text-align: left; min-height: 52px; padding: 13px 16px; margin-top: 8px; border-radius: 16px; font-size: 16px; font-weight: 600; line-height: 1.35; color: var(--ink); background: rgba(255,255,255,.05); border: 1px solid transparent; }
+.annl button.on { border-color: rgba(232,196,125,.55); background: rgba(232,196,125,.14); }
 .lost b { display: block; font-size: 17px; }
 .lost .muted { margin-top: 6px; line-height: 1.45; }
 .rec { display: flex; gap: 8px; margin: 12px -18px 0; padding: 0 18px; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
@@ -425,6 +427,8 @@ body.leader { overflow: hidden; }
         (s.key ? '<div class="note"><div><b>' + esc(s.key.key) + '</b><span>Тональність: ' + esc(s.key.note) + '</span></div><button class="pitch" onclick="__pitch()">▶ Тон</button></div>' : "") +
         (ST.controlled && !(ST.svc && ST.svc.here) ? "" : '<div class="pips">' + pips + "</div>") + "</div>";
     }
+    var ann = ST.ann;
+    if (ann) h += '<div class="card swp"><div class="eb">Оголошення' + (ann.list.length > 1 ? " · " + (ann.i + 1) + " із " + ann.list.length : "") + "</div>" + (ann.list.length ? '<div class="annl">' + ann.list.map(function (x, i) { return '<button class="' + (i === ann.i ? "on" : "") + '" data-c=\'{"cmd":"ann","i":' + i + "}'>" + esc(x) + "</button>"; }).join("") + "</div>" + (ann.list.length > 1 ? '<div class="chips"><button class="chip' + (ann.rotate ? "" : " cur") + '" data-c=\'{"cmd":"annrotate","on":false}\'>Стоїть на місці</button><button class="chip' + (ann.rotate ? " cur" : "") + '" data-c=\'{"cmd":"annrotate","on":true}\'>Гортаються самі</button></div>' : "") : '<div class="muted">Зараз немає жодного. Їх додають у Church UA: новина для всіх або оголошення для цього екрана.</div>') + "</div>";
     // while the service runs its card stays under ‹ ›, so the buttons keep their place; waiting or not started, it comes first
     var sv = ST.svc, led = !!(sv && sv.on && sv.here && sv.mode === "live" && !sv.off);
     if (!led) h += svcCard(sv);
@@ -437,7 +441,7 @@ body.leader { overflow: hidden; }
       h += '<div class="card swp">' + (scr.cur ? '<div class="now vt">' + esc(cut(scr.cur, 420)) + "</div>" : "") +
         (led ? (sv.next ? '<div class="nx vt">Далі в служінні: ' + esc(sv.next) + "</div>" : "") : scr.nx ? '<div class="nx vt">Далі: ' + esc(scr.nx.ref) + (scr.nx.text ? "\n" + esc(cut(scr.nx.text, 170)) : "") + "</div>" : '<div class="nx">Останній вірш Біблії</div>') + "</div>";
     }
-    if (!hold && !(ST.svc && ST.svc.on && !s) || scr || s || ST.cover === "auto") h += '<div class="row" style="margin-bottom:14px"><button class="big" aria-label="' + (scr ? "Попередній вірш" : "Назад") + '" data-c=\'{"cmd":"prev"}\'>' + LEFT + '</button><button class="big pri" aria-label="' + (scr ? "Наступний вірш" : "Далі") + '" data-c=\'{"cmd":"next"}\'>' + RIGHT + "</button></div>";
+    if (ann ? ann.list.length > 1 : !hold && !(ST.svc && ST.svc.on && !s) || scr || s || ST.cover === "auto") h += '<div class="row" style="margin-bottom:14px"><button class="big" aria-label="' + (ann ? "Попереднє оголошення" : scr ? "Попередній вірш" : "Назад") + '" data-c=\'{"cmd":"prev"}\'>' + LEFT + '</button><button class="big pri" aria-label="' + (ann ? "Наступне оголошення" : scr ? "Наступний вірш" : "Далі") + '" data-c=\'{"cmd":"next"}\'>' + RIGHT + "</button></div>";
     if (led) h += svcCard(sv);
     if (scr && scr.book) h += scrCard();
     h += '<div class="card"><div class="eb">Пісні</div><button class="pick" id="cols" data-pick="cols"><span><b>Збірники й збірки</b><small>Усі пісні по порядку, почати з будь-якої</small></span>' + RIGHT + '</button><div class="inp"><input id="no" maxlength="40" placeholder="№ або слова пісні" autocomplete="off" enterkeyhint="search"><button id="go">Показати</button></div>';
@@ -457,6 +461,7 @@ body.leader { overflow: hidden; }
     Array.prototype.forEach.call(app.querySelectorAll(".rec"), function (x, k) { x.scrollLeft = rx[k] || 0; });
     var dk = document.getElementById("dock"), sub = s ? (s.cur && s.cur.label ? s.cur.label : "Куплет " + (s.i + 1)) + " із " + s.n : scr ? "Писання" : led ? sv.title : "Екран зали";
     if (s) sub = (s.i + 1) + " із " + s.n + (ST.col ? " · " + ST.col.title : "");
+    if (ann) { now = ann.list[ann.i] || "Оголошення"; sub = "Оголошення" + (ann.list.length > 1 ? " · " + (ann.i + 1) + " із " + ann.list.length : ""); }
     var dh = '<button class="d" aria-label="Назад" data-c=\'{"cmd":"prev"}\'>' + LEFT + '</button><button class="t" id="dtop" aria-label="Угору"><b>' + esc(led && !s && !scr ? sv.now : now) + "</b><small>" + esc(sub) + '</small></button><button class="d pri" aria-label="Далі" data-c=\'{"cmd":"next"}\'>' + RIGHT + "</button>";
     if (dh !== dockHtml) { dockHtml = dh; dk.innerHTML = dh; document.getElementById("dtop").onclick = function () { scrollTo({ top: 0, behavior: "smooth" }); }; }
     dockSee();
