@@ -136,5 +136,19 @@ for (const [said, want] of [
   const r = findLine(said, sung), got = r && [r.song.n, r.from];
   if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log('FAIL singing', said, '→', got, 'want', want); }
 }
+// spoken phrases: only a whole phrase is a command
+const { command, inText } = require('./match.js');
+const book = [{ n: 25, title: 'Ранкове світло', first: 'Ранкове світло' }, { n: 58, title: 'Вечірня тиша', first: 'Вечірня тиша' }];
+for (const [said, want, hold] of [
+  ['Наступний куплет.', 'next'], ['А тепер наступний вірш', 'next'], ['Следующий куплет', 'next'], ['Next verse.', 'next'], ['Куплет назад', 'prev'], ['Попередній вірш', 'prev'],
+  ['Ще раз.', 'again'], ['Давайте ще раз', 'again'], ['One more time', 'again'], ['Спочатку', 'restart'], ['Приспів', 'chorus'], ['Стоп', 'stop'],
+  ['Наступна пісня', 'nextsong'], ['Відкриймо пісню 25', 'song 25'], ['Let’s open song number 58', 'song 58'], ['Заспіваємо пісню вечірня тиша', 'song 58'], ['Пісня номер двадцять п’ять', 'song 25'],
+  ['Далі.', null], ['Далі.', 'next', true], ['Назад', 'prev', true],
+  ['І далі апостол пише про любов', null], ['Ми ще раз прочитаємо це місце', null], ['Наступний куплет ми заспіваємо стоячи', null], ['Спочатку було Слово', null], ['Пісня номер 300', null],
+]) {
+  const r = command(said, { songs: book, hold }), got = r ? (r.type === 'song' ? 'song ' + r.matches[0].song.n : r.type) : null;
+  if (got !== want) { bad++; console.log('FAIL phrase', said, '→', got, 'want', want); }
+}
+assert.ok(inText('ще раз', 'і я скажу це ще раз тобі') && !inText('наступний куплет', 'ранкове світло'));
 console.log(bad ? `${bad} failed` : `${many.length}/${many.length} multi-command passed`);
 assert.strictEqual(bad, 0);

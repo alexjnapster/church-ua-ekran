@@ -66,7 +66,10 @@ const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 
   const card = ph.locator('.vx-card');
   await ph.locator('.vx-mic').tap();
   await card.getByText('Готово').waitFor({ timeout: 60000 });
-  const show = async text => { await ph.waitForTimeout(2600); await ph.evaluate(t => window.__voice.heard(t), text); await card.getByText('Почув: ' + text).waitFor(); await card.locator('button.pri').click(); await card.getByText('Повернути').waitFor(); };
+  const show = async text => { await ph.waitForTimeout(2600); await ph.evaluate(t => window.__voice.heard(t), text); await card.getByText('Почув: ' + text).waitFor();
+    // a phrase that names a song by its number is carried out at once; everything else waits for the tap
+    if (!/^Пісня номер/.test(text)) await card.locator('button.pri').click();
+    await card.getByText('Повернути').waitFor(); };
   const back = async () => { await ph.waitForTimeout(600); await card.getByText('Повернути').click(); };
   await show('Пісня номер 5'); await until('song 5 verse 0', 'song by voice');
   await back(); await until('hall auto', 'undo back to the hall');
@@ -158,6 +161,32 @@ const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 
   await ph.waitForTimeout(6000);
   await hear('ранкове світло ласка нова щодня');
   await until('song 5 verse 1', 'the singing turned the verse');
+  // spoken phrases while listening: a whole phrase moves the screen, the same words inside talk do not
+  const say = async (t, want) => { await ph.waitForTimeout(700); await hear(t); await until(want, '«' + t + '»'); };
+  await say('ще раз', 'song 5 verse 0');
+  await say('наступний куплет', 'song 5 verse 1');
+  await card2.getByText('Повернути').click();
+  await until('song 5 verse 0', 'undo of a phrase');
+  await hear('брати наступний куплет ми заспіваємо стоячи');
+  await ph.waitForTimeout(1500);
+  ok((await tvState()).song.i === 0, 'words inside talk moved the screen');
+  await say('відкрий пісню 7', 'song 7 verse 0');
+  await say('наступна пісня', 'song 8 verse 0');
+  // songs switched off: singing does not turn, a phrase still does; the choice is kept on the phone
+  await card2.getByRole('button', { name: 'Пісні: так' }).click();
+  await ph.waitForTimeout(6000);
+  await hear('ранкове світло ласка нова щодня');
+  await ph.waitForTimeout(2000);
+  ok((await tvState()).song.i === 0, 'turned with songs switched off');
+  ok(/"songs":false/.test(await ph.evaluate(() => localStorage.getItem('voice.opts'))), 'the choice is not kept');
+  await card2.getByRole('button', { name: 'Авто' }).click();
+  await card2.getByRole('button', { name: 'Пісні: так' }).waitFor();
+  // «Вірші одразу»: a passage named in the sermon goes up without a tap, and can be taken back
+  await card2.getByRole('button', { name: 'Вірші одразу: ні' }).click();
+  await say('як написано в євангелії від івана третій розділ шістнадцятий вірш', 'Івана 3:16');
+  await card2.getByRole('button', { name: 'Вірші одразу: так' }).click();
+  await card2.getByText('Повернути').click();
+  await say('відкрий пісню 5', 'song 5 verse 0');
   // captions in the app: nothing without the key from Church UA, then only while the server takes words
   const ops = () => cap.got.map(m => m.op), texts = () => cap.got.filter(m => m.op === 'text').map(m => m.text);
   ok(await card2.getByText('Субтитри в застосунку').count() === 0, 'the app choice shows without a caption key');
