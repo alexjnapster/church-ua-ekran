@@ -70,6 +70,28 @@ server.listen(0, async () => {
   await page.waitForTimeout(1500);
   assert.strictEqual(await page.locator('.vx-mic.on').count(), 0, 'stops on release');
   assert.deepStrictEqual(sent.filter(c => !/^lists?$/.test(c.cmd)), []);
+  // a tap keeps listening: passages named in talk are offered, nothing is sent until one is touched
+  sent.length = 0;
+  await page.waitForTimeout(500);
+  await page.locator('.vx-mic').click();
+  await card.getByText('Слухаю проповідь').waitFor();
+  assert.ok(await page.locator('.vx-mic.on').count(), 'listening after a tap');
+  await page.evaluate(() => window.__voice.sermon('як написано в Євангелії від Івана в третьому розділі в шістнадцятому вірші'));
+  await page.evaluate(() => window.__voice.sermon('апостол Павло пише у Римлян восьмий розділ'));
+  await page.evaluate(() => window.__voice.sermon('двадцять восьмий вірш каже нам'));
+  assert.deepStrictEqual(await card.locator('.vx-list button').allTextContents(), ['Римлян 8:28', 'Івана 3:16']);
+  await page.waitForTimeout(1500);
+  assert.deepStrictEqual(sent.filter(c => !/^lists?$/.test(c.cmd)), []);
+  if (process.argv[3]) await page.screenshot({ path: process.argv[3] });
+  await card.getByText('Івана 3:16', { exact: true }).click();
+  await page.waitForTimeout(300);
+  assert.deepStrictEqual(sent.filter(c => c.cmd === 'scripture'), [{ cmd: 'scripture', ref: 'Івана 3:16' }]);
+  assert.ok(await page.locator('.vx-mic.on').count(), 'still listening after showing a verse');
+  await card.getByText('Повернути').click();
+  await card.getByText('Мова голосу: українська').click();
+  await card.getByText('Мова голосу: русский').waitFor();
+  await card.getByText('Зупинити').click();
+  assert.strictEqual(await page.locator('.vx-mic.on').count(), 0, 'stops');
   assert.deepStrictEqual(errors, []);
   console.log('remote voice check: ok');
   await browser.close();

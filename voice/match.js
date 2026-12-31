@@ -81,7 +81,7 @@
           // Short names must match exactly, longer ones may carry one recognition mistake or two.
           var s = key === alias || (ord || '') + name === alias ? 1 : (name.length >= 5 ? like(key, alias) : 0);
           var score = s + name.length / 1000;
-          if (s >= 0.8 && (!best || score > best.score)) best = { score: score, code: B.names[alias], end: k + 1 };
+          if (s >= 0.8 && (!best || score > best.score)) best = { score: score, code: B.names[alias], start: i, end: k + 1 };
         }
       }
     }
@@ -91,17 +91,21 @@
   function parseVerse(text, B, counts) {
     var toks = tokens(text), book = findBook(toks, B);
     if (!book) return null;
-    var nums = toks.slice(book.end).filter(function (t) { return typeof t === 'number'; });
-    var info = B.books.filter(function (b) { return b[0] === book.code; })[0];
+    return passage(book.code, toks.slice(book.end).filter(function (t) { return typeof t === 'number'; }), B, counts);
+  }
+  // Book and the numbers heard after it → a passage that exists, or null.
+  function passage(code, nums, B, counts) {
+    nums = nums.slice();
+    var info = B.books.filter(function (b) { return b[0] === code; })[0];
     if (info[2] === 1 && nums.length === 1) nums.unshift(1);
     // «John 316» is heard as one number: three sixteen, when the book has no such chapter.
     if (nums[0] > info[2] && nums[0] > 100 && nums[0] % 100) nums = [Math.floor(nums[0] / 100), nums[0] % 100];
     var ch = nums[0], v = nums[1] || null;
     if (!ch || ch > info[2]) return null;
-    var max = counts && counts[book.code] && counts[book.code][ch - 1];
+    var max = counts && counts[code] && counts[code][ch - 1];
     if (v && max && v > max) return null;
     var to = nums[2] > v && !(max && nums[2] > max) ? nums[2] : null;
-    return { type: 'verse', book: book.code, chapter: ch, verse: v, to: to,
+    return { type: 'verse', book: code, chapter: ch, verse: v, to: to,
       label: info[1] + ' ' + ch + (v ? ':' + v + (to ? '–' + to : '') : '') };
   }
 
@@ -110,6 +114,37 @@
     if (/^(наступний|наступна|далі|дальше|следующий|следующая|дальше|next)( вірш| куплет| слайд| стих| verse| slide)?$/.test(t)) return { type: 'next' };
     if (/^(попередній|попередня|назад|предыдущий|предыдущая|previous|back)( вірш| куплет| слайд| стих| verse| slide)?$/.test(t)) return { type: 'prev' };
     return null;
+  }
+
+  // Following a sermon: only passages, every one named in a stretch of ordinary speech. Stricter than a command, so
+  // talk does not turn into suggestions: the numbers must stand right by the book, and a chapter alone counts only
+  // when «розділ» is said (or for a psalm). «А в сімнадцятому вірші» refers to `context`, the last passage named.
+  var CHAPTER = /^(розділ|глав|chapter)/, VERSE = /^(вірш|стих|verse)/;
+  function findVerses(text, data, context) {
+    var out = [];
+    function follow(toks) {
+      toks.forEach(function (t, i) {
+        if (typeof t !== 'string' || !VERSE.test(t)) return;
+        var n = typeof toks[i - 1] === 'number' ? toks[i - 1] : typeof toks[i + 1] === 'number' ? toks[i + 1] : null;
+        var last = out[out.length - 1] || context;
+        if (n === null || !last) return;
+        var r = passage(last.book, [last.chapter, n], data.books, data.counts);
+        if (r) out.push(r);
+      });
+    }
+    function scan(toks) {
+      var book = findBook(toks, data.books);
+      if (!book) { follow(toks); return; }
+      scan(toks.slice(0, book.start));
+      var nums = [], last = book.end - 1;
+      for (var k = book.end; k < toks.length && k - last <= 4 && nums.length < 3; k++) if (typeof toks[k] === 'number') { nums.push(toks[k]); last = k; }
+      var said = toks.slice(Math.max(0, book.start - 3), last + 3).some(function (t) { return typeof t === 'string' && CHAPTER.test(t); });
+      var r = nums.length ? passage(book.code, nums, data.books, data.counts) : null;
+      if (r && (r.verse || said || r.book === 'PSA')) out.push(r);
+      scan(toks.slice(last + 1));
+    }
+    scan(tokens(text));
+    return out;
   }
 
   // songs: [{id, n, title, first}]. Matches the title or the first line, or «пісня номер 25».
@@ -208,6 +243,6 @@
     return whole ? [whole] : [];
   }
 
-  var api = { otherPsalm: otherPsalm, parseAll: parseAll, parse: parse, tokens: tokens, parseVerse: parseVerse, findSongs: findSongs };
+  var api = { findVerses: findVerses, otherPsalm: otherPsalm, parseAll: parseAll, parse: parse, tokens: tokens, parseVerse: parseVerse, findSongs: findSongs };
   if (typeof module === 'object') module.exports = api; else root.VoiceMatch = api;
 })(this);
