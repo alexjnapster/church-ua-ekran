@@ -19,6 +19,10 @@ screen is written down.
 «Субтитри» (off at every start) picks where the words being heard go: the hall screen (a strip under the page,
 `{cmd:'sub'}`), this phone, both, or nowhere. With the phone only, nothing is sent. The screen keeps them nowhere and
 drops them after 7 s of silence; prayer and silence hide them in both places.
+«Субтитри в застосунку» appears only on a remote opened from Church UA (`window.__remote.captions` holds the caption
+key). «Так» sends the current line to `churches.tools/api/public/v1/captions`, at most once in 2 s; «Пауза» stops it in
+one tap. Nothing is sent while the screen says hush or in prayer, and words heard while not sending are never queued.
+When the server answers `sent:false`, the phone only asks (`op: check`) until it takes words again.
 
 `remote.html` loads `voice/voice.js` only over https (the Android app does not carry `voice/`: its Wi-Fi remote is
 plain http). `publish-web.sh` copies the scripts to Church UA `/ekran/voice/`. The model (37 MB, not committed) is

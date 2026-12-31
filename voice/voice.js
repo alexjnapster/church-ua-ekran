@@ -362,6 +362,7 @@
       drawPhone();
     }
     if (onHall()) card.appendChild(el('small', 'Почуте бачать усі на екрані. Під час молитви й тиші не показується.'));
+    if (R.captions) appRows();
     card.appendChild(el('small', 'Текст проповіді зберігається на цьому телефоні. Молитву, позначену на екрані, не записуємо.'));
     card.appendChild(langButton());
   }
@@ -419,6 +420,7 @@
   }
   // a phrase has ended: it stays in front of the next one for continuity
   function capPhrase(text) {
+    appWords(text, true);
     if (mineHush() || mine.skip) mine.skip = mineHush();
     else if (text) { mine.prev = String(text).slice(-200); mine.now = ''; mine.at = Date.now(); }
     if (onPhone()) drawPhone();
@@ -427,8 +429,111 @@
   }
   // the phrase still being said
   function capNow(text) {
+    appWords(text, false);
     if (!mineHush() && !mine.skip) { mine.now = text; mine.at = Date.now(); if (onPhone()) drawPhone(); }
     if (!hush() && !cap.skip) cap.now = text;
+  }
+
+  // ------------------------------------------------ captions for members' phones, through Church UA (text only, not stored)
+  // Only a remote opened from Church UA holds the caption key (window.__remote.captions); without it nothing of this shows.
+  // The server says when it takes words: during a sermon, an announcement or a presentation. The microphone never stops for it.
+  var CAPTIONS = window.VOICE_CAPTIONS || 'https://churches.tools/api/public/v1/captions';
+  var app = { on: false, run: null, seq: 0, paused: false, closed: false, check: 0, text: '', sent: '', at: 0, skip: false, busy: false, t: null, note: '' };
+  function appPost(op, more) {
+    // read at the moment of sending: it empties as soon as the session ends
+    if (!R.captions) { appOff('Трансляцію субтитрів завершено.'); return Promise.resolve(null); }
+    var body = { c: R.captions, op: op }, k;
+    if (app.run) body.run = app.run;
+    for (k in more) body[k] = more[k];
+    return fetch(CAPTIONS, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: op === 'stop' }).then(function (r) {
+      if (r.status === 404) { appOff('Трансляцію субтитрів завершено.'); return null; }
+      if (r.status === 409) { appOff('Субтитри вже надсилає інший телефон.'); return null; }
+      return r.ok ? r.json() : null;
+    });
+  }
+  // what the server said about taking words
+  function appHear(j) {
+    if (!j || j.reason === 'stale') return; // an old message arrived late: nothing changes
+    // begin again, but never in a loop: a second «restart» within 10 s waits like any other «not now»
+    if (j.sent === false && j.reason === 'restart' && Date.now() - (app.restarted || 0) > 10000) { appRestart(); return; }
+    if (j.run) app.run = j.run;
+    var was = app.paused + '/' + app.closed;
+    if (j.sent === false && j.reason === 'paused') app.paused = true;
+    else if (j.sent === false) { app.closed = true; app.check = Date.now() + (j.retry_s || 10) * 1000; }
+    else if (j.open === true && app.closed) { app.closed = false; appDrop(); }
+    if (was !== app.paused + '/' + app.closed) quiet();
+  }
+  // the server asks to begin again; the person's pause stays
+  function appRestart() {
+    var mine = app.turn;
+    app.restarted = Date.now();
+    app.run = null; app.seq = 0; app.closed = false; appDrop();
+    appPost('start').then(function (j) {
+      if (!app.on || app.turn !== mine || !j || !j.run) return;
+      appHear(j);
+      if (app.paused) appCall('pause');
+    }, function () { appOff('Немає зв’язку з Church UA.'); });
+  }
+  // words said while nothing was being sent are never sent later: only a phrase begun from now on
+  function appDrop() { app.skip = !!(rec && rec.last); app.text = app.sent = ''; }
+  function appCall(op, more) {
+    app.busy = true;
+    return appPost(op, more).then(function (j) { app.busy = false; appHear(j); return j; }, function () { app.busy = false; app.sent = ''; return null; });
+  }
+  function appTick() {
+    if (!app.on || app.busy || !app.run || app.paused) return;
+    if (app.closed) { if (Date.now() >= app.check) { app.check = Date.now() + 10000; appCall('check'); } return; }
+    if (appHush()) { app.skip = true; app.text = ''; if (!app.sent) return; }
+    var text = app.text.slice(-200);
+    if (text === app.sent) return;
+    app.sent = text;
+    appCall('text', { seq: ++app.seq, text: text, age_ms: Math.max(0, Date.now() - app.at) });
+  }
+  // nothing leaves the phone while the screen says hush, or in a prayer
+  function appHush() { return praying() || !!(R.state() || {}).hush; }
+  // the current phrase; `ended`: it is complete
+  function appWords(text, ended) {
+    if (!app.on || app.paused || app.closed) return;
+    if (appHush()) { app.skip = true; app.text = ''; }
+    else if (!app.skip && text) { app.text = String(text); app.at = Date.now(); }
+    if (ended) app.skip = appHush();
+  }
+  function appOn() {
+    app.on = true; app.run = null; app.seq = 0; app.paused = app.closed = false; app.note = ''; appDrop();
+    var mine = app.turn = (app.turn || 0) + 1;
+    appPost('start').then(function (j) {
+      // switched off before the answer came: close what was just opened
+      if (!app.on || app.turn !== mine) { if (j && j.run) { app.run = j.run; appPost('stop'); app.run = null; } return; }
+      if (!j || !j.run) { appOff('Не вдалося почати субтитри в застосунку.'); return; }
+      appHear(j);
+    }, function () { appOff('Немає зв’язку з Church UA.'); });
+    app.t = setInterval(appTick, 2000); // Church UA takes one message every two seconds
+  }
+  function appOff(note) {
+    if (!app.on) return;
+    app.on = false;
+    clearInterval(app.t);
+    app.note = note || '';
+    app.text = app.sent = '';
+    if (!note && app.run) appPost('stop').catch(function () {});
+    app.run = null;
+    if (note) quiet();
+  }
+  function appRows() {
+    card.appendChild(el('small', 'Субтитри в застосунку'));
+    var row = el('div', '');
+    function button(label, on, fn) { var b = el('button', label); if (on) b.className = 'pri'; b.onclick = function () { fn(); quiet(); }; row.appendChild(b); }
+    button('Ні', !app.on, function () { appOff(); });
+    button('Так', app.on && !app.paused, function () { if (!app.on) appOn(); });
+    if (app.on) button(app.paused ? 'Продовжити' : 'Пауза', app.paused, function () {
+      app.paused = !app.paused;
+      appDrop();
+      if (app.run) appCall(app.paused ? 'pause' : 'resume');
+    });
+    card.appendChild(row);
+    var say = app.note || (app.on && app.closed ? 'Church UA зараз не приймає текст: він іде лише під час проповіді, оголошень чи презентації.' :
+      app.on ? 'Текст іде через Church UA на телефони схвалених членів церкви й не зберігається.' : '');
+    if (say) card.appendChild(el('small', say));
   }
 
   // ------------------------------------------------ following a reading or the singing: the screen turns with the voice
@@ -581,6 +686,7 @@
       if (lock) { lock.release(); lock = null; }
       sermon = null;
       capture('');
+      appOff();
       card.hidden = true;
       tail = doc;
       if (doc.lines.length) transcript();
