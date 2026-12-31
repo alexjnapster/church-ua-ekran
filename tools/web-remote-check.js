@@ -8,7 +8,7 @@ const T = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html; c
   const srv = http.createServer((q, r) => { const f = path.join(WWW, new URL(q.url, 'http://x').pathname.replace(/^\/ekran\//, '')); if (!fs.existsSync(f)) { r.statusCode = 404; return r.end(); } r.setHeader('content-type', T[path.extname(f)] || 'application/octet-stream'); r.end(fs.readFileSync(f)); });
   await new Promise(z => srv.listen(0, z)); const B = 'http://localhost:' + srv.address().port + '/ekran/';
   const b = await chromium.launch(), fail = [], ok = (c, m) => { if (!c) fail.push(m); };
-  const rooms = {}, all = new Set(); let dead = false, sent = 0, biggest = 0;
+  const rooms = {}, all = new Set(); let dead = false, sent = 0, biggest = 0, stars = 0;
   const page = async (opt) => {
     const c = await b.newContext(opt), p = await c.newPage(); p.on('pageerror', e => fail.push('page error: ' + e.message));
     await p.route('**/*', r => r.request().url().startsWith(B) ? r.continue() : r.abort());
@@ -16,7 +16,7 @@ const T = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html; c
       if (dead) { ws.close(); return; } all.add(ws); let room = null;
       ws.onMessage(t => {
         const m = JSON.parse(t); if (m.event === 'phx_join') { ok(m.payload.config.private === false, 'the room must be public'); room = m.topic; (rooms[room] = rooms[room] || new Set()).add(ws); }
-        if (m.event === 'broadcast') { sent++; biggest = Math.max(biggest, t.length); for (const o of rooms[room] || []) if (o !== ws) o.send(JSON.stringify({ topic: room, event: 'broadcast', payload: m.payload, ref: null })); return; }
+        if (m.event === 'broadcast') { sent++; if (m.payload.payload && m.payload.payload.f === '*') stars++; biggest = Math.max(biggest, t.length); for (const o of rooms[room] || []) if (o !== ws) o.send(JSON.stringify({ topic: room, event: 'broadcast', payload: m.payload, ref: null })); return; }
         ws.send(JSON.stringify({ topic: m.topic, event: 'phx_reply', payload: { status: 'ok', response: {} }, ref: m.ref }));
       });
       ws.onClose(() => { all.delete(ws); if (room) rooms[room].delete(ws); });
@@ -54,6 +54,14 @@ const T = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html; c
   // «Новий код» cuts the old phones off
   await tv.waitForTimeout(1000); await tv.evaluate(() => { window.__kioskMenu(); document.querySelector('.menu [data-arg="remote"]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })); }); await tv.waitForSelector('[data-act="newpin"]'); await tv.click('[data-act="newpin"]'); await tv.waitForTimeout(1200);
   const k2 = await tv.evaluate(() => JSON.parse(localStorage.getItem('cuk.relay')).k); ok(k2 && k2 !== key, 'no new key'); const c0 = (await st()).cover; await ph2.tap('[data-c*="\\"dark\\""]').catch(() => {}); await tv.waitForTimeout(1500); ok((await st()).cover === c0, 'an old phone still controls the TV');
+  // subtitles from a phone: ten of them answer only that phone and send the screen state to nobody
+  const k0 = await tv.evaluate(() => JSON.parse(localStorage.getItem('cuk.relay')).k);
+  {
+    const p = await phone('#r=' + k0); await p.waitForSelector('#cols');
+    const s = t => p.evaluate(t => window.__remote.api('/api/cmd', { cmd: 'sub', t }), t);
+    await s('раз'); await tv.waitForTimeout(1500); const n0 = stars; for (let i = 0; i < 10; i++) { const a = await s('слово ' + i); ok(Object.keys(a).filter(x => x !== 'left').length === 0, 'a subtitle answers with the screen: ' + JSON.stringify(a).slice(0, 80)); await tv.waitForTimeout(300); }
+    ok(stars - n0 <= 2, 'ten subtitles send ' + (stars - n0) + ' screen states to all phones'); await p.context().close();
+  }
   // idle: an open phone costs little, a closed one nothing
   await ph.context().close(); await ph2.context().close(); await ph3.context().close(); await tv.waitForTimeout(500); const ph5 = await phone('#r=' + k2); await ph5.waitForSelector('#cols'); await tv.waitForTimeout(1500); const s0 = sent; await tv.waitForTimeout(16000); ok(sent - s0 <= 8, 'an idle phone sends too much: ' + (sent - s0) + ' messages in 16 s'); ok(biggest < 100000, 'a message of ' + biggest + ' bytes');
   await b.close(); srv.close();

@@ -267,22 +267,32 @@
       subs.className = 'vx-lang';
       subs.onclick = function () { capture(!cap.on); quiet(); };
       card.appendChild(subs);
+      card.appendChild(el('small', 'Почуте бачать усі на екрані. Під час молитви й тиші не показується.'));
     }
     card.appendChild(langButton());
   }
 
   // ------------------------------------------------ live subtitles: off until switched on, each time the mic is
-  var cap = { on: false, prev: '', now: '', sent: '', busy: false, t: null };
+  var cap = { on: false, prev: '', now: '', sent: '', busy: false, t: null, skip: false };
+  // prayer, silence, a dark page: nothing is sent, and a phrase begun then stays unsent to its end
+  function hush() {
+    if (!(R.state() || {}).hush) return false;
+    cap.skip = true;
+    cap.prev = cap.now = cap.sent = '';
+    return true;
+  }
   function capture(on) {
     if (on === cap.on) return;
     cap.on = on;
     clearInterval(cap.t);
     cap.prev = cap.now = cap.sent = '';
+    cap.skip = false;
     if (on) cap.t = setInterval(capSend, 900);
     else R.api('/api/cmd', { cmd: 'sub', t: '' }).catch(function () {});
   }
   // the newest words, at most one message in flight; a silence sends nothing and the screen clears itself
   function capSend() {
+    if (hush()) return;
     var t = (cap.prev + ' ' + cap.now).trim().slice(-200);
     if (cap.busy || !t || t === cap.sent) return;
     cap.busy = true;
@@ -290,7 +300,10 @@
     R.api('/api/cmd', { cmd: 'sub', t: t }).then(function () { cap.busy = false; }, function () { cap.busy = false; cap.sent = ''; });
   }
   // a phrase has ended: it stays in front of the next one for continuity
-  function capPhrase(text) { if (text) { cap.prev = String(text).slice(-200); cap.now = ''; } }
+  function capPhrase(text) {
+    if (hush() || cap.skip) { cap.skip = hush(); return; }
+    if (text) { cap.prev = String(text).slice(-200); cap.now = ''; }
+  }
 
   // ------------------------------------------------ following a reading or the singing: the screen turns with the voice
   var read = { on: true };
@@ -362,7 +375,7 @@
 
   function live(m) {
     if (m.at <= rec.from) return; // an answer about the phrase just closed
-    if (m.text !== rec.last) { rec.last = m.text; rec.changed = m.at; cap.now = m.text; }
+    if (m.text !== rec.last) { rec.last = m.text; rec.changed = m.at; if (!hush() && !cap.skip) cap.now = m.text; }
     // a passage is offered while the preacher is still talking, once it has stopped changing
     var seen = {}, added = false;
     passages(m.text).forEach(function (r) {
