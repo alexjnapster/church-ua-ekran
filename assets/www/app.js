@@ -296,7 +296,7 @@
       if (isObj(b) && b.status === "active" && isFeed(b.feed)) {
         S.failures = 0; S.netFails = 0; S.offline = false; S.serverOnly = false; S.lastOk = Date.now();
         var changed = !S.feed || S.feed.generated_at !== b.feed.generated_at;
-        S.feed = b.feed; S.feedAt = Date.now(); relayStart(); sessionsSync(b.remote_sessions); signalStart(b.signal);
+        S.feed = b.feed; S.feedAt = Date.now(); relayStart(); micRoomBack(); sessionsSync(b.remote_sessions); signalStart(b.signal);
         // a service window that just began (or a first feed after start) brings the live check forward at once
         if (!S.live && liveIdleMs() < LIVE_IDLE_MS && S.liveNext && S.liveNext - Date.now() > 4500) { S.liveNext = Date.now() + 300; later("live", pollLive, 300); }
         if (changed) { store.set("feed", { token: S.token, feed: b.feed, at: S.feedAt }); applyRemoteSettings(b.feed); applyLook(); render(); }
@@ -373,7 +373,7 @@
     stopAll();
     store.set("feed", null); store.set("live", null);
     S.token = newToken(); store.set("token", S.token);
-    relayStop(); sessionsStop(true); signalStop(); store.set("rsreset", null); store.set("relay", null); // another church's phones must not follow the TV
+    relayStop(); micRoomEnd(true); MIC.phones = {}; MIC.ask = 0; sessionsStop(true); signalStop(); store.set("rsreset", null); store.set("relay", null); // another church's phones must not follow the TV
     S.feed = null; S.live = null; S.liveRev = null; S.demo = false; S.prefs.demo = false; savePrefs();
     S.screen = "hall"; beginPairing();
   }
@@ -1476,7 +1476,7 @@
     var inSong = S.screen === "song" || !!(S.cover && S.returnSong);
     var d = $("dock"), cur = S.screen === "song" ? "auto" : S.cover || "auto";
     // KIOSK-BIBLE-DOCK-01 (owner, 25 Dec 2026): the Bible beside the songs; the songs keep their place, one step from «Зал»
-    d.innerHTML = '<div class="dock-in' + (covers().length > 9 ? " many most" : " many") + '"><button class="dk f" data-act="go" data-arg="bible"><i class="ci ci-bible">' + icon("bible") + '</i>Біблія</button><button class="dk f" data-act="go" data-arg="songs"><i class="ci ci-songs">♪</i>Пісні</button><span class="dk-sep"></span>' + covers().map(function (c) { var name = c[0] === "auto" && inSong ? "Пісня" : c[1]; return '<button class="dk f' + (cur === c[0] ? " cur" : "") + '" data-act="cover" data-arg="' + c[0] + '"><i class="ci ci-' + (c[0] === "auto" && inSong ? "song" : c[0]) + '"></i>' + name + "</button>"; }).join("") +
+    d.innerHTML = '<div class="dock-in' + (covers().length > 9 ? " many most" : " many") + (micCan() ? " mic" : "") + '">' + micButton() + '<button class="dk f" data-act="go" data-arg="bible"><i class="ci ci-bible">' + icon("bible") + '</i>Біблія</button><button class="dk f" data-act="go" data-arg="songs"><i class="ci ci-songs">♪</i>Пісні</button><span class="dk-sep"></span>' + covers().map(function (c) { var name = c[0] === "auto" && inSong ? "Пісня" : c[1]; return '<button class="dk f' + (cur === c[0] ? " cur" : "") + '" data-act="cover" data-arg="' + c[0] + '"><i class="ci ci-' + (c[0] === "auto" && inSong ? "song" : c[0]) + '"></i>' + name + "</button>"; }).join("") +
       '<span class="dk-sep"></span><button class="dk f sm" data-act="textsize" data-arg="-1">A−</button><button class="dk f sm" data-act="textsize" data-arg="1">A+</button></div><div class="dock-h">' + (MSX ? BACK_KEY : '<span class="key">BACK</span>') + "Закрити</div>";
     d.hidden = false;
     setFocus(d.querySelector(".dk.cur") || d.querySelector(".dk"));
@@ -2274,6 +2274,8 @@
     out.sermon = sermonRef(f);
     out.subs = 1; // this screen can show subtitles (never their text)
     if (subHush()) out.hush = 1; // and the phone must not send any now
+    if (micCan()) out.mics = 1; // this screen has «Слухати»: a phone with a microphone may tell about itself
+    if (MIC.ask && Date.now() - MIC.ask < 120000) out.mic = { ask: MIC.ask, on: MIC.want ? 1 : 0, to: MIC.to };
     var an = annAll(f); if (S.screen === "hall" && S.cover === "ann") out.ann = { i: annAt(f).i, rotate: annAuto(), list: an.map(function (x) { return String(x.title).slice(0, 90); }) };
     var hold = S.screen === "song" ? null : S.returnSong || (S.held && Date.now() - S.held.at < 3 * 3600000 ? S.held : null), col = S.screen === "song" ? SONG.col : hold && hold.col;
     if (hold) { var hm = findSong(hold.id) || {}, hso = S.songs.all[hold.id] || {}; out.hold = { no: hm.number != null ? hm.number : null, title: hso.title || hm.title || "Пісня", i: hold.i, n: hold.n || 1 }; }
@@ -2371,6 +2373,7 @@
   }
   function remoteCmd(c) {
     if (!isObj(c)) return;
+    if (c.cmd === "mic") { micHello(c); return; } // told every 20 s: it must not keep the screen awake
     wake();
     if (c.cmd === "sub") { subtitle(c.t); return; }
     if (c.cmd === "next" || c.cmd === "prev") {
@@ -2422,8 +2425,8 @@
   window.__kioskState = function (phone) { if (phone) { S.phoneAt = Date.now(); svLoad(20000); if (S.dimOn) { renderCover(); renderHall(true); } } try { return JSON.stringify(kioskState()); } catch (e) { return "{}"; } };
   window.__kioskRemote = function (json) {
     var c = null; try { c = typeof json === "string" ? JSON.parse(json) : json; remoteCmd(c); } catch (e) { /* ignore a bad command */ }
-    // subtitles come about once a second while someone speaks: no screen state goes back for each
-    return isObj(c) && c.cmd === "sub" ? "{}" : window.__kioskState();
+    // subtitles come about once a second while someone speaks, a microphone tells about itself every 20 s: no screen state goes back for each
+    return isObj(c) && (c.cmd === "sub" || c.cmd === "mic") ? "{}" : window.__kioskState();
   };
   function remoteInfo() { try { return NATIVE && NATIVE.remoteInfo ? JSON.parse(NATIVE.remoteInfo()) : (S.demo || Q.remote ? { on: true, url: "http://192.168.1.24:8765/?k=481937", pin: "481937", host: "192.168.1.24:8765" } : null); } catch (e) { return null; } }
   // KIOSK-REMOTE-WEB-01: a screen that is only a web page meets the phone in a room of Church UA's live channel (relay.js)
@@ -2462,7 +2465,7 @@
         var a = JSON.parse(v.c ? window.__kioskRemote(v.c) : window.__kioskState(v.view === "leader" ? 0 : 1)); if (o.left) a.left = o.left();
         rl.send({ f: m.f, id: m.id }, a); if (!look) watch();
         // only the asker got this answer: the others get the next look at the TV even if it equals the one before
-        if (v.c && v.c.cmd !== "sub") last = "?";
+        if (v.c && v.c.cmd !== "sub" && v.c.cmd !== "mic") last = "?";
       } });
     return {
       up: function () { return rl.up(); },
@@ -2525,6 +2528,60 @@
     if (SIGT) return;
     SIGT = setTimeout(function () { SIGT = 0; sigAt = Date.now(); if (S.phase === "active") { pollFeed(); pollLive(); } }, Math.max(150, 2000 - (Date.now() - sigAt)) + Math.random() * 250);
   }
+  // KIOSK-LISTEN-01 (owner, 31 Dec 2026): «Слухати» in the ▼ menu. The TV has no microphone of its own: a phone with the remote open listens
+  // (voice/voice.js), the button starts and stops it there, and without such a phone it shows a code that opens one.
+  var MIC = { phones: {}, ask: 0, want: false, to: "" }, micT = 0;
+  function micCan() { return !!(window.KioskRelay && window.WebSocket) || S.demo; } // an old TV cannot meet a phone over the internet, and a microphone needs https
+  function micPhones(on) { var t = Date.now(), k, a = []; for (k in MIC.phones) { if (t - MIC.phones[k].at > 50000) delete MIC.phones[k]; else if (!on || MIC.phones[k].on) a.push(k); } return a.sort(function (x, y) { return MIC.phones[y].at - MIC.phones[x].at; }); }
+  function micOn() { return Q.mic === "on" && S.demo || micPhones(true).length > 0; }
+  function micButton() { return micCan() ? '<button class="dk f' + (micOn() ? " on" : "") + '" id="dk-mic" data-act="mic"><i class="ci ci-mic">' + icon("mic") + "</i><span>" + (micOn() ? "Слухає" : "Слухати") + "</span></button>" : ""; }
+  function micLabel() { var b = $("dk-mic"), on = micOn(); if (b && b.classList.contains("on") !== on) { b.classList.toggle("on", on); b.lastChild.textContent = on ? "Слухає" : "Слухати"; } }
+  setInterval(function () { if (S.dock) micLabel(); }, 1000);
+  function micAsk(on, to) { MIC.ask = Math.max(Date.now(), MIC.ask + 1); MIC.want = on; MIC.to = to; clearTimeout(micT); }
+  function micPress() {
+    var on = micPhones(true), any = micPhones(false);
+    if (on.length) { micAsk(false, on[0]); toast("Телефон перестає слухати"); closeDock(); return; }
+    if (any.length) {
+      micAsk(true, any[0]); toast("Вмикаємо мікрофон на телефоні…"); closeDock();
+      micT = setTimeout(function () { if (!micOn()) toast("Телефон ще не слухає. Відкрийте на ньому пульт"); }, 9000); return;
+    }
+    // where to come back to: the verse of the song, the passage or the cover that was on
+    var back = { song: S.screen === "song" ? songCopy(SONG) : null };
+    micAsk(true, ""); closeDock(); micRoom(); S.micOpening = true; go("remote"); S.micOpening = false; S.micPage = back; renderRemote();
+  }
+  function micDone() { var b = S.micPage; S.micPage = null; if (b && b.song && (S.songs.all[b.song.id] || S.demo)) { SONG = songCopy(b.song); go("song"); } else go("hall"); }
+  function micHello(c) {
+    var p = String(c.p || ""); if (!/^[A-Za-z0-9_-]{4,40}$/.test(p)) return;
+    var was = MIC.phones[p] || {}, ids = Object.keys(MIC.phones); if (!MIC.phones[p] && ids.length >= 20) { micPhones(false); if (Object.keys(MIC.phones).length >= 20) return; }
+    var m = MIC.phones[p] = { on: !!c.on, wait: !!c.wait, at: Date.now() };
+    if (m.on && !was.on) { clearTimeout(micT); MIC.ask = MIC.want ? 0 : MIC.ask; toast("Телефон слухає"); if (S.screen === "remote" && S.micPage) micDone(); }
+    else if (m.wait && !was.wait) { clearTimeout(micT); toast("Натисніть «Слухати» на телефоні"); }
+    if (S.micPage && S.screen === "remote") renderRemote();
+    if (S.dock) micLabel();
+  }
+  // The Android app's own remote is a page on the church Wi-Fi, without https and so without a microphone. For listening it opens a room like the
+  // one in MSX: only after this press, only for who scanned the code, for 4 hours after the last use, closed by «Новий код» or «Новий PIN».
+  var MR = null, MR_KEEP = 4 * 3600000;
+  function micRoomInfo() { var r = store.get("microom"); return r && r.k && Date.now() - r.at < MR_KEEP ? r : null; }
+  function micRoom() {
+    if (relayOn()) { relayStart(true); return relayKey(true); }
+    if (!window.KioskRelay || !window.WebSocket) return null;
+    var r = micRoomInfo(); if (!r) { micRoomEnd(false); r = { k: window.KioskRelay.newKey(), at: Date.now() }; if (!r.k) return null; store.set("microom", r); }
+    if (!MR && S.phase === "active") MR = phoneRoom(r.k, { onstate: function () { if (S.screen === "remote") renderRemote(); },
+      onuse: function (t) { var u = store.get("microom"); if (u && t - u.at > 600000) { u.at = t; store.set("microom", u); } } });
+    return r.k;
+  }
+  function micRoomBack() { if (!relayOn() && !MR && micRoomInfo()) micRoom(); }
+  function micRoomEnd(say) { if (MR) MR.stop(say); MR = null; if (store.get("microom")) store.set("microom", null); }
+  setInterval(function () { if (MR && !micRoomInfo()) micRoomEnd(true); }, 60000);
+  function renderMicPage() {
+    var k = S.demo && !relayOn() ? "demo-listen-key-0123456789" : micRoom(), up = !!(relayOn() ? RL && RL.up() : MR && MR.up()), wait = micPhones(false).length > 0;
+    setMain('<div class="give"><div class="tx"><div class="eyebrow">Голос</div><div class="h1" style="font-size:84px">Екран слухає<br>через\u00a0телефон</div><div class="lead" style="margin-top:22px">' +
+      (wait ? "Телефон під’єднано. Натисніть на ньому «Слухати»." : "Наведіть камеру телефону на код і натисніть «Слухати». Тоді екран гортатиме Писання й пісні за голосом.") + "</div>" +
+      '<div class="glass card" style="margin-top:34px"><div class="kv"><span>Зв’язок</span><b>' + (wait ? "Телефон під’єднано" : up || S.demo ? "Готово до роботи" : "Під’єднуємось…") + '</b></div><div class="kv"><span>Хто може керувати</span><b>Лише той, хто сканував цей код</b></div></div>' +
+      '<div class="btns" style="margin-top:26px;justify-content:flex-start"><button class="btn f" data-act="' + (relayOn() ? "newpin" : "micnew") + '">Новий код</button></div></div>' +
+      (k ? '<div class="qrb"><div class="qr">' + qrSvg(relayUrl(k), 380) + '</div><div class="qr-t"><div class="qr-cap">Відскануйте камерою телефону</div></div></div>' : "") + "</div>", "mic:" + k + (up ? 1 : 0) + (wait ? 1 : 0));
+  }
   function renderWebRemote() {
     relayStart(true);
     var k = relayKey(true), up = !!(RL && RL.up());
@@ -2536,6 +2593,7 @@
   }
   function renderRemote() {
     setH($("foot"), '<div class="dots"></div><div class="hint"><span class="key">BACK</span>Назад</div>');
+    if (S.micPage) return renderMicPage();
     if (relayOn()) return renderWebRemote();
     var ri = remoteInfo();
     var body = ri && ri.on && ri.url ?
@@ -3334,6 +3392,7 @@
   // ------------------------------------------------------------------ navigation
   var SCREENS = { hall: "Зал", order: "Порядок служіння", songs: "Збірник", bible: "Біблія", week: "Розклад", events: "Події", give: "Пожертва", poll: "Опитування", remote: "Пульт з телефону", settings: "Налаштування" };
   function go(screen) {
+    if (screen !== "remote" || !S.micOpening) S.micPage = null;
     S.screen = screen; if (screen !== "hall") { document.body.classList.remove("s-calm"); document.body.classList.remove("s-pres"); document.body.classList.remove("s-presfull"); document.body.classList.remove("s-quiz"); } closeMenu(true);
     $("urgent").hidden = true;
     renderScreen(true);
@@ -3355,6 +3414,7 @@
     week: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>', events: '<path d="M12 2l3 7h7l-5.5 4.5 2 7.5L12 16.5 5.5 21l2-7.5L2 9h7z"/>',
     give: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/>', poll: '<path d="M18 20V10M12 20V4M6 20v-6"/>',
     bible: '<path d="M4 19.5V5a2.5 2.5 0 0 1 2.5-2.5H20v19H6.5A2.5 2.5 0 0 1 4 19.5zM4 19a2.5 2.5 0 0 1 2.5-2.5H20M12.5 5.5v7M10 8h5"/>',
+    mic: '<rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7"/>',
     remote: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>', online: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/>', settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'
   };
   function icon(k) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (ICONS[k] || "") + "</svg>"; }
@@ -3456,6 +3516,7 @@
     // «Писання» with a text already on the screen, or with none to show, is a wish to choose one
     else if (name === "cover" && arg === "word" && (S.cover === "word" || !(S.wordRef || sermonRef(S.feed)))) openBible();
     else if (name === "cover") setCoverTo(arg);
+    else if (name === "mic") micPress();
     else if (name === "quick") quickOpen("");
     else if (name === "textsize") { textSize(+arg); dockTimer(); }
     else if (name === "song") openSong(arg, null, S.screen === "songs" && !S.songs.typed && el && el.getAttribute("data-i") != null ? colOf(S.songs.book, arg, +el.getAttribute("data-i")) : null);
@@ -3474,8 +3535,9 @@
     else if (name === "cycle") cyclePref(arg);
     else if (name === "welcomed") { S.prefs.welcomed = true; savePrefs(); renderPair(); }
     else if (name === "pin") { pinKey(arg); }
+    else if (name === "micnew") { micRoomEnd(true); renderRemote(); toast("Новий код: старі телефони від’єднано"); }
     else if (name === "newpin" && relayOn()) { sessionsForget(); relayStop(); store.set("relay", null); relayKey(true); renderRemote(); toast("Новий код: старі телефони від’єднано"); }
-    else if (name === "newpin") { sessionsForget(); if (NATIVE && NATIVE.remoteRotate) NATIVE.remoteRotate(); renderRemote(); toast("Новий PIN: старі телефони від’єднано"); }
+    else if (name === "newpin") { sessionsForget(); micRoomEnd(true); if (NATIVE && NATIVE.remoteRotate) NATIVE.remoteRotate(); renderRemote(); toast("Новий PIN: старі телефони від’єднано"); }
     else if (name === "aldiag") { pollAlert(); setTimeout(renderSettings, 1500); }
     else if (name === "appupdate") { if (NATIVE && NATIVE.updateNow) updateApp(); }
     else if (name === "syssettings") { if (NATIVE && NATIVE.openSettings) NATIVE.openSettings(); }
@@ -3532,6 +3594,7 @@
     if (S.screen === "song") { go("songs"); return; }
     if (S.screen === "bible") { bibleUp(); return; }
     if (S.screen === "songs" && S.songs.typed) { S.songs.typed = ""; renderSongs(true); return; }
+    if (S.screen === "remote" && S.micPage) { micDone(); return; }
     if (S.screen !== "hall") { go("hall"); return; }
     // opened from Luma's «Церква» or the TV's app row: Back twice returns there; a hall kiosk keeps its menu on Back
     var leave = false; try { leave = !!(NATIVE && NATIVE.canLeave && NATIVE.canLeave()); } catch (e) {}
@@ -3738,6 +3801,7 @@
   }
   if (Q.cover) { S.cover = Q.cover; renderHall(true); }
   if (Q.dock === "1") openDock();
+  if (Q.mic === "code") micPress();
   if (Q.sub) setTimeout(function () { subtitle("бо так Бог полюбив світ, що дав Сина Свого Однородженого, щоб кожен, хто вірує в Нього, не згинув, але мав життя вічне, і про це ми сьогодні поговоримо докладніше"); clearTimeout(subT); }, Q.sub === "late" ? 3000 : 400);
   if (Q.quick) { quickOpen(Q.quick); clearTimeout(quickT); }
   // the splash leaves as soon as the first screen is drawn with its real fonts (at most 900 ms), not after a fixed wait
