@@ -101,6 +101,34 @@ server.listen(0, async () => {
   await card.getByText('Мова голосу: русский').waitFor();
   await card.getByText('Зупинити').click();
   assert.strictEqual(await page.locator('.vx-mic.on').count(), 0, 'stops');
+  // «Слухати» on the TV: nothing until the screen says it knows about listening phones
+  const mics = () => sent.filter(c => c.cmd === 'mic'), soon = async (f, what) => { for (let i = 0; i < 100; i++) { if (await f()) return; await page.waitForTimeout(100); } assert.fail(what); };
+  assert.deepStrictEqual(mics(), [], 'an older screen is told nothing');
+  const on = () => page.locator('.vx-mic.on').count(), last = () => mics().slice(-1)[0] || {};
+  state.mics = 1;
+  await soon(() => mics().length, 'the phone does not say it is there');
+  assert.ok(last().p && last().on === 0 && last().wait === 0);
+  const me = last().p, ask = (n, v, to) => { state.mic = { ask: n, on: v, to: to || '' }; };
+  ask(1, 1);
+  await soon(async () => await on() && last().on === 1, 'the TV asks and the phone does not listen');
+  ask(2, 0, me);
+  await soon(async () => !await on() && last().on === 0, 'the TV asks to stop');
+  ask(3, 1, 'another');
+  await page.waitForTimeout(2500);
+  assert.strictEqual(await on(), 0, 'a press meant for another phone');
+  // a browser that wants a tap first (iPhone Safari): a large prompt, one button
+  await page.evaluate(() => { const C = window.AudioContext; window.__block = true; window.AudioContext = class extends C { get state() { return window.__block ? 'suspended' : super.state; } }; });
+  ask(4, 1);
+  await card.getByText('Телевізор просить слухати').waitFor();
+  await soon(() => last().wait === 1 && last().on === 0, 'the TV is not told that a tap is needed');
+  await page.evaluate(() => { window.__block = false; });
+  await card.getByRole('button', { name: 'Слухати', exact: true }).click();
+  await soon(async () => await on() && last().on === 1 && last().wait === 0, 'the tap does not start listening');
+  // stopped on the phone: the same press never starts it again
+  await page.locator('.vx-mic').click();
+  await page.waitForTimeout(2500);
+  assert.strictEqual(await on(), 0, 'starts again by itself');
+  assert.strictEqual(last().on, 0);
   assert.deepStrictEqual(errors, []);
   console.log('remote voice check: ok');
   await browser.close();

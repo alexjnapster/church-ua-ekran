@@ -24,6 +24,10 @@ key). «Так» sends the current line to `churches.tools/api/public/v1/caption
 one tap. Nothing is sent while the screen says hush or in prayer, and words heard while not sending are never queued.
 When the server answers `sent:false`, the phone only asks (`op: check`) until it takes words again.
 
+When the screen's state has `mics: 1`, the phone tells it that it can listen (`{cmd:'mic', p, on, wait}`, every 20 s
+while visible or listening). «Слухати» on the TV arrives as `state.mic = {ask, on, to}`: each `ask` is acted on once;
+where the browser needs a tap first, the phone shows one «Слухати» button. It never starts without an ask.
+
 `remote.html` loads `voice/voice.js` only over https (the Android app does not carry `voice/`: its Wi-Fi remote is
 plain http). `publish-web.sh` copies the scripts to Church UA `/ekran/voice/`. The model (37 MB, not committed) is
 published to GitHub Pages by `.github/workflows/voice-model.yml`, checked against `model.sha256`; the phone downloads

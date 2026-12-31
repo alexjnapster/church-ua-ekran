@@ -608,7 +608,64 @@
     r.watch = setInterval(function () { if (R.state() === null) stop(); }, 1000);
     wake();
     quiet();
+    waiting = false;
+    tell();
   }
+
+  // ------------------------------------------------ «Слухати» on the TV asks a phone to listen
+  // state.mics: this screen knows about listening phones. state.mic = {ask, on, to}: somebody pressed the button.
+  var ME = Math.random().toString(36).slice(2, 10), waiting = false, wanted = 0, told = 0, asked = null;
+  try { asked = sessionStorage.getItem('voice.ask'); } catch (e) { /* private window */ }
+  function following() { return !!(rec && rec.live); }
+  function tell() {
+    var st = R.state();
+    if (!st || !st.mics) return;
+    told = Date.now();
+    R.api('/api/cmd', { cmd: 'mic', p: ME, on: following() ? 1 : 0, wait: waiting ? 1 : 0 }).catch(function () {});
+  }
+  function askForTap() {
+    waiting = true;
+    card.textContent = '';
+    card.hidden = false;
+    card.appendChild(el('b', 'Телевізор просить слухати'));
+    var row = el('div', ''), b = el('button', 'Слухати');
+    b.className = 'pri';
+    b.onclick = function () { if (!rec) startFollowing(); }; // inside the tap: the sound may start now
+    row.appendChild(b);
+    card.appendChild(row);
+    tell();
+  }
+  function startFollowing(made) {
+    start(made);
+    rec.down = false;
+    listenOn();
+  }
+  // start without a tap where the browser lets the sound run; otherwise ask for one (iPhone Safari)
+  function listenAsked() {
+    var n = ++wanted;
+    load().then(function () {
+      if (n !== wanted || rec) return;
+      var Ctx = window.AudioContext || window.webkitAudioContext, ctx = new Ctx();
+      ctx.resume().catch(function () {});
+      setTimeout(function () {
+        if (n !== wanted || rec || ctx.state !== 'running') { ctx.close(); if (n === wanted && !rec) askForTap(); return; }
+        startFollowing(ctx);
+        rec.asked = true;
+      }, 500);
+    }).catch(function () {});
+  }
+  setInterval(function () {
+    var st = R.state();
+    if (!st || !st.mics) return;
+    var m = st.mic;
+    if (m && String(m.ask) !== asked && (!m.to || m.to === ME)) {
+      asked = String(m.ask);
+      try { sessionStorage.setItem('voice.ask', asked); } catch (e) { /* private window */ }
+      if (m.on) { if (!following()) { if (rec) stop(); listenAsked(); } }
+      else { wanted++; if (waiting) { waiting = false; card.hidden = true; tell(); } else if (rec) stop(); }
+    }
+    if (Date.now() - told >= 20000 && (following() || document.visibilityState === 'visible')) tell();
+  }, 1000);
   // the screen must not sleep, or the phone stops hearing
   var lock = null;
   function wake() { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(function (l) { if (rec && rec.live) lock = l; else l.release(); }, function () {}); }
@@ -642,8 +699,8 @@
     if (m.text !== rec.last) { rec.last = m.text; rec.changed = m.at; if (m.text) say('Слухаю…', m.text); }
   }
 
-  function start() {
-    var Ctx = window.AudioContext || window.webkitAudioContext, ctx = new Ctx(); // made inside the press: iOS needs that
+  function start(made) {
+    var Ctx = window.AudioContext || window.webkitAudioContext, ctx = made || new Ctx(); // made inside the press: iOS needs that
     var r = rec = { ctx: ctx, down: true, at: Date.now(), last: '', changed: 0, clock: 0, pend: [], n: 0 };
     mic.classList.add('on');
     say('Слухаю…', '');
@@ -659,7 +716,13 @@
       // a spoken command ends by itself; a tap that was already released keeps listening (listenOn set its own limit)
       if (!r.live) r.limit = setTimeout(function () { if (rec === r) stop(); }, 20000);
     }).catch(function (e) {
-      if (rec === r) { rec = null; mic.classList.remove('on'); ctx.close(); say('Голос', 'Мікрофон недоступний (' + e.name + '). Дозвольте його в браузері.'); }
+      if (rec !== r) return;
+      var byAsk = r.asked;
+      rec = null; mic.classList.remove('on'); ctx.close();
+      clearTimeout(r.limit); clearInterval(r.watch);
+      if (r.live) { if (lock) { lock.release(); lock = null; } sermon = null; capture(''); appOff(); tell(); }
+      // asked from the TV without a tap: a tap may be all the browser needs
+      if (byAsk) askForTap(); else say('Голос', 'Мікрофон недоступний (' + e.name + '). Дозвольте його в браузері.');
     });
   }
   function feed(r, input, rate) {
@@ -690,6 +753,7 @@
       card.hidden = true;
       tail = doc;
       if (doc.lines.length) transcript();
+      tell();
     } else commandId = ids + 1;
     worker.postMessage({ type: 'end', id: ++ids });
   }
@@ -697,6 +761,8 @@
   mic.addEventListener('pointerdown', function (e) {
     e.preventDefault();
     if (!ready) { load().catch(function () {}); return; }
+    wanted++;
+    if (waiting) { waiting = false; tell(); }
     if (rec) { stop(); return; }
     try { mic.setPointerCapture(e.pointerId); } catch (x) {}
     start();
