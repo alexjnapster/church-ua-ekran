@@ -296,12 +296,12 @@
       if (isObj(b) && b.status === "active" && isFeed(b.feed)) {
         S.failures = 0; S.netFails = 0; S.offline = false; S.serverOnly = false; S.lastOk = Date.now();
         var changed = !S.feed || S.feed.generated_at !== b.feed.generated_at;
-        S.feed = b.feed; S.feedAt = Date.now(); relayStart();
+        S.feed = b.feed; S.feedAt = Date.now(); relayStart(); sessionsSync(b.remote_sessions); signalStart(b.signal);
         // a service window that just began (or a first feed after start) brings the live check forward at once
         if (!S.live && liveIdleMs() < LIVE_IDLE_MS && S.liveNext && S.liveNext - Date.now() > 4500) { S.liveNext = Date.now() + 300; later("live", pollLive, 300); }
         if (changed) { store.set("feed", { token: S.token, feed: b.feed, at: S.feedAt }); applyRemoteSettings(b.feed); applyLook(); render(); }
         else renderChrome();
-        later("feed", pollFeed, feedInterval() + Math.random() * 5000);
+        later("feed", pollFeed, (sessionsOpen() ? Math.min(45000, feedInterval()) : feedInterval()) + Math.random() * 5000);
         return;
       }
       // one lost request is not «no internet»: say so only after two network failures in a row, a minute and a half without news
@@ -373,7 +373,7 @@
     stopAll();
     store.set("feed", null); store.set("live", null);
     S.token = newToken(); store.set("token", S.token);
-    relayStop(); store.set("relay", null); // another church's phones must not follow the TV
+    relayStop(); sessionsStop(true); signalStop(); store.set("rsreset", null); store.set("relay", null); // another church's phones must not follow the TV
     S.feed = null; S.live = null; S.liveRev = null; S.demo = false; S.prefs.demo = false; savePrefs();
     S.screen = "hall"; beginPairing();
   }
@@ -2386,7 +2386,7 @@
   window.__kioskRemote = function (json) { try { remoteCmd(typeof json === "string" ? JSON.parse(json) : json); } catch (e) { /* ignore a bad command */ } return window.__kioskState(); };
   function remoteInfo() { try { return NATIVE && NATIVE.remoteInfo ? JSON.parse(NATIVE.remoteInfo()) : (S.demo || Q.remote ? { on: true, url: "http://192.168.1.24:8765/?k=481937", pin: "481937", host: "192.168.1.24:8765" } : null); } catch (e) { return null; } }
   // KIOSK-REMOTE-WEB-01: a screen that is only a web page meets the phone in a room of Church UA's live channel (relay.js)
-  var RL = null, RLT = 0, RLS = {}, RLP = 0, RLJ = "";
+  var RL = null;
   var WEB_REMOTE = !NATIVE && !Q.remote && !!window.KioskRelay;
   function relayOn() { return WEB_REMOTE && (MSX || !S.demo); }
   function relayKey(make) {
@@ -2399,45 +2399,110 @@
     if (!relayOn() || S.phase !== "active" || RL) return;
     var r = store.get("relay"); if (!make && (!r || !r.k || Date.now() - (r.at || 0) > 14 * 86400000)) return; // nobody uses it here: no open line
     var k = relayKey(make); if (!k) return;
-    RL = new window.KioskRelay({ url: SUPA_URL, apikey: SUPA_KEY, key: k, side: "tv",
+    RL = phoneRoom(k, {
       onstate: function () { if (S.screen === "remote") renderRemote(); },
+      onuse: function (t) { var u = store.get("relay"); if (u && t - u.at > 3600000) { u.at = t; store.set("relay", u); } } });
+  }
+  // one room where phones meet this TV: the QR code has one, every session opened from Church UA has its own
+  function phoneRoom(key, o) {
+    var seen = {}, used = 0, look = 0, last = "", dead = false, rl;
+    // while a phone is looking, what changes on the TV reaches it by itself, without the phone asking every second
+    function watch() {
+      look = 0; if (dead || Date.now() - used > 20000) { last = ""; return; }
+      look = setTimeout(watch, 600);
+      var j = window.__kioskState(0); if (j === last) return; var first = !last; last = j; if (!first) rl.send({ f: "*", id: Date.now() }, JSON.parse(j));
+    }
+    rl = new window.KioskRelay({ url: SUPA_URL, apikey: SUPA_KEY, key: key, side: "tv", onstate: o.onstate,
       onmsg: function (m, v) {
-        if (S.phase !== "active" || !v || !m.f) return;
+        if (dead || S.phase !== "active" || !v || !m.f) return;
         // a repeated delivery must not turn two verses
-        var last = RLS[m.f] || 0; if (v.c && m.id <= last) return; if (v.c) RLS[m.f] = m.id;
-        RLP = Date.now(); var u = store.get("relay"); if (u && RLP - u.at > 3600000) { u.at = RLP; store.set("relay", u); }
-        var a = v.c ? window.__kioskRemote(v.c) : window.__kioskState(v.view === "leader" ? 0 : 1);
-        RL.send({ f: m.f, id: m.id }, JSON.parse(a)); if (!RLT) relayWatch();
+        if (v.c && m.id <= (seen[m.f] || 0)) return; if (v.c) seen[m.f] = m.id;
+        used = Date.now(); if (o.onuse) o.onuse(used);
+        var a = JSON.parse(v.c ? window.__kioskRemote(v.c) : window.__kioskState(v.view === "leader" ? 0 : 1)); if (o.left) a.left = o.left();
+        rl.send({ f: m.f, id: m.id }, a); if (!look) watch();
         // only the asker got this answer: the others get the next look at the TV even if it equals the one before
-        if (v.c) RLJ = "?";
+        if (v.c) last = "?";
       } });
+    return {
+      up: function () { return rl.up(); },
+      // from this moment no command counts; the phones hear that it is over before the line closes
+      stop: function (say) { if (dead) return; dead = true; clearTimeout(look); if (say) { rl.send({ f: "*", id: Date.now() }, { ended: true }); setTimeout(rl.stop, 600); } else rl.stop(); }
+    };
   }
-  // while a phone is looking, what changes on the TV reaches it by itself, without the phone asking every second
-  function relayWatch() {
-    RLT = 0; if (!RL || Date.now() - RLP > 20000) { RLJ = ""; return; }
-    RLT = setTimeout(relayWatch, 600);
-    var j = window.__kioskState(0); if (j === RLJ) return; var first = !RLJ; RLJ = j; if (!first) RL.send({ f: "*", id: Date.now() }, JSON.parse(j));
+  function relayStop() { if (RL) RL.stop(); RL = null; }
+  // KIOSK-REMOTE-SESSION-01: the phone remote opened from Church UA, without the QR code. Church UA decides who may (admins and approved
+  // members who manage the screens) and names the sessions in every feed answer; a session that is not named any more, whose time is up, or
+  // that nobody could confirm for 5 minutes, is closed here. «Новий код» on the TV closes them too, for good.
+  var SES = {}, SES_MAX = 5, SES_BLIND = 5 * 60000, sesAt = 0;
+  function sessionsOpen() { return Q.ses && S.demo ? 2 : Object.keys(SES).length; }
+  function sessionEnd(id, say) { var x = SES[id]; if (!x) return; delete SES[id]; x.room.stop(say); if (S.screen === "remote") renderRemote(); }
+  function sessionsStop(say) { for (var id in SES) sessionEnd(id, say); }
+  function sessionsSync(list) {
+    sesAt = Date.now(); if (store.get("rsreset")) { sessionsReset(list); list = []; } // Church UA has not heard of «Новий код» yet
+    var want = {}, off = store.get("rsoff") || {};
+    if (window.KioskRelay && window.WebSocket) (Array.isArray(list) ? list : []).slice(0, SES_MAX).forEach(function (x) {
+      if (!isObj(x) || typeof x.id !== "string" || !/^[0-9a-f]{32}$/.test(x.key) || !(x.left_s > 0) || off[x.id]) return;
+      want[x.id] = 1; var end = Date.now() + Math.min(x.left_s, 4 * 3600) * 1000, s = SES[x.id];
+      if (s && s.key !== x.key) { sessionEnd(x.id, true); s = null; }
+      if (s) { s.end = end; return; }
+      s = SES[x.id] = { key: x.key, end: end };
+      s.room = phoneRoom(x.key, { left: function () { return Math.max(0, Math.round((s.end - Date.now()) / 1000)); } });
+      if (S.screen === "remote") renderRemote();
+    });
+    for (var id in SES) if (!want[id]) sessionEnd(id, true);
   }
-  function relayStop() { if (RL) RL.stop(); RL = null; RLS = {}; RLP = 0; }
+  function sessionsTick() { var t = Date.now(), blind = t - sesAt > SES_BLIND; for (var id in SES) if (blind || t >= SES[id].end || S.phase !== "active") sessionEnd(id, true); }
+  setInterval(sessionsTick, 5000);
+  // «Новий код» / «Новий PIN»: what was open stays closed even while Church UA still names it
+  function sessionsForget() {
+    var off = store.get("rsoff") || {}, t = Date.now(), k; for (k in off) if (t - off[k] > 86400000) delete off[k];
+    for (k in SES) off[k] = t; store.set("rsoff", off); store.set("rsreset", t); sessionsStop(true); sessionsReset();
+  }
+  // Church UA ends them too. Until it has answered, no session is opened: a press without internet counts at once and is told at the next answer
+  function sessionsReset(list) {
+    var t = store.get("rsreset"), off = store.get("rsoff") || {};
+    (Array.isArray(list) ? list : []).forEach(function (x) { if (isObj(x) && typeof x.id === "string") off[x.id] = Date.now(); }); store.set("rsoff", off);
+    rpc("screen_remote_reset").then(function (r) { if (r && (r.ok || r.status === 404) && store.get("rsreset") === t) { store.set("rsreset", null); later("feed", pollFeed, 300); } }); // 404: no such remotes there
+  }
+  function sessionRow() { var n = sessionsOpen(); return n ? '<div class="kv"><span>Відкрито з Church UA</span><b>' + n + " " + plural(n, "пульт", "пульти", "пультів") + "</b></div>" : ""; }
+
+  // KIOSK-SIGNAL-01: Church UA rings when something for this screen changed; the ring carries nothing, the screen then asks with its own token.
+  // The usual questions go on as before, so a lost ring only costs the usual wait.
+  var SIG = null, SIGT = 0, sigAt = 0;
+  function signalStart(room) {
+    room = typeof room === "string" && /^[0-9a-f]{32}$/.test(room) ? room : null;
+    if (SIG && SIG.room === room) return;
+    if (SIG) { SIG.rl.stop(); SIG = null; }
+    if (!room || !window.KioskRelay || !window.WebSocket) return;
+    var was = false;
+    SIG = { room: room, rl: new window.KioskRelay({ url: SUPA_URL, apikey: SUPA_KEY, key: room, side: "tv", onring: ring, onmsg: function () {},
+      onstate: function (up) { if (up && was) ring(); if (up) was = true; } }) }; // the line was down: a ring may have been missed
+  }
+  function signalStop() { if (SIG) SIG.rl.stop(); SIG = null; clearTimeout(SIGT); SIGT = 0; }
+  // many rings in a row are one question; two screens never ask in the same instant
+  function ring() {
+    if (SIGT) return;
+    SIGT = setTimeout(function () { SIGT = 0; sigAt = Date.now(); if (S.phase === "active") { pollFeed(); pollLive(); } }, Math.max(150, 2000 - (Date.now() - sigAt)) + Math.random() * 250);
+  }
   function renderWebRemote() {
     relayStart(true);
     var k = relayKey(true), up = !!(RL && RL.up());
     var body = k ? '<div class="give"><div class="tx"><div class="eyebrow">Пульт з телефону</div><div class="h1" style="font-size:84px">Керуйте екраном<br>з\u00a0телефону</div><div class="lead" style="margin-top:22px">Наведіть камеру телефону на код. Пісні й куплети, Біблія, обкладинки та оголошення. Телефон може бути в будь-якій мережі, потрібен лише інтернет.</div>' +
-      '<div class="glass card" style="margin-top:34px"><div class="kv"><span>Зв’язок</span><b>' + (up ? "Готово до роботи" : "Під’єднуємось…") + '</b></div><div class="kv"><span>Хто може керувати</span><b>Лише той, хто сканував цей код</b></div></div>' +
+      '<div class="glass card" style="margin-top:34px"><div class="kv"><span>Зв’язок</span><b>' + (up ? "Готово до роботи" : "Під’єднуємось…") + '</b></div><div class="kv"><span>Хто може керувати</span><b>Лише той, хто сканував цей код</b></div>' + sessionRow() + '</div>' +
       '<div class="btns" style="margin-top:26px;justify-content:flex-start"><button class="btn f" data-act="newpin">Новий код</button></div></div><div class="qrb"><div class="qr">' + qrSvg(relayUrl(k), 380) + '</div><div class="qr-t"><div class="qr-cap">Відскануйте камерою телефону</div></div></div></div>'
       : '<div class="state"><div class="eyebrow">Пульт з телефону</div><div class="h1">Цей телевізор застарий для пульта</div><div class="lead">Керуйте з Church UA → Екрани → цей екран.</div></div>';
-    setMain(body, "remote:" + k + (up ? 1 : 0));
+    setMain(body, "remote:" + k + (up ? 1 : 0) + sessionsOpen());
   }
   function renderRemote() {
     setH($("foot"), '<div class="dots"></div><div class="hint"><span class="key">BACK</span>Назад</div>');
     if (relayOn()) return renderWebRemote();
     var ri = remoteInfo();
     var body = ri && ri.on && ri.url ?
-      '<div class="give"><div class="tx"><div class="eyebrow">Пульт з телефону</div><div class="h1" style="font-size:84px">Керуйте екраном<br>з\u00a0телефону</div><div class="lead" style="margin-top:22px">Телефон у тій самій мережі Wi-Fi: скануйте код. Куплети, номер пісні й Писання, а також екран ведучого співу з наступним куплетом і нотою.</div>' +
-      '<div class="glass card" style="margin-top:34px"><div class="kv"><span>Адреса</span><b>' + esc(ri.host || "") + '</b></div><div class="kv"><span>PIN</span><b class="pin">' + esc(ri.pin || "") + '</b></div><div class="kv"><span>Екран ведучого</span><b>' + esc((ri.host || "") + "/leader") + "</b></div></div>" +
+      '<div class="give"><div class="tx"><div class="eyebrow">Пульт з телефону</div><div class="h1" style="font-size:84px">Керуйте екраном<br>з\u00a0телефону</div><div class="lead" style="margin-top:22px">Телефон у тій самій мережі Wi-Fi: скануйте код.' + (sessionsOpen() ? "" : ' Куплети, номер пісні й Писання, а також екран ведучого співу з наступним куплетом і нотою.') + '</div>' +
+      '<div class="glass card" style="margin-top:34px"><div class="kv"><span>Адреса</span><b>' + esc(ri.host || "") + '</b></div><div class="kv"><span>PIN</span><b class="pin">' + esc(ri.pin || "") + '</b></div><div class="kv"><span>Екран ведучого</span><b>' + esc((ri.host || "") + "/leader") + "</b></div>" + sessionRow() + "</div>" +
       '<div class="btns" style="margin-top:26px;justify-content:flex-start"><button class="btn f" data-act="newpin">Новий PIN</button></div></div>' + qrBlock(ri.url, 380) + "</div>"
       : '<div class="state"><div class="eyebrow">Пульт з телефону</div><div class="h1">' + (ri ? "Немає мережі Wi-Fi" : "Лише в застосунку Android") + '</div><div class="lead">' + (ri ? "Під’єднайте приставку до Wi-Fi церкви, і тут з’явиться код для телефону." : "Пульт працює, коли Church UA Екран встановлено на телевізор чи приставку.") + "</div></div>";
-    setMain(body, "remote:" + (ri && ri.pin));
+    setMain(body, "remote:" + (ri && ri.pin) + sessionsOpen());
   }
 
   // ------------------------------------------------------------------ typesetting and the back row
@@ -3361,8 +3426,8 @@
     else if (name === "cycle") cyclePref(arg);
     else if (name === "welcomed") { S.prefs.welcomed = true; savePrefs(); renderPair(); }
     else if (name === "pin") { pinKey(arg); }
-    else if (name === "newpin" && relayOn()) { relayStop(); store.set("relay", null); relayKey(true); renderRemote(); toast("Новий код: старі телефони від’єднано"); }
-    else if (name === "newpin") { if (NATIVE && NATIVE.remoteRotate) NATIVE.remoteRotate(); renderRemote(); toast("Новий PIN: старі телефони від’єднано"); }
+    else if (name === "newpin" && relayOn()) { sessionsForget(); relayStop(); store.set("relay", null); relayKey(true); renderRemote(); toast("Новий код: старі телефони від’єднано"); }
+    else if (name === "newpin") { sessionsForget(); if (NATIVE && NATIVE.remoteRotate) NATIVE.remoteRotate(); renderRemote(); toast("Новий PIN: старі телефони від’єднано"); }
     else if (name === "aldiag") { pollAlert(); setTimeout(renderSettings, 1500); }
     else if (name === "appupdate") { if (NATIVE && NATIVE.updateNow) updateApp(); }
     else if (name === "syssettings") { if (NATIVE && NATIVE.openSettings) NATIVE.openSettings(); }

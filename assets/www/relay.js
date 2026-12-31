@@ -37,7 +37,7 @@
           return;
         }
         if (m.event === "phx_error" || m.event === "phx_close") return again();
-        if (m.event === "broadcast" && m.payload && m.payload.event === EV) take(m.payload.payload);
+        if (m.event === "broadcast" && m.payload && m.payload.event === EV) { if (o.onring) o.onring(); else take(m.payload.payload); }
       };
     }
     function take(p) {

@@ -208,9 +208,14 @@ body.leader { overflow: hidden; }
   if (K) localStorage.setItem("cuk.pin", K);
   // KIOSK-REMOTE-WEB-01: opened from churches.tools (the code of a TV without the Android app): the TV is reached through
   // relay.js, and the key after # takes the place of the PIN
-  var WEB = /\/ekran\//.test(location.pathname) || /[#&]r=/.test(location.hash);
-  if (WEB) { K = (location.hash.match(/[#&]r=([A-Za-z0-9_-]{16,64})/) || [])[1] || localStorage.getItem("cuk.relay") || ""; if (K) { try { localStorage.setItem("cuk.relay", K); } catch (e) {} } }
-  var app = document.getElementById("app"), ST = null, busy = false, fails = 0, lastDraw = "";
+  var WEB = /\/ekran\//.test(location.pathname) || /[#&][rs]=/.test(location.hash);
+  // KIOSK-REMOTE-SESSION-01: opened from Church UA (#s=): the key lives only in this tab and leaves the address at once
+  var SESS = (location.hash.match(/[#&]s=([0-9a-f]{32})(?:&|$)/) || [])[1] || "", OVER = false;
+  if (SESS) { WEB = true; try { sessionStorage.setItem("cuk.sess", SESS); history.replaceState(null, "", location.pathname + location.search); } catch (e) {} }
+  else if (WEB && !/[#&]r=/.test(location.hash)) { try { SESS = sessionStorage.getItem("cuk.sess") || ""; } catch (e) {} }
+  if (SESS) K = SESS;
+  else if (WEB) { K = (location.hash.match(/[#&]r=([A-Za-z0-9_-]{16,64})/) || [])[1] || localStorage.getItem("cuk.relay") || ""; if (K) { try { localStorage.setItem("cuk.relay", K); } catch (e) {} } }
+  var app = document.getElementById("app"), ST = null, busy = false, fails = 0, lastDraw = "", T0 = Date.now();
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function msg(t) { var m = document.getElementById("msg"); m.textContent = t; m.className = "msg on"; clearTimeout(msg.t); msg.t = setTimeout(function () { m.className = "msg"; }, 2200); }
   // on the TV's own second display the page talks to the hall page directly, with no network and no PIN
@@ -222,10 +227,17 @@ body.leader { overflow: hidden; }
     RELAY = new window.KioskRelay({ url: window.KioskRelay.url, apikey: window.KioskRelay.apikey, key: K, side: "ph",
       onstate: function (up) { if (up) { clearTimeout(pollT); poll(); } },
       onmsg: function (m, v) {
+        if (SESS && v && v.ended) { over(); return; }
+        if (SESS && v && typeof v.left === "number") { clearTimeout(over.t); over.t = setTimeout(over, v.left * 1000 + 1000); delete v.left; }
         if (m.f === "*") { fails = 0; if (!busy) { ST = v; draw(); if (PK) takePick(); } return; } // the TV changed by itself or by another phone
         var a = m.f === ME && ASKS[m.id]; if (a) { delete ASKS[m.id]; clearTimeout(a.t); a.ok(v); }
       } });
     return RELAY;
+  }
+  function over() {
+    OVER = true; clearTimeout(over.t); clearTimeout(pollT); SQ = []; K = ""; ST = null; closePick(); if (RELAY) RELAY.stop();
+    try { sessionStorage.removeItem("cuk.sess"); } catch (e) {}
+    document.getElementById("dock").innerHTML = ""; drawPin();
   }
   function ask(body) {
     return new Promise(function (ok, no) {
@@ -243,6 +255,7 @@ body.leader { overflow: hidden; }
   }
   var pollT = 0;
   function poll() {
+    if (OVER) return;
     if (!K) { drawPin(); return; }
     api("/api/state").then(function (s) { if (fails > 2) msg("Зв’язок з екраном відновлено"); fails = 0; ST = s; draw(); }).catch(function (e) { fails++; if (e.message === "pin") drawPin(); else draw(); })
       .then(function () { clearTimeout(pollT); pollT = setTimeout(poll, WEB ? (fails ? 2500 : 8000) : LEADER ? 700 : 1200); });
@@ -445,6 +458,7 @@ body.leader { overflow: hidden; }
     else { var c = { cmd: "play", b: CL.list.id, id: CL.list.songs[v][0], pos: v }, t = CL.list.songs[v][2]; closePick(); send(c); msg("На екрані: " + t); }
   }
   function drawPin() {
+    if (OVER) { app.innerHTML = '<div class="wrap pin"><div class="eb">Church UA Екран</div><h2 style="margin:14px 0 6px">Сеанс завершено</h2><div class="muted">Щоб керувати далі, відкрийте пульт ще раз у Church UA → Екрани.</div></div>'; return; }
     if (WEB) { app.innerHTML = '<div class="wrap pin"><div class="eb">Church UA Екран</div><h2 style="margin:14px 0 6px">Відскануйте код з екрана</h2><div class="muted">На телевізорі: Меню → Пульт з телефону. Наведіть камеру телефону на код.</div></div>'; return; }
     app.innerHTML = '<div class="wrap pin"><div class="eb">Church UA Екран</div><h2 style="margin:14px 0 6px">Введіть PIN з екрана</h2><div class="muted">Налаштування → Пульт з телефону</div><div style="margin-top:28px"><input id="pin" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></div></div>';
     var i = document.getElementById("pin"); i.focus();
@@ -495,7 +509,8 @@ body.leader { overflow: hidden; }
       (ST.refs && ST.refs.length ? '<div class="muted recl">Нещодавні</div><div class="rec">' + ST.refs.map(function (x) { return '<button class="chip" data-c=\'' + esc(JSON.stringify({ cmd: "scripture", ref: x })) + "'>" + esc(x) + "</button>"; }).join("") + "</div>" : "") + "</div>";
   }
   function draw() {
-    if (!ST) { app.innerHTML = '<div class="wrap"><div class="ld-empty" style="padding-top:30vh">Під’єднуємося до екрана…</div></div>'; return; }
+    if (OVER) return;
+    if (!ST) { app.innerHTML = '<div class="wrap"><div class="ld-empty" style="padding-top:30vh">Під’єднуємося до екрана…' + (SESS ? '<div class="muted" style="margin-top:12px">' + (Date.now() - T0 > 75000 ? "Екран не відповідає. Перевірте, чи він увімкнений і чи має інтернет" : "Це може тривати до хвилини") + "</div>" : "") + "</div></div>"; return; }
     var sig = JSON.stringify(ST) + fails; if (sig === lastDraw) return; lastDraw = sig;
     if (LEADER) return drawLeader();
     var s = ST.song, off = fails > 2;
