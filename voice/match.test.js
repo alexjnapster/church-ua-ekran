@@ -37,6 +37,7 @@ const cases = [
   ['first Corinthians thirteen', '1 Коринтян 13'],
   ['Psalm one hundred nineteen verse five', 'Псалми 119:5'],
   ['next verse', 'next'],
+  ['Івана Т16.', 'Івана 3:16'],
   ['дякую всім хто прийшов сьогодні', null],
 ];
 let bad = 0;

@@ -40,6 +40,8 @@
   function tokens(text) {
     var out = [], ws = norm(text).split(' ').filter(Boolean), open = 0; // open: the largest part still addable
     ws.forEach(function (w) {
+      var t3 = /^т(\d+)$/.exec(w); // «три шістнадцять» heard as «Т16»
+      if (t3) { out.push(3, +t3[1]); open = 0; return; }
       var n = wordNum(w);
       if (n === null) { out.push(w); open = 0; return; }
       if (w === 'hundred' && typeof out[out.length - 1] === 'number' && out[out.length - 1] < 10) { out[out.length - 1] *= 100; open = 100; return; }
