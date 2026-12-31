@@ -161,6 +161,11 @@ const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 
   await hear('молимось за сестру олену');
   await tv.evaluate(() => window.__kioskRemote({ cmd: 'cover', c: 'auto' }));
   await ph.waitForTimeout(2600);
+  // Church UA leads and does not say what is on: the screen only says «hush», and nothing is written down
+  await ph.evaluate(() => { const st = window.__remote.state; window.__remote.state = () => Object.assign({}, st(), { hush: 1, cover: 'auto' }); window.__unhush = () => { window.__remote.state = st; }; });
+  await hear('молимось за петра');
+  await ph.evaluate(() => window.__unhush());
+  await hear('амінь');
   await hear('прочитаємо римлянам 8 28 разом');
   await card2.getByRole('button', { name: 'Римлян 8:28', exact: true }).click();
   await card2.getByText('Зупинити').click();
@@ -171,6 +176,7 @@ const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 
   await card2.getByText('Скопійовано').waitFor();
   const copied = await ph.evaluate(() => navigator.clipboard.readText());
   ok(/Місця з Біблії:\n(.*\n)*• Римлян 8:28 \(було на екрані\)/.test(copied) && /дорогі друзі/.test(copied) && /на цьому закінчимо/.test(copied), 'the transcript: ' + copied);
+  ok(!/петра/.test(copied), 'words said while the screen says hush are written down');
   ok(!/олену/.test(copied) && !/олену/.test(await ph.evaluate(() => JSON.stringify(localStorage))), 'a prayer is written down');
   const [file] = await Promise.all([ph.waitForEvent('download'), card2.getByText('Зберегти файл').click()]);
   ok(/^propovid-\d{4}-\d\d-\d\d\.txt$/.test(file.suggestedFilename()) && /Римлян 8:28/.test(fs.readFileSync(await file.path(), 'utf8')), 'the saved file');

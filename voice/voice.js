@@ -61,10 +61,11 @@
     if (!gone && d.lines.length) all.push(d);
     try { localStorage.setItem(TKEY, JSON.stringify(all.slice(-4))); } catch (e) { /* private window or full */ }
   }
-  // what is said in prayer or silence is never written down
+  // What is said in prayer or silence is never written down. `hush`: the screen cannot be sure it is not a prayer (a service
+  // led from Church UA); a hall darkened by hand says nothing about that.
   function praying() {
     var s = R.state() || {};
-    if (!(s.cover === 'prayer' || (s.live && s.live.kind === 'silence') || (s.svc && s.svc.on && s.svc.kind === 'Молитва'))) return false;
+    if (!(s.cover === 'prayer' || (s.live && s.live.kind === 'silence') || (s.svc && s.svc.on && s.svc.kind === 'Молитва') || (s.hush && s.cover !== 'dark'))) return false;
     prayed = true;
     return true;
   }
@@ -373,8 +374,7 @@
   function onHall() { return cap.mode === 'hall' || cap.mode === 'both'; }
   function onPhone() { return cap.mode === 'phone' || cap.mode === 'both'; }
   function mineHush() {
-    var s = R.state() || {};
-    if (!praying() && !(s.hush && s.cover !== 'dark')) return false;
+    if (!praying()) return false;
     mine.skip = true;
     mine.prev = mine.now = '';
     return true;
