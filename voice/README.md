@@ -5,13 +5,14 @@
 `songs.json` (`[{n, title, first}]`), and from https://dkaraush.github.io/tinyasr/ the two `tinyasr*.wasm` builds,
 `models/en-ru-uk.tzf.gz` as `model.bin` and `models/silero_vad.onnx.gz` as `vad.bin`.
 
-tinyasr and its models are GPL-3.0-or-later. Before they go into anything distributed (the APK, a public page),
-the owner has to decide about publishing source.
+tinyasr and its models are GPL-3.0-or-later, so this repository is public under the same licence.
 
 ## The button on the phone remote
 
-`remote.html` loads `voice/voice.js` only over https. It needs `match.js`, `books-more.js`, `asr-worker.js` and
-`model/` (the two wasm builds, `model.bin`, `vad.bin`; not committed). `publish-web.sh` does not copy `voice/`
-yet, so nothing is shipped until the owner decides about the GPL.
+`remote.html` loads `voice/voice.js` only over https (the Android app does not carry `voice/`: its Wi-Fi remote is
+plain http). `publish-web.sh` copies the scripts to Church UA `/ekran/voice/`. The model (37 MB, not committed) is
+published to GitHub Pages by `.github/workflows/voice-model.yml`, checked against `model.sha256`; the phone downloads
+it on the first press of the microphone and keeps it. Before a web release, check that
+https://alexjnapster.github.io/church-ua-ekran/model/vad.bin answers.
 
-Tests: `node voice/match.test.js`, `node voice/remote-voice-check.js`
+Tests: `node voice/match.test.js`, `voice/fetch-model.sh && node voice/remote-voice-check.js`
