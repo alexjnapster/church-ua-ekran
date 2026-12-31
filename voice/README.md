@@ -15,4 +15,5 @@ published to GitHub Pages by `.github/workflows/voice-model.yml`, checked agains
 it on the first press of the microphone and keeps it. Before a web release, check that
 https://alexjnapster.github.io/church-ua-ekran/model/vad.bin answers.
 
-Tests: `node voice/match.test.js`, `voice/fetch-model.sh && node voice/remote-voice-check.js`
+Tests: `node voice/match.test.js`; with the model (`voice/fetch-model.sh`), `node voice/remote-voice-check.js` and
+`node voice/undo-check.js` (the real screen page: what a tap shows and that «Повернути» puts it back).

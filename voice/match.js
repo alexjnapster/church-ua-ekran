@@ -144,10 +144,45 @@
     return found.length ? { type: 'song', matches: found } : null;
   }
 
+  // Psalms are numbered two ways: Hebrew (Огієнко, Хоменко: «Господь мій пастир» is 23) and Greek (the Russian
+  // Synodal Bible and Турконяк: it is 22). Returns the other number a speaker may have meant, or null.
+  function otherPsalm(n, screenIsGreek) {
+    if (screenIsGreek) return (n >= 11 && n <= 113) || (n >= 117 && n <= 146) ? n - 1 : null;
+    return (n >= 10 && n <= 112) || (n >= 116 && n <= 145) ? n + 1 : null;
+  }
+
+  // «переклад Хоменка», «Івана 3:16 Огієнко». trs: the screen's translations, [id, short name, name].
+  function fold(s) { return norm(s).replace(/і|ї/g, 'и').replace(/є/g, 'е'); }
+  var TR_WORD = /^(переклад|перекладу|перекладом|перекладі|перевод|перевода|переводе|translation|version)$/;
+  function findTr(text, trs) {
+    var pieces = String(text).split(/([^0-9a-zA-Zа-яА-ЯіїєґІЇЄҐёЁ’ʼ'`]+)/), words = pieces.map(function (w, i) { return i % 2 ? '' : fold(w); });
+    var best = null;
+    (trs || []).forEach(function (t) {
+      var name = fold(String(t[1]).replace(/\(.*\)/, '')).split(' ').filter(Boolean), at = [];
+      var all = name.length && name.every(function (part) {
+        var stem = part.length >= 7 ? part.slice(0, -2) : part.length >= 5 ? part.slice(0, -1) : part.length === 4 ? part.slice(0, 3) : part;
+        for (var i = 0; i < words.length; i++) if (words[i].indexOf(stem) === 0 && words[i].length <= stem.length + 4) { at.push(i); return true; }
+        return false;
+      });
+      // «Турконяк» is also the start of «Турконяк LXX»: the name with more of its words said wins
+      if (all && (!best || at.length > best.at.length)) best = { id: t[0], label: t[1], at: at };
+    });
+    if (!best) return null;
+    words.forEach(function (w, i) { if (TR_WORD.test(norm(pieces[i] || ''))) best.at.push(i); });
+    best.rest = pieces.map(function (w, i) { return best.at.indexOf(i) >= 0 ? '' : w; }).join('');
+    return best;
+  }
+
   // Several commands said in one breath, one result each. A pause shows up as punctuation; a comma splits only before
   // another command, so «Боже, я молю за Україну» stays one song line.
   var COMMAND = /^(пісн|песн|псал|номер|number|song|hymn|psalm|наступн|попередн|следующ|предыдущ|next|previous|назад|далі|дальше)/;
   function parseAll(text, data) {
+    var tr = findTr(text, data.translations);
+    if (tr) return [{ type: 'tr', id: tr.id, label: tr.label }].concat(commands(tr.rest, data));
+    return commands(text, data);
+  }
+  function commands(text, data) {
+    if (!norm(text)) return [];
     var parts = [];
     String(text).split(/([.!?…;,]+)(?=\s*\D)/).forEach(function (piece, i, all) {
       if (i % 2) return;
@@ -173,6 +208,6 @@
     return whole ? [whole] : [];
   }
 
-  var api = { parseAll: parseAll, parse: parse, tokens: tokens, parseVerse: parseVerse, findSongs: findSongs };
+  var api = { otherPsalm: otherPsalm, parseAll: parseAll, parse: parse, tokens: tokens, parseVerse: parseVerse, findSongs: findSongs };
   if (typeof module === 'object') module.exports = api; else root.VoiceMatch = api;
 })(this);

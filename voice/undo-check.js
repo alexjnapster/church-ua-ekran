@@ -1,0 +1,84 @@
+// Voice on the phone remote against the real hall page: what a tap shows, and that «Повернути» puts the screen back
+// (the song at its verse, the passage, the hall, the translation). Needs voice/model/: node voice/undo-check.js
+const { chromium } = require('playwright'); const http = require('http'), fs = require('fs'), path = require('path');
+const root = path.join(__dirname, '..'), WWW = path.join(root, 'assets/www'), SH = process.env.SHOTS;
+const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+let slow = 0;
+(async () => {
+  const b = await chromium.launch(), fail = [], ok = (c, m) => { if (!c) fail.push(m); };
+  const tv = await b.newPage({ viewport: { width: 1280, height: 720 } });
+  tv.on('pageerror', e => fail.push('TV: ' + e.message));
+  await tv.route('**/rest/v1/**', async r => {
+    const q = r.request(), u = new URL(q.url()); if (q.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: H });
+    if (u.pathname.endsWith('/bible_verses')) return new Promise(z => setTimeout(z, slow)).then(() => r.fulfill({ headers: H, json: [{ verse: 1, text: 'Вірш.' }] }));
+    if (u.pathname.endsWith('/bible_translations')) return r.fulfill({ headers: H, json: [{ id: 'UBIO', short_name: 'Огієнко', name: 'Огієнко', language: 'uk', is_default: true }, { id: 'HOM', short_name: 'Хоменко', name: 'Хоменко', language: 'uk' }] });
+    const fn = u.pathname.split('/').pop();
+    if (fn === 'touch_screen') return r.fulfill({ headers: H, json: { status: 'active' } });
+    if (fn === 'get_screen_feed') return r.fulfill({ headers: H, json: { status: 'active', feed: await tv.evaluate(() => window.DEMO.feed(Date.now(), 'weekday')) } });
+    if (fn === 'get_screen_live') return r.fulfill({ headers: H, json: { status: 'active', live: null } });
+    return r.fulfill({ status: 404, headers: H, json: {} });
+  });
+  const id = n => '11111111-1111-4111-8111-1111111111' + String(n).padStart(2, '0');
+  const song = n => ({ id: id(n), title: 'Пісня ' + n, author: null, credit_line: null, key: null, language: 'uk', rights_state: 'public_domain', lyrics_allowed: true, sung_order: [],
+    sections: [1, 2, 3].map(k => ({ label: String(k), is_chorus: false, lines: ['Рядок ' + n + '.' + k, 'другий рядок'] })) });
+  await tv.route('https://churches.tools/**', r => {
+    const u = new URL(r.request().url()); if (!u.pathname.endsWith('/screen-songs')) return r.fulfill({ status: 404, headers: H, json: {} });
+    if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: H });
+    const ids = u.searchParams.get('ids'); if (ids) return r.fulfill({ headers: H, json: { ok: true, songs: ids.split(',').map(x => song(+x.slice(-2))) } });
+    return r.fulfill({ headers: H, json: { ok: true, songbooks: [{ id: 'b1', title: 'Пісні церкви', source: 'own', is_published: true, number_mode: 'rank', songs: Array.from({ length: 30 }, (_, k) => ({ id: id(k + 1), number: k + 1, title: 'Пісня ' + (k + 1) })) }],
+      sets: [{ id: 's1', title: 'Причастя', scheduled_date: null, items: [7, 3, 7].map((n, k) => ({ song_id: id(n), position: k + 1, key: null, verse_plan: null })) }] } });
+  });
+  await tv.addInitScript(() => localStorage.setItem('cuk.token', JSON.stringify('tok')));
+  await tv.goto('file://' + WWW + '/index.html?nosplash=1');
+  await tv.waitForFunction(() => window.__S && window.__S.phase === 'active', null, { timeout: 15000 });
+  await tv.evaluate(() => window.__kioskSongs.sync(false));
+  let shots = 0;
+  const srv = http.createServer(async (q, r) => {
+    const p = q.url.split('?')[0]; let body = ''; for await (const c of q) body += c;
+    try {
+      if (p === '/') { r.setHeader('content-type', 'text/html; charset=utf-8'); return r.end(fs.readFileSync(WWW + '/remote.html')); }
+      if (p.startsWith('/voice/')) { r.setHeader('content-type', p.endsWith('.js') ? 'text/javascript' : p.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream'); return r.end(fs.readFileSync(root + p)); }
+      if (p === '/books.js') return r.end(fs.readFileSync(WWW + p));
+      if (p.startsWith('/fonts/')) return r.end(fs.readFileSync(WWW + p));
+      if (p === '/api/shot') { shots++; r.setHeader('content-type', 'image/jpeg'); return r.end(await tv.screenshot({ type: 'jpeg', quality: 70 })); }
+      if (p === '/api/state' || p === '/api/cmd') { r.setHeader('content-type', 'application/json'); return r.end(await tv.evaluate(x => x ? window.__kioskRemote(x) : window.__kioskState(1), body)); }
+    } catch (e) { /* closing */ }
+    r.statusCode = 404; r.end();
+  });
+  await new Promise(z => srv.listen(0, z));
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+  const ph = await ctx.newPage(); await ph.addInitScript(() => { window.VOICE_MODEL = '/voice/model/'; });
+  ph.on('pageerror', e => fail.push('phone: ' + e.message));
+  const snap = async n => { if (SH) { await ph.waitForTimeout(500); await ph.screenshot({ path: `${SH}/${n}.png` }); } };
+  const tvState = () => tv.evaluate(() => JSON.parse(window.__kioskState()));
+  const where = s => s.screen === 'song' && s.song ? 'song ' + s.song.no + ' verse ' + s.song.i : s.scripture ? s.scripture.ref : s.screen + ' ' + s.cover;
+  const until = async (want, what) => { let got; for (let i = 0; i < 50; i++) { got = where(await tvState()); if (got === want) return; await tv.waitForTimeout(100); } fail.push(what + ': «' + got + '» instead of «' + want + '»'); };
+  await tv.evaluate(() => window.__kioskRemote({ cmd: 'hall' }));
+  await ph.goto(`http://localhost:${srv.address().port}/?k=123456`);
+  await ph.locator('.vx-mic').waitFor();
+  const card = ph.locator('.vx-card');
+  await ph.locator('.vx-mic').tap();
+  await card.getByText('Готово').waitFor({ timeout: 60000 });
+  const show = async text => { await ph.waitForTimeout(2600); await ph.evaluate(t => window.__voice.heard(t), text); await card.getByText('Почув: ' + text).waitFor(); await card.locator('button.pri').click(); await card.getByText('Повернути').waitFor(); };
+  const back = async () => { await ph.waitForTimeout(600); await card.getByText('Повернути').click(); };
+  await show('Пісня номер 5'); await until('song 5 verse 0', 'song by voice');
+  await back(); await until('hall auto', 'undo back to the hall');
+  await show('Пісня номер 5'); await tv.evaluate(() => window.__kioskRemote({ cmd: 'next' })); await until('song 5 verse 1', 'next verse');
+  await show('Івана 3:16'); await until('Івана 3:16', 'verse over a song');
+  await back(); await until('song 5 verse 1', 'undo back to the song');
+  await show('Пісня номер 7'); await until('song 7 verse 0', 'another song');
+  await back(); await until('song 5 verse 1', 'undo back to the earlier song');
+  await tv.evaluate(() => window.__kioskRemote({ cmd: 'scripture', ref: 'Буття 1:1' }));
+  await show('Івана 3:16'); await until('Івана 3:16', 'verse over a verse');
+  await back(); await until('Буття 1:1', 'undo back to the passage');
+  await show('Переклад Хоменка');
+  for (let i = 0; i < 30 && (await tvState()).trid !== 'HOM'; i++) await tv.waitForTimeout(100);
+  ok((await tvState()).trid === 'HOM', 'translation by voice');
+  if (SH) await ph.screenshot({ path: SH + '/voice-tr.png' });
+  await back();
+  for (let i = 0; i < 30 && (await tvState()).trid !== 'UBIO'; i++) await tv.waitForTimeout(100);
+  ok((await tvState()).trid === 'UBIO', 'undo of the translation');
+  await b.close(); srv.close();
+  if (fail.length) { console.log('FAIL\n' + fail.join('\n')); process.exit(1); }
+  console.log('voice undo check: ok');
+})();

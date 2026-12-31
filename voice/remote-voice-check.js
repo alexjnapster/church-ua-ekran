@@ -3,7 +3,7 @@
 const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert');
 const root = path.join(__dirname, '..');
 const sent = [];
-const state = { church: 'Церква', role: 'hall', time: '10:00', title: 'Зал', covers: [], cover: 'auto', trs: [] };
+const state = { church: 'Церква', role: 'hall', time: '10:00', title: 'Зал', covers: [], cover: 'auto', screen: 'hall', trid: 'UBIO', trs: [['UBIO', 'Огієнко'], ['HOM', 'Хоменко']] };
 const list = { id: 'b', title: 'Збірник', songs: [['s1', 25, 'Знов схиляюсь і молюсь'], ['s2', 58, 'Боже, я молю за Україну']] };
 const server = http.createServer((q, res) => {
   const url = q.url.split('?')[0];
@@ -45,6 +45,14 @@ server.listen(0, async () => {
   await say('Івана 3.16.', 'Івана 3:16');
   assert.deepStrictEqual(sent.filter(c => c.cmd === 'scripture'), [], 'nothing reaches the screen before the tap');
   assert.deepStrictEqual(await show(), [{ cmd: 'scripture', ref: 'Івана 3:16' }]);
+  const undo = async () => { sent.length = 0; await card.getByText('Повернути').click(); await page.waitForTimeout(300); return sent; };
+  assert.deepStrictEqual(await undo(), [{ cmd: 'hall' }]);
+  await say('Переклад Хоменка', 'Переклад: Хоменко');
+  assert.deepStrictEqual(await show(), [{ cmd: 'tr', id: 'HOM' }]);
+  assert.deepStrictEqual(await undo(), [{ cmd: 'tr', id: 'UBIO' }]);
+  await say('Псалом 22', 'Псалми 22');
+  sent.length = 0; await card.getByText('Псалми 23 (інша нумерація)').click(); await page.waitForTimeout(300);
+  assert.deepStrictEqual(sent, [{ cmd: 'scripture', ref: 'Псалми 23' }]);
   await say('Боже, я молю за Україну!', '№ 58');
   if (process.argv[2]) await page.screenshot({ path: process.argv[2] });
   assert.deepStrictEqual(await show(), [{ cmd: 'song', id: 's2' }]);
