@@ -154,7 +154,7 @@ window.DEMO = (function () {
       // pm=…: slides whose text was moved in the Church UA editor
       if (ex === "pres" && Q.pm) {
         var PM = { top: [null, { title: { x: -10, y: -12 }, body: { x: 0, y: 5 } }], edge: [null, { title: { x: 90, y: -90 }, body: { x: -90, y: 90 } }], left: ["default", { title: { x: 4, y: -6 }, body: { x: 20, y: 8 } }], verse: ["verse", { body: { x: 8, y: 6 } }], img: ["default", { title: { x: -12, y: -14 } }], side: ["image-right", { title: { x: 3, y: -10 } }], process: ["process", { title: { x: -14, y: -4 } }], zero: [null, { title: { x: 0, y: 0 } }] }[Q.pm];
-        var ps = out.presentation.slides[0]; ps.kind = "text"; ps.settings = { layout: PM[0] || undefined, move: PM[1], align: Q.pm === "left" ? "left" : undefined, textSize: Q.pm === "img" ? "xl" : undefined };
+        var ps = out.presentation.slides[0]; ps.kind = "text"; ps.settings = { layout: PM[0] || undefined, move: PM[1], align: Q.pm === "left" ? "left" : undefined, textSize: Q.pm === "img" ? "xl" : undefined, theme: Q.pmth, background: Q.pmbg };
         if (Q.pm === "img" || Q.pm === "side") ps.image_url = "icon.png"; if (Q.pm === "verse") { ps.title = "Івана 10:11"; ps.body = "Я — Добрий Пастир!"; }
         if (Q.pmlong) ps.body = new Array(9).join(ps.body + "\n");
       }

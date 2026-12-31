@@ -1325,8 +1325,18 @@
   // Sizes are [least rem, percent of the width, most rem].
   var PM_SIZE = { sm: [[2, 3.8, 4.5], [1.15, 1.9, 2.4]], md: [[2.25, 4.7, 5.5], [1.25, 2.4, 2.5]], lg: [[2.5, 5.8, 7], [1.4, 2.5, 3]], xl: [[2.75, 7.2, 8.75], [1.6, 3.1, 3.75]] };
   function pmShift(v) {
-    if (!isObj(v)) return null; var x = +v.x, y = +v.y; if (!isFinite(x)) x = 0; if (!isFinite(y)) y = 0;
-    x = Math.max(-200, Math.min(200, x)); y = Math.max(-200, Math.min(200, y)); return x || y ? [x, y] : null;
+    if (!isObj(v)) return null; var n = function (q) { return typeof q === "number" && isFinite(q) ? Math.max(-100, Math.min(100, q)) : 0; }, x = n(v.x), y = n(v.y);
+    return x || y ? [x, y] : null;
+  }
+  var PM_LAY = /^(default|verse|song|note|image-left|image-right|full-bleed|quote|section|statement|process|metrics|comparison)$/;
+  // the slide's own plain colour: #rrggbb or oklch(), which older TV browsers cannot read, so it is worked out here
+  function pmColor(c) {
+    c = typeof c === "string" ? c.trim() : ""; if (/^#[0-9a-f]{6}$/i.test(c)) return c;
+    var m = /^oklch\(\s*([\d.]+)(%?)\s+([\d.]+)(%?)\s+(-?[\d.]+)(?:deg)?\s*\)$/i.exec(c); if (!m) return "";
+    var L = +m[1] / (m[2] ? 100 : 1), C = +m[3] * (m[4] ? 0.004 : 1), h = +m[5] * Math.PI / 180, a = C * Math.cos(h), b = C * Math.sin(h); if (!isFinite(L + a + b)) return "";
+    var l = Math.pow(L + 0.3963377774 * a + 0.2158037573 * b, 3), g = Math.pow(L - 0.1055613458 * a - 0.0638541728 * b, 3), z = Math.pow(L - 0.0894841775 * a - 1.291485548 * b, 3);
+    return "rgb(" + [4.0767416621 * l - 3.3077115913 * g + 0.2309699292 * z, -1.2684380046 * l + 2.6097574011 * g - 0.3413193965 * z, -0.0041960863 * l - 0.7034186147 * g + 1.707614701 * z].map(function (v) {
+      v = v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055; return Math.round(255 * Math.max(0, Math.min(1, v))); }).join(",") + ")";
   }
   function pmLine(t) {
     return esc(polish(t.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").trim())).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/__([^_]+)__/g, "<strong>$1</strong>").replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>").replace(/~~|`/g, "");
@@ -1372,7 +1382,7 @@
   }
   function movedHtml(sl) {
     var st = sl.settings, mv = isObj(st) && isObj(st.move) ? st.move : null; if (!mv || sl.kind === "countdown" || sl.kind === "interlinear-passage") return "";
-    var lay = typeof st.layout === "string" ? st.layout : sl.kind === "verse" ? "verse" : sl.kind === "song" ? "song" : "default";
+    var lay = PM_LAY.test(st.layout) ? st.layout : sl.kind === "verse" ? "verse" : sl.kind === "song" ? "song" : "default";
     var title = String(sl.title || "").trim(), body = String(sl.body || "").trim(), cards = /^(process|metrics|comparison)$/.test(lay) ? pmCards(lay, body) : "";
     // only what the editor lets people move: a verse's reference, a quote and the small line of a section stay where they are
     var mt = title && lay !== "verse" && lay !== "quote" ? pmShift(mv.title) : null, mb = body && !cards && !/^(quote|section|statement)$/.test(lay) ? pmShift(mv.body) : null;
@@ -1385,8 +1395,9 @@
     if (cards) h += '<div class="pm-cards">' + cards + "</div>";
     else if (body) h += lay === "section" || lay === "statement" ? '<div class="pm-b" data-s="b' + (lay === "section" ? 0.62 : 0.8) + '">' + esc(polish(pmLines(body).join(" "))) + "</div>" :
       '<div class="pm-b" data-s="b' + (lay === "note" ? 0.8 : 1) + '"' + at(mb) + ">" + pmText(body) + "</div>";
-    return '<div class="pm l-' + esc(lay.replace(/[^a-z-]/g, "")) + (side ? " side" : "") + (st.align === "left" && lay !== "verse" ? " left" : "") + (serif ? " ser" : "") + (st.fontFamily === "display" ? " disp" : "") + (img && !side ? " over" : "") +
-      '" data-size="' + (PM_SIZE.hasOwnProperty(st.textSize) ? st.textSize : "lg") + '">' + (img && !side ? '<div class="pm-bg" style="' + img + '"></div>' : "") + '<div class="pm-c">' + h + "</div>" + (img && side ? '<div class="pm-img" style="' + img + '"></div>' : "") + "</div>";
+    var bg = pmColor(st.background), th = st.theme === "light" || st.theme === "brand" ? st.theme : "dark";
+    return '<div class="pm l-' + lay + " th-" + th + (side ? " side" : "") + (st.align === "left" && lay !== "verse" ? " left" : "") + (serif ? " ser" : "") + (st.fontFamily === "display" ? " disp" : "") + (img && !side ? " over" : "") +
+      '" data-size="' + (PM_SIZE.hasOwnProperty(st.textSize) ? st.textSize : "lg") + '"' + (bg ? ' style="background:' + bg + '"' : "") + ">" + (img && !side ? '<div class="pm-bg" style="' + img + '"></div>' : "") + '<div class="pm-c">' + h + "</div>" + (img && side ? '<div class="pm-img" style="' + img + '"></div>' : "") + "</div>";
   }
   // the letters of a block, in the measures of the slide
   function pmInk(el) {
@@ -2641,8 +2652,8 @@
   function micCan() { return !!(window.KioskRelay && window.WebSocket) || S.demo; } // an old TV cannot meet a phone over the internet, and a microphone needs https
   function micPhones(on) { var t = Date.now(), k, a = []; for (k in MIC.phones) { if (t - MIC.phones[k].at > 50000) delete MIC.phones[k]; else if (!on || MIC.phones[k].on) a.push(k); } return a.sort(function (x, y) { return MIC.phones[y].at - MIC.phones[x].at; }); }
   function micOn() { return Q.mic === "on" && S.demo || micPhones(true).length > 0; }
-  function micButton() { return micCan() ? '<button class="dk f' + (micOn() ? " on" : "") + '" id="dk-mic" data-act="mic"><i class="ci ci-mic">' + icon("mic") + "</i><span>" + (micOn() ? "Слухає" : "Слухати") + "</span></button>" : ""; }
-  function micLabel() { var b = $("dk-mic"), on = micOn(); if (b && b.classList.contains("on") !== on) { b.classList.toggle("on", on); b.lastChild.textContent = on ? "Слухає" : "Слухати"; } }
+  function micButton() { return micCan() ? '<button class="dk f' + (micOn() ? " on" : "") + '" id="dk-mic" data-act="mic"><i class="ci ci-mic">' + icon("mic") + "</i><span>" + "Слухати</span></button>" : ""; }
+  function micLabel() { var b = $("dk-mic"), on = micOn(); if (b && b.classList.contains("on") !== on) { b.classList.toggle("on", on); } }
   setInterval(function () { if (S.dock) micLabel(); }, 1000);
   function micAsk(on, to) { MIC.ask = Math.max(Date.now(), MIC.ask + 1); MIC.want = on; MIC.to = to; clearTimeout(micT); }
   function micPress() {
