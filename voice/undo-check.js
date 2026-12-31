@@ -36,11 +36,14 @@ const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 
   await tv.waitForFunction(() => window.__S && window.__S.phase === 'active', null, { timeout: 15000 });
   await tv.evaluate(() => window.__kioskSongs.sync(false));
   let shots = 0, subSent = 0;
+  // a stand-in for Church UA's caption route: every request is noted, `cap.reply` answers the next ones
+  const cap = { got: [], reply: {} };
   const srv = http.createServer(async (q, r) => {
     const p = q.url.split('?')[0]; let body = ''; for await (const c of q) body += c;
     try {
       if (p === '/') { r.setHeader('content-type', 'text/html; charset=utf-8'); return r.end(fs.readFileSync(WWW + '/remote.html')); }
       if (p.startsWith('/voice/')) { r.setHeader('content-type', p.endsWith('.js') ? 'text/javascript' : p.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream'); return r.end(fs.readFileSync(root + p)); }
+      if (p === '/captions') { const m = JSON.parse(body); cap.got.push(m); r.setHeader('content-type', 'application/json'); return r.end(JSON.stringify(Object.assign({ run: 'r1', sent: true }, cap.reply))); }
       if (p === '/books.js') return r.end(fs.readFileSync(WWW + p));
       if (p.startsWith('/fonts/')) return r.end(fs.readFileSync(WWW + p));
       if (p === '/api/shot') { shots++; r.setHeader('content-type', 'image/jpeg'); return r.end(await tv.screenshot({ type: 'jpeg', quality: 70 })); }
@@ -51,7 +54,7 @@ const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 
   });
   await new Promise(z => srv.listen(0, z));
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, permissions: ['microphone', 'clipboard-read', 'clipboard-write'] });
-  const ph = await ctx.newPage(); await ph.addInitScript(() => { window.VOICE_MODEL = '/voice/model/'; });
+  const ph = await ctx.newPage(); await ph.addInitScript(() => { window.VOICE_MODEL = '/voice/model/'; window.VOICE_CAPTIONS = '/captions'; });
   ph.on('pageerror', e => fail.push('phone: ' + e.message));
   const snap = async n => { if (SH) { await ph.waitForTimeout(500); await ph.screenshot({ path: `${SH}/${n}.png` }); } };
   const tvState = () => tv.evaluate(() => JSON.parse(window.__kioskState()));
@@ -155,6 +158,55 @@ const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 
   await ph.waitForTimeout(6000);
   await hear('ранкове світло ласка нова щодня');
   await until('song 5 verse 1', 'the singing turned the verse');
+  // captions in the app: nothing without the key from Church UA, then only while the server takes words
+  const ops = () => cap.got.map(m => m.op), texts = () => cap.got.filter(m => m.op === 'text').map(m => m.text);
+  ok(await card2.getByText('Субтитри в застосунку').count() === 0, 'the app choice shows without a caption key');
+  await ph.evaluate(() => { window.__remote.captions = 'key1'; });
+  await hear('перед увімкненням прочитаємо марка 1 1'); // a passage redraws the card
+  await card2.getByText('Субтитри в застосунку').waitFor();
+  ok(cap.got.length === 0, 'something was sent before the app was chosen');
+  await card2.getByRole('button', { name: 'Так', exact: true }).click();
+  await ph.waitForTimeout(500);
+  await hear('дорогі друзі сьогодні про надію');
+  await ph.waitForTimeout(2600);
+  ok(ops()[0] === 'start' && cap.got[0].c === 'key1' && /про надію/.test(texts().join('|')) && !/перед увімкненням/.test(texts().join('|')), 'captions start: ' + JSON.stringify(cap.got));
+  // one tap pauses; words said meanwhile are never sent
+  await card2.getByRole('button', { name: 'Пауза', exact: true }).click();
+  await hear('це не для застосунку');
+  await ph.waitForTimeout(2600);
+  await card2.getByRole('button', { name: 'Продовжити', exact: true }).click();
+  await hear('а це вже знову');
+  await ph.waitForTimeout(2600);
+  ok(ops().includes('pause') && ops().includes('resume') && !/не для застосунку/.test(texts().join('|')) && /знову/.test(texts().join('|')), 'pause: ' + JSON.stringify(cap.got));
+  // the server stops taking words (a song, a prayer): the phone only asks, then goes on
+  cap.reply = { sent: false, reason: 'item', retry_s: 2 };
+  await hear('останнє перед піснею');
+  await ph.waitForTimeout(2600);
+  const n = texts().length;
+  await hear('слова під час пісні');
+  await ph.waitForTimeout(2600);
+  cap.reply = { open: true };
+  await ph.waitForTimeout(4500);
+  await hear('проповідь триває далі');
+  await ph.waitForTimeout(2600);
+  ok(ops().includes('check') && !/під час пісні/.test(texts().join('|')) && texts().length === n + 1 && /триває далі/.test(texts()[n]), 'waiting for the item: ' + JSON.stringify(cap.got.slice(-6)));
+  cap.reply = {};
+  // the server asks to start again, once; a late «stale» answer changes nothing
+  const starts = () => ops().filter(o => o === 'start').length, checks = () => ops().filter(o => o === 'check').length, s0 = starts(), c0 = checks();
+  cap.reply = { sent: false, reason: 'restart' };
+  await hear('перед новим початком');
+  for (let i = 0; i < 40 && starts() === s0; i++) await ph.waitForTimeout(100);
+  cap.reply = { sent: false, reason: 'stale' };
+  await hear('запізніла відповідь');
+  await ph.waitForTimeout(2600);
+  cap.reply = {};
+  await hear('і знову все гаразд');
+  await ph.waitForTimeout(2600);
+  ok(starts() === s0 + 1 && checks() === c0 && /знову все гаразд/.test(texts().join('|')), 'restart and stale: ' + JSON.stringify(cap.got.slice(-6)));
+  await card2.getByRole('button', { name: 'Ні', exact: true }).last().click();
+  await ph.waitForTimeout(500);
+  ok(ops()[ops().length - 1] === 'stop', 'no stop: ' + ops().join(','));
+  await ph.evaluate(() => { window.__remote.captions = ''; });
   // the sermon as text: what was said, the passages named, nothing from a prayer
   await tv.evaluate(() => window.__kioskRemote({ cmd: 'cover', c: 'prayer' }));
   await ph.waitForTimeout(2600);
