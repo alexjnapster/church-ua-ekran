@@ -1,5 +1,6 @@
-/* The microphone button on the phone remote: hold and speak a command, or tap and say one phrase. What was heard is
-   only suggested; one tap puts it on the screen. Loaded by remote.html through window.__remote. */
+/* The microphone button on the phone remote: hold and speak a command, or tap to follow the sermon (every passage
+   named is offered until the next tap). What was heard is only suggested; one tap puts it on the screen. Loaded by
+   remote.html through window.__remote. */
 (function () {
   'use strict';
   var R = window.__remote;
@@ -9,7 +10,7 @@
   var MODEL = window.VOICE_MODEL || 'https://alexjnapster.github.io/church-ua-ekran/model/';
   var CACHE = 'voice-model-1'; // change when the model files change
   var SIZES = { 'tinyasr.wasm': 885977, 'tinyasr-relaxed.wasm': 881201, 'model.bin': 33400935, 'vad.bin': 1936861 };
-  var worker = null, ready = false, loading = null, rec = null, songs = null, ids = 0;
+  var worker = null, ready = false, loading = null, rec = null, songs = null, ids = 0, sermon = null;
 
   var css = document.createElement('style');
   css.textContent = '.vx-mic{position:fixed;z-index:9;right:max(16px,calc(50% - 262px));bottom:calc(18px + env(safe-area-inset-bottom));width:66px;height:66px;border-radius:50%;' +
@@ -20,11 +21,13 @@
     'background:#141a30;border:1px solid rgba(255,255,255,.14);box-shadow:0 14px 40px rgba(0,0,0,.6)}body.docked .vx-card{bottom:calc(178px + env(safe-area-inset-bottom))}' +
     '.vx-card small{display:block;color:rgba(245,241,232,.6);font-size:13px}.vx-card b{display:block;font-size:21px;margin-top:2px}' +
     '.vx-card div{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.vx-card button{flex:1;min-height:48px;padding:8px 14px;border-radius:14px;background:rgba(255,255,255,.09)}' +
+    '.vx-card div.vx-list{display:block}.vx-list button{display:block;width:100%;margin-top:8px;text-align:left;font-size:19px;font-weight:700}' +
+    '.vx-card button.vx-lang{display:block;width:100%;min-height:36px;margin-top:8px;background:none;font-size:13px;opacity:.7}' +
     '.vx-card button.pri{background:#e8c27a;color:#2a1d05;font-weight:800}.wrap{padding-bottom:110px}body.picking .vx-mic,body.picking .vx-card{display:none}';
   document.head.appendChild(css);
   var mic = document.createElement('button');
   mic.className = 'vx-mic';
-  mic.setAttribute('aria-label', 'Голос: утримуйте й кажіть');
+  mic.setAttribute('aria-label', 'Голос: утримуйте й кажіть, торкніться, щоб слухати проповідь');
   mic.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
   var card = document.createElement('div');
   card.className = 'vx-card';
@@ -34,6 +37,21 @@
   document.body.appendChild(mic);
 
   function el(tag, text) { var e = document.createElement(tag); e.textContent = text; return e; }
+  // The recogniser listens for one language at a time; the choice is kept on this phone.
+  var LANGS = [['uk', 'українська'], ['ru', 'русский'], ['en', 'English']], lang = 0;
+  try { LANGS.forEach(function (l, i) { if (localStorage.getItem('voice.lang') === l[0]) lang = i; }); } catch (e) { /* private window */ }
+  function langButton() {
+    var b = el('button', 'Мова голосу: ' + LANGS[lang][1]);
+    b.className = 'vx-lang';
+    b.onclick = function () {
+      lang = (lang + 1) % LANGS.length;
+      try { localStorage.setItem('voice.lang', LANGS[lang][0]); } catch (e) { /* private window */ }
+      if (worker) worker.postMessage({ type: 'lang', lang: LANGS[lang][0] });
+      b.textContent = 'Мова голосу: ' + LANGS[lang][1];
+    };
+    return b;
+  }
+
   // buttons: [label, action, primary, keep the card open]
   function say(small, big, buttons) {
     card.textContent = '';
@@ -48,6 +66,7 @@
       row.appendChild(b);
     });
     card.appendChild(row);
+    card.appendChild(langButton());
     // GPL-3.0-or-later (tinyasr): whoever gets the voice code is told where its source is.
     var src = el('a', 'Вихідний код (GPL-3.0)');
     src.href = 'https://github.com/alexjnapster/church-ua-ekran';
@@ -107,12 +126,13 @@
           worker = new Worker(BASE + 'asr-worker.js');
           worker.onmessage = function (ev) {
             var m = ev.data;
-            if (m.type === 'ready') { ready = true; say('Голос', 'Готово. Утримуйте мікрофон і кажіть.'); ok(); }
+            if (m.type === 'ready') { ready = true; say('Голос', 'Готово. Утримуйте й кажіть команду або торкніться, щоб слухати проповідь.'); ok(); }
             else if (m.type === 'text') partial(m);
-            else if (m.type === 'phrase') heard(m.text);
+            else if (m.type === 'phrase') { if (m.id === commandId) heard(m.text); else follow(m.text); }
             else if (m.type === 'error') { say('Голос', 'Не вийшло: ' + m.text); no(new Error(m.text)); }
           };
           worker.postMessage({ type: 'init', plain: f[0], relaxed: f[1], model: f[2], vad: f[3] }, f);
+          worker.postMessage({ type: 'lang', lang: LANGS[lang][0] });
         });
       }).catch(function (e) { loading = null; say('Голос', 'Не вдалося завантажити модель. Перевірте інтернет.'); throw e; });
     return loading;
@@ -202,11 +222,102 @@
     draw();
   }
 
+  // ------------------------------------------------ following the sermon: the microphone stays on
+  var commandId = 0;
+  function quiet() {
+    if (!sermon) return;
+    var list = sermon.list, box = el('div', '');
+    card.textContent = '';
+    card.hidden = false;
+    card.appendChild(el('small', sermon.sent ? 'Надіслано на екран: ' + sermon.sent : list.length ? 'Слухаю проповідь. Торкніться, щоб показати' : 'Слухаю проповідь…'));
+    box.className = 'vx-list';
+    list.forEach(function (r, i) {
+      function add(label, ref) {
+        var b = el('button', label);
+        if (!i && label === r.label && sermon.sent !== label) b.className = 'pri';
+        b.onclick = function () {
+          sermon.before = R.state() || {};
+          sermon.sent = ref;
+          R.send({ cmd: 'scripture', ref: ref });
+          quiet();
+        };
+        box.appendChild(b);
+      }
+      add(r.label, r.label);
+      var other = r.book === 'PSA' && window.VoiceMatch.otherPsalm(r.chapter, /^(UTT|TUB)$/.test((R.state() || {}).trid));
+      if (other) { var alt = r.label.replace(' ' + r.chapter, ' ' + other); add(alt + ' (інша нумерація)', alt); }
+    });
+    card.appendChild(box);
+    var row = el('div', '');
+    function action(label, fn) { var b = el('button', label); b.onclick = fn; row.appendChild(b); }
+    if (sermon.sent) action('Повернути', function () {
+      undoFor(sermon.before, [{ cmd: 'scripture' }]).forEach(R.send);
+      sermon.sent = null;
+      quiet();
+    });
+    action('Зупинити', stop);
+    card.appendChild(row);
+    card.appendChild(langButton());
+  }
+  // newest first; «Івана 3» gives way to «Івана 3:16» said a moment later
+  function note(r) {
+    var list = sermon.list;
+    if (list.some(function (x) { return x.label === r.label || x.label.indexOf(r.label + ':') === 0; })) return false;
+    sermon.list = [r].concat(list.filter(function (x) { return r.label.indexOf(x.label + ':') !== 0; })).slice(0, 3);
+    return true;
+  }
+  function passages(text) { return window.VoiceMatch.findVerses(text, { books: window.BOOKS_UA, counts: window.BIBLE_COUNTS }, sermon.context); }
+  // a phrase has ended: keep its passages and remember the last one for «вірш 17»
+  function follow(text) {
+    if (!sermon) return;
+    var found = passages(text || ''), added = false;
+    found.forEach(function (r) { added = note(r) || added; });
+    if (found.length) sermon.context = found[found.length - 1];
+    if (added) quiet();
+  }
+  function listenOn() {
+    var r = rec;
+    r.live = true;
+    r.from = r.clock;
+    r.pending = {};
+    clearTimeout(r.limit);
+    r.limit = setTimeout(stop, 2 * 3600000); // nobody listens for two hours by intention
+    sermon = { list: [], context: null, sent: null, before: null };
+    // a remote session that has ended has no state any more
+    r.watch = setInterval(function () { if (R.state() === null) stop(); }, 1000);
+    wake();
+    quiet();
+  }
+  // the screen must not sleep, or the phone stops hearing
+  var lock = null;
+  function wake() { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(function (l) { if (rec && rec.live) lock = l; else l.release(); }, function () {}); }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && rec && rec.live) { wake(); rec.ctx.resume(); } });
+
+  function live(m) {
+    if (m.at <= rec.from) return; // an answer about the phrase just closed
+    if (m.text !== rec.last) { rec.last = m.text; rec.changed = m.at; }
+    // a passage is offered while the preacher is still talking, once it has stopped changing
+    var seen = {}, added = false;
+    passages(m.text).forEach(function (r) {
+      var since = rec.pending[r.label] === undefined ? m.at : rec.pending[r.label];
+      seen[r.label] = since;
+      if (m.at - since > 1.2) added = note(r) || added;
+    });
+    rec.pending = seen;
+    if (added) quiet();
+    // a pause closes the phrase; so does half a minute without one, to keep the recogniser quick
+    if (rec.last && (m.at - rec.changed > 1.3 || m.at - rec.from > 30)) {
+      rec.from = rec.clock;
+      rec.last = '';
+      rec.pending = {};
+      worker.postMessage({ type: 'end', id: ++ids });
+    }
+  }
+
   function partial(m) {
     if (!rec) return;
+    if (rec.live) { live(m); return; }
     if (m.text !== rec.last) { rec.last = m.text; rec.changed = m.at; if (m.text) say('Слухаю…', m.text); }
-    // A tap listens for one phrase; a held button listens until it is let go.
-    else if (!rec.down && rec.last && m.at - rec.changed > 1.3) stop();
   }
 
   function start() {
@@ -247,6 +358,12 @@
     if (r.node) r.node.disconnect();
     if (r.stream) r.stream.getTracks().forEach(function (t) { t.stop(); });
     r.ctx.close();
+    if (r.live) {
+      clearInterval(r.watch);
+      if (lock) { lock.release(); lock = null; }
+      sermon = null;
+      card.hidden = true;
+    } else commandId = ids + 1;
     worker.postMessage({ type: 'end', id: ++ids });
   }
 
@@ -262,10 +379,11 @@
     var r = rec;
     r.down = false;
     if (Date.now() - r.at > 500) setTimeout(function () { if (rec === r) stop(); }, 300); // held: ends on release, after the last syllable
+    else listenOn(); // a tap: listen until the next tap
   }
   mic.addEventListener('pointerup', release);
   mic.addEventListener('pointercancel', release);
   mic.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 
-  window.__voice = { heard: function (t) { return load().then(function () { heard(t); }); } }; // for the browser check
+  window.__voice = { heard: function (t) { return load().then(function () { heard(t); }); }, sermon: follow }; // for the browser checks
 })();

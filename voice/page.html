@@ -37,6 +37,7 @@ a{color:var(--accent)}
 <h1>Голосовий пульт: проба</h1>
 <div class="muted">Скажіть місце з Біблії («Івана три шістнадцять»), назву чи перший рядок пісні, «пісня номер 25» або «наступний вірш». Звук нікуди не надсилається, а на екран залу ця сторінка ще нічого не показує.</div>
 <div class="bar" id="langs"><button data-l="uk" class="sel">Українська</button><button data-l="ru">Русский</button><button data-l="en">English</button></div>
+<label class="muted" style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="sermon"> Проповідь: ловити лише місця з Біблії у звичайній мові</label>
 <button id="mic" disabled>Завантаження…</button>
 <div id="status" class="muted"></div>
 <progress id="dl" value="0" max="1"></progress>
@@ -153,11 +154,15 @@ onmessage = async ev => {
     sent[++ids] = performance.now(); last = '';
     worker.postMessage({ type: 'end', id: ids });
   }
+  let context = null; // the last passage named, for «а в сімнадцятому вірші»
   function suggest(text, id) {
     text = text.trim();
     if (!text) return;
     $('heard').textContent = '';
-    const found = VoiceMatch.parseAll(text, { books: window.BOOKS_UA, counts: window.BIBLE_COUNTS, songs });
+    const data = { books: window.BOOKS_UA, counts: window.BIBLE_COUNTS, songs }, talk = $('sermon').checked;
+    const found = talk ? VoiceMatch.findVerses(text, data, context) : VoiceMatch.parseAll(text, data);
+    if (talk && found.length) context = found[found.length - 1];
+    if (talk && !found.length) { log.push({ heard: text, got: null, ok: null, wait: 0 }); $('heard').textContent = 'Почув (без місця з Біблії): ' + text; return; }
     const r = found[0];
     const name = s => (s.n ? '№ ' + s.n + ' · ' : '') + s.title;
     const one = r => r.type === 'verse' ? r.label : r.type === 'next' ? 'Наступний вірш' : r.type === 'prev' ? 'Попередній вірш' : name(r.matches[0].song);

@@ -1,7 +1,7 @@
 const assert = require('assert');
 global.window = {};
 require('../assets/www/books.js');
-const { parse, parseAll, otherPsalm } = require('./match.js');
+const { parse, parseAll, otherPsalm, findVerses } = require('./match.js');
 require('./books-more.js')(window.BOOKS_UA);
 const songs = [
   { id: 1, n: 1, title: 'О благодать', first: 'О благодать, спасенний я' },
@@ -76,6 +76,24 @@ for (const [said, want] of [
 assert.deepStrictEqual([22, 9, 10, 114, 119].map(n => otherPsalm(n, false)), [23, null, 11, null, 120]);
 assert.deepStrictEqual([23, 10, 11, 147].map(n => otherPsalm(n, true)), [22, null, 10, null]);
 delete data.translations;
+// Following a sermon: passages out of ordinary speech, nothing from talk without one.
+let context = null;
+for (const [said, want] of [
+  ['дорогі друзі сьогодні ми поговоримо про любов як написано в Євангелії від Івана в третьому розділі в шістнадцятому вірші бо так Бог полюбив світ', ['Івана 3:16']],
+  ['а в сімнадцятому вірші читаємо далі', ['Івана 3:17']],
+  ['апостол Павло пише у Римлян восьмий розділ', ['Римлян 8']],
+  ['двадцять восьмий вірш каже нам', ['Римлян 8:28']],
+  ['це схоже на Матвія 5:9 і на перше коринфянам тринадцять чотири', ['Матвія 5:9', '1 Коринтян 13:4']],
+  ['давайте згадаємо псалом двадцять два', ['Псалми 22']],
+  ['Іван мав двох синів і жив у місті тридцять років', []],
+  ['нас було п\'ятеро а стало троє', []],
+  ['Марка я знаю вже три роки', []],
+  ['в першому вірші цієї пісні', ['Псалми 22:1']],
+]) {
+  const found = findVerses(said, data, context), got = found.map(r => r.label);
+  context = found[found.length - 1] || context;
+  if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log('FAIL', said, '→', got, 'want', want); }
+}
 for (const [said, want] of many) {
   const got = sayAll(said);
   if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log('FAIL', said, '→', got, 'want', want); }
