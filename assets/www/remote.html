@@ -211,8 +211,12 @@ body.leader { overflow: hidden; }
   var WEB = /\/ekran\//.test(location.pathname) || /[#&][rs]=/.test(location.hash);
   // KIOSK-REMOTE-SESSION-01: opened from Church UA (#s=): the key lives only in this tab and leaves the address at once
   var SESS = (location.hash.match(/[#&]s=([0-9a-f]{32})(?:&|$)/) || [])[1] || "", OVER = false;
+  // KIOSK-CAPTIONS-01: Church UA can add a second key (&c=) for the live text on people's phones. Only voice.js uses it, only towards
+  // Church UA, never towards the TV. It lives and ends with the session, and a link without it forgets the earlier one.
+  var CAP = SESS ? (location.hash.match(/[#&]c=([A-Za-z0-9_-]{16,128})(?:&|$)/) || [])[1] || "" : "";
+  if (SESS) { try { if (CAP) sessionStorage.setItem("cuk.cap", CAP); else sessionStorage.removeItem("cuk.cap"); } catch (e) {} }
   if (SESS) { WEB = true; try { sessionStorage.setItem("cuk.sess", SESS); history.replaceState(null, "", location.pathname + location.search); } catch (e) {} }
-  else if (WEB && !/[#&]r=/.test(location.hash)) { try { SESS = sessionStorage.getItem("cuk.sess") || ""; } catch (e) {} }
+  else if (WEB && !/[#&]r=/.test(location.hash)) { try { SESS = sessionStorage.getItem("cuk.sess") || ""; CAP = SESS && sessionStorage.getItem("cuk.cap") || ""; } catch (e) {} }
   if (SESS) K = SESS;
   else if (WEB) { K = (location.hash.match(/[#&]r=([A-Za-z0-9_-]{16,64})/) || [])[1] || localStorage.getItem("cuk.relay") || ""; if (K) { try { localStorage.setItem("cuk.relay", K); } catch (e) {} } }
   var app = document.getElementById("app"), ST = null, busy = false, fails = 0, lastDraw = "", T0 = Date.now();
@@ -236,7 +240,8 @@ body.leader { overflow: hidden; }
   }
   function over() {
     OVER = true; clearTimeout(over.t); clearTimeout(pollT); SQ = []; K = ""; ST = null; closePick(); if (RELAY) RELAY.stop();
-    try { sessionStorage.removeItem("cuk.sess"); } catch (e) {}
+    CAP = ""; if (window.__remote) window.__remote.captions = "";
+    try { sessionStorage.removeItem("cuk.sess"); sessionStorage.removeItem("cuk.cap"); } catch (e) {}
     document.getElementById("dock").innerHTML = ""; drawPin();
   }
   function ask(body) {
@@ -604,7 +609,7 @@ body.leader { overflow: hidden; }
   document.addEventListener("keydown", function (e) { if (e.target.tagName === "INPUT" && e.key === "Enter") { var b = e.target.id === "no" ? "go" : "show"; document.getElementById(b).click(); } });
   if (LEADER && document.documentElement.requestFullscreen) document.addEventListener("click", function () { document.documentElement.requestFullscreen().catch(function () {}); }, { once: true });
   // VOICE: the microphone button is its own script (voice/voice.js). A microphone needs https; where voice/ is not published, nothing appears.
-  window.__remote = { send: send, api: api, state: function () { return ST; }, msg: msg };
+  window.__remote = { send: send, api: api, state: function () { return ST; }, msg: msg, captions: CAP };
   if (window.isSecureContext && !LEADER) { var vs = document.createElement("script"); vs.src = "voice/voice.js"; document.head.appendChild(vs); }
   draw();
   if (!WEB) { poll(); shotNext(300); }
