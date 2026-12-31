@@ -742,6 +742,7 @@
   // ------------------------------------------------------------------ hall
   var H = { deck: [], idx: 0, key: null, until: 0, t: null, sig: "" };
   function renderHall(force) {
+    if (subText) subDraw(); // a prayer or a dark page takes the words off at once
     if (S.screen !== "hall") return;
     // KIOSK-STEADY-01: only the hall's own slides take turns. While a verse, a cover, live words or a slide of the leader is on,
     // the rotation of the slides underneath stands still (it used to push its next slide over the verse for a second)
@@ -2271,6 +2272,8 @@
     if (S.pick && Date.now() - S.pick.at < 300000) out.pick = S.pick;
     if (S.sendBooks) { S.sendBooks = false; out.books = BK.books; }
     out.sermon = sermonRef(f);
+    out.subs = 1; // this screen can show subtitles (never their text)
+    if (subHush()) out.hush = 1; // and the phone must not send any now
     var an = annAll(f); if (S.screen === "hall" && S.cover === "ann") out.ann = { i: annAt(f).i, rotate: annAuto(), list: an.map(function (x) { return String(x.title).slice(0, 90); }) };
     var hold = S.screen === "song" ? null : S.returnSong || (S.held && Date.now() - S.held.at < 3 * 3600000 ? S.held : null), col = S.screen === "song" ? SONG.col : hold && hold.col;
     if (hold) { var hm = findSong(hold.id) || {}, hso = S.songs.all[hold.id] || {}; out.hold = { no: hm.number != null ? hm.number : null, title: hso.title || hm.title || "Пісня", i: hold.i, n: hold.n || 1 }; }
@@ -2333,9 +2336,39 @@
   function pickWord(l) { keepRef(l); showWord(l); }
   function keepRef(l) { var a = (store.get("refs") || []).filter(function (x) { return x !== l; }); a.unshift(l); store.set("refs", a.slice(0, 8)); }
   function recentSongs() { return (store.get("recent") || []).map(function (id) { var m = findSong(id); return m ? { id: id, number: m.number, title: m.title, tag: "" } : null; }).filter(Boolean); }
+  // KIOSK-SUBS-01: live subtitles, the words a phone remote hears. Only in the strip under the page, so they never lie
+  // over a verse or an alert card; not on songs or while a menu is open. Kept nowhere and left out of kioskState.
+  // Never during prayer or silence, or while the page is dark: people pray aloud about others.
+  function subHush() {
+    var f = S.feed, l = S.live, v = svLed(), it = v && v.items[v.place.index];
+    return !!(S.cover === "prayer" || S.cover === "dark" || S.dimOn || (f && f.screen && f.screen.black) || (l && (l.kind === "silence" || l.mode === "blackout" || l.mode === "logo")) || (it && it.kind === "prayer"));
+  }
+  var subText = "", subT = 0, subTick = 0;
+  function subtitle(t) {
+    subText = String(t || "").slice(-240).replace(/\s+/g, " ").replace(/^ | $/g, "");
+    clearTimeout(subT); clearInterval(subTick);
+    // a quiet or lost phone: the words leave by themselves
+    if (subText) { subT = setTimeout(function () { subtitle(""); }, 7000); subTick = setInterval(subDraw, 500); }
+    subDraw();
+  }
+  function subDraw() {
+    var el = $("sub"); if (!el) return;
+    if (subText && subHush()) subText = ""; // forgotten, so they do not come back after the prayer
+    var on = !!subText && S.screen === "hall" && !S.menu && !S.dock && !S.quick && $("alert").hidden && !(S.live && S.live.kind === "song" && S.live.mode === "live");
+    if (el.hidden === on) el.hidden = !on;
+    if (document.body.classList.contains("subbed") !== on) document.body.classList.toggle("subbed", on);
+    if (!on) { el.removeAttribute("data-t"); return; }
+    if (el.getAttribute("data-t") === subText) return;
+    el.setAttribute("data-t", subText);
+    // the newest words: earlier ones drop off the front until the rest fits the strip
+    var words = subText.split(" "), box = el.firstChild || el.appendChild(document.createElement("span"));
+    box.textContent = subText;
+    while (words.length > 1 && box.offsetHeight > el.clientHeight) { words.shift(); box.textContent = words.join(" "); }
+  }
   function remoteCmd(c) {
     if (!isObj(c)) return;
     wake();
+    if (c.cmd === "sub") { subtitle(c.t); return; }
     if (c.cmd === "next" || c.cmd === "prev") {
       var d = c.cmd === "next" ? 1 : -1;
       if (S.screen === "song") songStep(d);
@@ -2383,7 +2416,11 @@
   }
   // `phone`: asked by a phone remote (not by the song leader's second display, which asks all day)
   window.__kioskState = function (phone) { if (phone) { S.phoneAt = Date.now(); svLoad(20000); if (S.dimOn) { renderCover(); renderHall(true); } } try { return JSON.stringify(kioskState()); } catch (e) { return "{}"; } };
-  window.__kioskRemote = function (json) { try { remoteCmd(typeof json === "string" ? JSON.parse(json) : json); } catch (e) { /* ignore a bad command */ } return window.__kioskState(); };
+  window.__kioskRemote = function (json) {
+    var c = null; try { c = typeof json === "string" ? JSON.parse(json) : json; remoteCmd(c); } catch (e) { /* ignore a bad command */ }
+    // subtitles come about once a second while someone speaks: no screen state goes back for each
+    return isObj(c) && c.cmd === "sub" ? "{}" : window.__kioskState();
+  };
   function remoteInfo() { try { return NATIVE && NATIVE.remoteInfo ? JSON.parse(NATIVE.remoteInfo()) : (S.demo || Q.remote ? { on: true, url: "http://192.168.1.24:8765/?k=481937", pin: "481937", host: "192.168.1.24:8765" } : null); } catch (e) { return null; } }
   // KIOSK-REMOTE-WEB-01: a screen that is only a web page meets the phone in a room of Church UA's live channel (relay.js)
   var RL = null;
@@ -2421,7 +2458,7 @@
         var a = JSON.parse(v.c ? window.__kioskRemote(v.c) : window.__kioskState(v.view === "leader" ? 0 : 1)); if (o.left) a.left = o.left();
         rl.send({ f: m.f, id: m.id }, a); if (!look) watch();
         // only the asker got this answer: the others get the next look at the TV even if it equals the one before
-        if (v.c) last = "?";
+        if (v.c && v.c.cmd !== "sub") last = "?";
       } });
     return {
       up: function () { return rl.up(); },
@@ -3023,6 +3060,7 @@
     SV.at = Date.now(); if (r.status !== 200) return null;
     var b = parse(r); if (!isObj(b) || !b.ok) return null;
     var was = JSON.stringify(SV.data); SV.data = b;
+    if (subText) subDraw();
     if (S.screen === "order" && JSON.stringify(b) !== was) render();
     return b;
   }
@@ -3690,6 +3728,7 @@
   }
   if (Q.cover) { S.cover = Q.cover; renderHall(true); }
   if (Q.dock === "1") openDock();
+  if (Q.sub) setTimeout(function () { subtitle("бо так Бог полюбив світ, що дав Сина Свого Однородженого, щоб кожен, хто вірує в Нього, не згинув, але мав життя вічне, і про це ми сьогодні поговоримо докладніше"); clearTimeout(subT); }, Q.sub === "late" ? 3000 : 400);
   if (Q.quick) { quickOpen(Q.quick); clearTimeout(quickT); }
   // the splash leaves as soon as the first screen is drawn with its real fonts (at most 900 ms), not after a fixed wait
   var splashGone = false, hideSplash = function () { if (splashGone) return; splashGone = true; splash.classList.add("gone"); setTimeout(function () { if (splash.parentNode) splash.parentNode.removeChild(splash); }, 700); };

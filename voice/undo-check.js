@@ -99,6 +99,39 @@ const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 
   await ph.waitForTimeout(3000);
   await hear('на початку бог створив небо та землю');
   await until('Буття 1:1', 'the voice waits after a hand moved the screen');
+  // live subtitles: off until asked, then the words reach the hall screen and leave when the mic stops
+  const strip = () => tv.evaluate(() => { const e = document.getElementById('sub'); return e.hidden ? '' : e.textContent; });
+  await hear('бо так бог полюбив світ');
+  await ph.waitForTimeout(1500);
+  ok(await strip() === '', 'subtitles are off until switched on');
+  await card2.getByText('Субтитри на екрані: ні').click();
+  await hear('дорогі друзі мир вам');
+  for (let i = 0; i < 30 && !/мир вам/.test(await strip()); i++) await tv.waitForTimeout(100);
+  ok(/мир вам/.test(await strip()), 'subtitles on the hall screen: «' + await strip() + '»');
+  ok(!/мир вам/.test(await tv.evaluate(() => window.__kioskState() + JSON.stringify(localStorage))), 'subtitle words are not kept or passed to phones');
+  if (SH) await tv.screenshot({ path: SH + '/voice-subs.png' });
+  await card2.getByText('Зупинити').click();
+  for (let i = 0; i < 30 && await strip(); i++) await tv.waitForTimeout(100);
+  ok(await strip() === '', 'subtitles leave when the microphone stops');
+  await tv.evaluate(() => window.__kioskRemote({ cmd: 'sub', t: 'ще слова' }));
+  await tv.waitForTimeout(7600);
+  ok(await strip() === '', 'subtitles leave by themselves when the phone goes quiet');
+  // prayer, silence and a dark screen: the words never reach it, and the phone is told not to send
+  for (const c of ['prayer', 'dark']) {
+    await tv.evaluate(c => { window.__kioskRemote({ cmd: 'cover', c }); window.__kioskRemote({ cmd: 'sub', t: 'молимось за людину' }); }, c);
+    ok(await strip() === '' && (await tvState()).hush === 1, 'subtitles during the ' + c + ' cover');
+  }
+  await tv.evaluate(() => window.__kioskRemote({ cmd: 'cover', c: 'auto' }));
+  ok(await strip() === '' && !(await tvState()).hush, 'the words of the prayer come back afterwards');
+  for (const [q, what] of [['live=silence', 'silence'], ['live=song&svc=1&svcat=1', 'a service']]) {
+    const x = await b.newPage(); await x.goto('file://' + WWW + '/index.html?nosplash=1&demo=1&' + q); await x.waitForTimeout(1500);
+    if (what === 'a service') { await x.evaluate(() => window.__kioskRemote({ cmd: 'service' })); await x.waitForTimeout(800); await x.evaluate(() => window.__kioskRemote({ cmd: 'svitem', id: 'sv1' })); await x.waitForTimeout(800); }
+    const got = await x.evaluate(() => { window.__kioskRemote({ cmd: 'sub', t: 'тихі слова' }); return [document.getElementById('sub').hidden, JSON.parse(window.__kioskState()).hush]; });
+    ok(got[0] && got[1] === 1, 'subtitles during ' + (what === 'silence' ? 'silence' : 'the prayer of a service') + ': ' + JSON.stringify(got));
+    await x.close();
+  }
+  await ph.locator('.vx-mic').tap();
+  await card2.getByText('Слухаю проповідь').waitFor();
   // the singing: the song's next verse comes when the end of this one is heard
   await tv.evaluate(() => window.__kioskRemote({ cmd: 'song', no: '5' }));
   await ph.waitForTimeout(3000);
