@@ -2271,6 +2271,7 @@
     if (S.pick && Date.now() - S.pick.at < 300000) out.pick = S.pick;
     if (S.sendBooks) { S.sendBooks = false; out.books = BK.books; }
     out.sermon = sermonRef(f);
+    out.subs = 1; // this screen can show subtitles (never their text)
     var an = annAll(f); if (S.screen === "hall" && S.cover === "ann") out.ann = { i: annAt(f).i, rotate: annAuto(), list: an.map(function (x) { return String(x.title).slice(0, 90); }) };
     var hold = S.screen === "song" ? null : S.returnSong || (S.held && Date.now() - S.held.at < 3 * 3600000 ? S.held : null), col = S.screen === "song" ? SONG.col : hold && hold.col;
     if (hold) { var hm = findSong(hold.id) || {}, hso = S.songs.all[hold.id] || {}; out.hold = { no: hm.number != null ? hm.number : null, title: hso.title || hm.title || "Пісня", i: hold.i, n: hold.n || 1 }; }
@@ -2333,9 +2334,33 @@
   function pickWord(l) { keepRef(l); showWord(l); }
   function keepRef(l) { var a = (store.get("refs") || []).filter(function (x) { return x !== l; }); a.unshift(l); store.set("refs", a.slice(0, 8)); }
   function recentSongs() { return (store.get("recent") || []).map(function (id) { var m = findSong(id); return m ? { id: id, number: m.number, title: m.title, tag: "" } : null; }).filter(Boolean); }
+  // KIOSK-SUBS-01: live subtitles, the words a phone remote hears. Only in the strip under the page, so they never lie
+  // over a verse or an alert card; not on songs or while a menu is open. Kept nowhere and left out of kioskState.
+  var subText = "", subT = 0, subTick = 0;
+  function subtitle(t) {
+    subText = String(t || "").slice(-240).replace(/\s+/g, " ").replace(/^ | $/g, "");
+    clearTimeout(subT); clearInterval(subTick);
+    // a quiet or lost phone: the words leave by themselves
+    if (subText) { subT = setTimeout(function () { subtitle(""); }, 7000); subTick = setInterval(subDraw, 500); }
+    subDraw();
+  }
+  function subDraw() {
+    var el = $("sub"); if (!el) return;
+    var on = !!subText && S.screen === "hall" && !S.menu && !S.dock && !S.quick && $("alert").hidden && !(S.live && S.live.kind === "song" && S.live.mode === "live");
+    if (el.hidden === on) el.hidden = !on;
+    if (document.body.classList.contains("subbed") !== on) document.body.classList.toggle("subbed", on);
+    if (!on) { el.removeAttribute("data-t"); return; }
+    if (el.getAttribute("data-t") === subText) return;
+    el.setAttribute("data-t", subText);
+    // the newest words: earlier ones drop off the front until the rest fits the strip
+    var words = subText.split(" "), box = el.firstChild || el.appendChild(document.createElement("span"));
+    box.textContent = subText;
+    while (words.length > 1 && box.offsetHeight > el.clientHeight) { words.shift(); box.textContent = words.join(" "); }
+  }
   function remoteCmd(c) {
     if (!isObj(c)) return;
     wake();
+    if (c.cmd === "sub") { subtitle(c.t); return; }
     if (c.cmd === "next" || c.cmd === "prev") {
       var d = c.cmd === "next" ? 1 : -1;
       if (S.screen === "song") songStep(d);
@@ -3690,6 +3715,7 @@
   }
   if (Q.cover) { S.cover = Q.cover; renderHall(true); }
   if (Q.dock === "1") openDock();
+  if (Q.sub) setTimeout(function () { subtitle("бо так Бог полюбив світ, що дав Сина Свого Однородженого, щоб кожен, хто вірує в Нього, не згинув, але мав життя вічне, і про це ми сьогодні поговоримо докладніше"); clearTimeout(subT); }, Q.sub === "late" ? 3000 : 400);
   if (Q.quick) { quickOpen(Q.quick); clearTimeout(quickT); }
   // the splash leaves as soon as the first screen is drawn with its real fonts (at most 900 ms), not after a fixed wait
   var splashGone = false, hideSplash = function () { if (splashGone) return; splashGone = true; splash.classList.add("gone"); setTimeout(function () { if (splash.parentNode) splash.parentNode.removeChild(splash); }, 700); };

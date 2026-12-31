@@ -262,8 +262,35 @@
     turn.className = 'vx-lang';
     turn.onclick = function () { read.on = !read.on; read.shown = ''; quiet(); };
     card.appendChild(turn);
+    if ((R.state() || {}).subs) {
+      var subs = el('button', 'Субтитри на екрані: ' + (cap.on ? 'так' : 'ні'));
+      subs.className = 'vx-lang';
+      subs.onclick = function () { capture(!cap.on); quiet(); };
+      card.appendChild(subs);
+    }
     card.appendChild(langButton());
   }
+
+  // ------------------------------------------------ live subtitles: off until switched on, each time the mic is
+  var cap = { on: false, prev: '', now: '', sent: '', busy: false, t: null };
+  function capture(on) {
+    if (on === cap.on) return;
+    cap.on = on;
+    clearInterval(cap.t);
+    cap.prev = cap.now = cap.sent = '';
+    if (on) cap.t = setInterval(capSend, 900);
+    else R.api('/api/cmd', { cmd: 'sub', t: '' }).catch(function () {});
+  }
+  // the newest words, at most one message in flight; a silence sends nothing and the screen clears itself
+  function capSend() {
+    var t = (cap.prev + ' ' + cap.now).trim().slice(-200);
+    if (cap.busy || !t || t === cap.sent) return;
+    cap.busy = true;
+    cap.sent = t;
+    R.api('/api/cmd', { cmd: 'sub', t: t }).then(function () { cap.busy = false; }, function () { cap.busy = false; cap.sent = ''; });
+  }
+  // a phrase has ended: it stays in front of the next one for continuity
+  function capPhrase(text) { if (text) { cap.prev = String(text).slice(-200); cap.now = ''; } }
 
   // ------------------------------------------------ following a reading or the singing: the screen turns with the voice
   var read = { on: true };
@@ -307,6 +334,7 @@
   // a phrase has ended: keep its passages and remember the last one for «вірш 17»
   function follow(text) {
     if (!sermon) return;
+    capPhrase(text);
     var found = passages(text || ''), added = false;
     found.forEach(function (r) { added = note(r) || added; });
     if (found.length) sermon.context = found[found.length - 1];
@@ -334,7 +362,7 @@
 
   function live(m) {
     if (m.at <= rec.from) return; // an answer about the phrase just closed
-    if (m.text !== rec.last) { rec.last = m.text; rec.changed = m.at; }
+    if (m.text !== rec.last) { rec.last = m.text; rec.changed = m.at; cap.now = m.text; }
     // a passage is offered while the preacher is still talking, once it has stopped changing
     var seen = {}, added = false;
     passages(m.text).forEach(function (r) {
@@ -402,6 +430,7 @@
       clearInterval(r.watch);
       if (lock) { lock.release(); lock = null; }
       sermon = null;
+      capture(false);
       card.hidden = true;
     } else commandId = ids + 1;
     worker.postMessage({ type: 'end', id: ++ids });

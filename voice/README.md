@@ -13,6 +13,8 @@ Hold and speak = a command. Tap = follow the sermon: the microphone stays on unt
 passage named (`VoiceMatch.findVerses`). A new passage or song reaches the screen only by a touch. While listening,
 a passage or song already on the screen turns by itself when its end (or the next part's start) is heard
 (`VoiceMatch.readingStep`); a press on ‹ › wins and the voice waits. It can be switched off on the card.
+«Субтитри на екрані» (off at every start) sends the words being heard to a strip under the page (`{cmd:'sub'}`); the
+screen keeps them nowhere and drops them after 7 s of silence.
 
 `remote.html` loads `voice/voice.js` only over https (the Android app does not carry `voice/`: its Wi-Fi remote is
 plain http). `publish-web.sh` copies the scripts to Church UA `/ekran/voice/`. The model (37 MB, not committed) is

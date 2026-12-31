@@ -99,6 +99,25 @@ const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 
   await ph.waitForTimeout(3000);
   await hear('на початку бог створив небо та землю');
   await until('Буття 1:1', 'the voice waits after a hand moved the screen');
+  // live subtitles: off until asked, then the words reach the hall screen and leave when the mic stops
+  const strip = () => tv.evaluate(() => { const e = document.getElementById('sub'); return e.hidden ? '' : e.textContent; });
+  await hear('бо так бог полюбив світ');
+  await ph.waitForTimeout(1500);
+  ok(await strip() === '', 'subtitles are off until switched on');
+  await card2.getByText('Субтитри на екрані: ні').click();
+  await hear('дорогі друзі мир вам');
+  for (let i = 0; i < 30 && !/мир вам/.test(await strip()); i++) await tv.waitForTimeout(100);
+  ok(/мир вам/.test(await strip()), 'subtitles on the hall screen: «' + await strip() + '»');
+  ok(!/мир вам/.test(await tv.evaluate(() => window.__kioskState() + JSON.stringify(localStorage))), 'subtitle words are not kept or passed to phones');
+  if (SH) await tv.screenshot({ path: SH + '/voice-subs.png' });
+  await card2.getByText('Зупинити').click();
+  for (let i = 0; i < 30 && await strip(); i++) await tv.waitForTimeout(100);
+  ok(await strip() === '', 'subtitles leave when the microphone stops');
+  await tv.evaluate(() => window.__kioskRemote({ cmd: 'sub', t: 'ще слова' }));
+  await tv.waitForTimeout(7600);
+  ok(await strip() === '', 'subtitles leave by themselves when the phone goes quiet');
+  await ph.locator('.vx-mic').tap();
+  await card2.getByText('Слухаю проповідь').waitFor();
   // the singing: the song's next verse comes when the end of this one is heard
   await tv.evaluate(() => window.__kioskRemote({ cmd: 'song', no: '5' }));
   await ph.waitForTimeout(3000);
