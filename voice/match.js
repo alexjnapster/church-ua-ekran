@@ -1,0 +1,146 @@
+/* Turns recognised Ukrainian speech into a command for the hall screen: a Bible passage, a verse step or a song.
+   Pure functions, no DOM: used by the phone test page and by `node voice/match.test.js`. */
+(function (root) {
+  'use strict';
+  function norm(s) {
+    return String(s).toLowerCase().replace(/[’ʼ'`"«»]/g, '').replace(/ё/g, 'е').replace(/[^0-9a-zа-щъыьэюяєіїґ]+/g, ' ').trim();
+  }
+  // Number words, cardinal and ordinal, by stem: «двадцять третьому» → 23.
+  var ORD = '(ий|а|е|у|ого|ому|ім|ій|им|ої|і)?';
+  var NUMS = [[1, 'один|одна|одне|перш'], [2, 'два|дві|друг'], [3, 'три|трет|треть'], [4, 'чотири|четверт'],
+    [5, 'пять|пят'], [6, 'шість|шост'], [7, 'сім|сьом'], [8, 'вісім|восьм'], [9, 'девять|девят'], [10, 'десять|десят'],
+    [11, 'одинадцять|одинадцят'], [12, 'дванадцять|дванадцят'], [13, 'тринадцять|тринадцят'], [14, 'чотирнадцять|чотирнадцят'],
+    [15, 'пятнадцять|пятнадцят'], [16, 'шістнадцять|шістнадцят'], [17, 'сімнадцять|сімнадцят'], [18, 'вісімнадцять|вісімнадцят'],
+    [19, 'девятнадцять|девятнадцят'], [20, 'двадцять|двадцят'], [30, 'тридцять|тридцят'], [40, 'сорок|сороков'],
+    [50, 'пятдесят|пятдесят'], [60, 'шістдесят|шістдесят'], [70, 'сімдесят|сімдесят'], [80, 'вісімдесят|вісімдесят'],
+    [90, 'девяносто|девяност'], [100, 'сто|сот']].map(function (n) {
+      return [n[0], new RegExp('^(' + n[1] + ')' + ORD + '$')];
+    });
+  var VALUES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+  var RU = ('один|одна|перв(ый|ая|ое|ой|ом|ого) два|две|втор(ой|ая|ое|ом|ого) три|трет(ий|ья|ье|ьем|ьего|ьей) четыре|четверт(ый|ая|ое|ой|ом|ого) ' +
+    'пять|пят(ый|ая|ое|ой|ом|ого) шесть|шест(ой|ая|ое|ом|ого) семь|седьм(ой|ая|ое|ом|ого) восемь|восьм(ой|ая|ое|ом|ого) ' +
+    'девять|девят(ый|ая|ое|ой|ом|ого) десять|десят(ый|ая|ое|ой|ом|ого)').split(' ');
+  ['одиннадцат', 'двенадцат', 'тринадцат', 'четырнадцат', 'пятнадцат', 'шестнадцат', 'семнадцат', 'восемнадцат', 'девятнадцат', 'двадцат', 'тридцат']
+    .forEach(function (stem) { RU.push(stem + '(ь|ый|ая|ое|ой|ом|ого)'); });
+  RU = RU.concat(['сорок|сороков(ой|ая|ое|ом|ого)', 'пятьдесят|пятидесят(ый|ая|ое|ом|ого)', 'шестьдесят|шестидесят(ый|ая|ое|ом|ого)',
+    'семьдесят|семидесят(ый|ая|ое|ом|ого)', 'восемьдесят|восьмидесят(ый|ая|ое|ом|ого)', 'девяносто|девяност(ый|ая|ое|ом|ого)', 'сто|сот(ый|ая|ое|ом|ого)']);
+  var EN = ('one|first two|second three|third four|fourth five|fifth six|sixth seven|seventh eight|eighth nine|ninth ten|tenth eleven|eleventh ' +
+    'twelve|twelfth thirteen|thirteenth fourteen|fourteenth fifteen|fifteenth sixteen|sixteenth seventeen|seventeenth eighteen|eighteenth ' +
+    'nineteen|nineteenth twenty|twentieth thirty|thirtieth forty|fortieth fifty|fiftieth sixty|sixtieth seventy|seventieth eighty|eightieth ' +
+    'ninety|ninetieth hundred|hundredth').split(' ');
+  [RU, EN].forEach(function (list) {
+    list.forEach(function (words, i) { NUMS.push([VALUES[i], new RegExp('^(' + words + ')$')]); });
+  });
+  function wordNum(w) {
+    if (/^\d+$/.test(w)) return +w;
+    for (var i = 0; i < NUMS.length; i++) if (NUMS[i][1].test(w)) return NUMS[i][0];
+    return null;
+  }
+  // Tokens with number words joined: «сто двадцять три» → 123, «три шістнадцять» stays 3, 16.
+  function tokens(text) {
+    var out = [], ws = norm(text).split(' ').filter(Boolean), open = 0; // open: the largest part still addable
+    ws.forEach(function (w) {
+      var t3 = /^т(\d+)$/.exec(w); // «три шістнадцять» heard as «Т16»
+      if (t3) { out.push(3, +t3[1]); open = 0; return; }
+      var n = wordNum(w);
+      if (n === null) { out.push(w); open = 0; return; }
+      if (w === 'hundred' && typeof out[out.length - 1] === 'number' && out[out.length - 1] < 10) { out[out.length - 1] *= 100; open = 100; return; }
+      if (open && n < open && !/^\d+$/.test(w)) out[out.length - 1] += n;
+      else out.push(n);
+      open = /^\d+$/.test(w) ? 0 : n >= 100 ? 100 : n >= 20 && n % 10 === 0 ? 10 : 0;
+    });
+    return out;
+  }
+  function distance(a, b) {
+    var prev = [], cur, i, j;
+    for (j = 0; j <= b.length; j++) prev[j] = j;
+    for (i = 1; i <= a.length; i++) {
+      cur = [i];
+      for (j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+  function like(a, b) { return 1 - distance(a, b) / Math.max(a.length, b.length, 1); }
+
+  var FILLER = /^(chapter|verses?|the|book|of|gospel|epistle|letter|to|and|from|глав[аеуы]|стих[а-я]*|от|по|открой(те)?|читаем|послание|книга|евангелие|розділ\w*|глав[аиіу]|вірш[а-я]*|з|із|по|та|і|й|відкрий(те)?|читаємо|прочитаємо|послання|книг[аиу]|пророка|апостола|святого|євангелі[єяї]|від|до)$/;
+  // Book whose name ends right before the first chapter number; a number before the name is its ordinal (1 Коринтян).
+  function findBook(toks, B) {
+    var best = null;
+    for (var i = 0; i < toks.length; i++) {
+      var ord = null, j = i;
+      if (typeof toks[j] === 'number' && toks[j] <= 3) { ord = toks[j]; j++; }
+      var name = '';
+      for (var k = j; k < toks.length && k < j + 5; k++) {
+        if (typeof toks[k] === 'number') break;
+        if (!FILLER.test(toks[k]) || /^пісн/.test(toks[k])) name += toks[k];
+        if (!name) continue;
+        var key = (ord || '') + name.replace(/ам$/, ''); // «Римлянам», «Галатам»
+        for (var alias in B.names) {
+          if (/^\d/.test(alias) !== !!ord) continue;
+          // Short names must match exactly, longer ones may carry one recognition mistake or two.
+          var s = key === alias || (ord || '') + name === alias ? 1 : (name.length >= 5 ? like(key, alias) : 0);
+          var score = s + name.length / 1000;
+          if (s >= 0.8 && (!best || score > best.score)) best = { score: score, code: B.names[alias], end: k + 1 };
+        }
+      }
+    }
+    return best;
+  }
+
+  function parseVerse(text, B, counts) {
+    var toks = tokens(text), book = findBook(toks, B);
+    if (!book) return null;
+    var nums = toks.slice(book.end).filter(function (t) { return typeof t === 'number'; });
+    var info = B.books.filter(function (b) { return b[0] === book.code; })[0];
+    if (info[2] === 1 && nums.length === 1) nums.unshift(1);
+    var ch = nums[0], v = nums[1] || null, to = nums[2] > v ? nums[2] : null;
+    if (!ch || ch > info[2]) return null;
+    var max = counts && counts[book.code] && counts[book.code][ch - 1];
+    if (v && max && v > max) return null;
+    return { type: 'verse', book: book.code, chapter: ch, verse: v, to: to,
+      label: info[1] + ' ' + ch + (v ? ':' + v + (to ? '–' + to : '') : '') };
+  }
+
+  function parseStep(text) {
+    var t = norm(text);
+    if (/^(наступний|наступна|далі|дальше|следующий|следующая|дальше|next)( вірш| куплет| слайд| стих| verse| slide)?$/.test(t)) return { type: 'next' };
+    if (/^(попередній|попередня|назад|предыдущий|предыдущая|previous|back)( вірш| куплет| слайд| стих| verse| slide)?$/.test(t)) return { type: 'prev' };
+    return null;
+  }
+
+  // songs: [{id, n, title, first}]. Matches the title or the first line, or «пісня номер 25».
+  function findSongs(text, songs) {
+    var toks = tokens(text), asked = false;
+    while (toks.length && /^(пісн[яюі]|псалом|номер|співаємо|заспіваємо|відкрий(те)?|песн[яюи]|поем|споем|song|hymn|number|sing)$/.test(toks[0])) { toks.shift(); asked = true; }
+    if (asked && toks.length === 1 && typeof toks[0] === 'number') {
+      return songs.filter(function (s) { return +s.n === toks[0]; }).map(function (s) { return { song: s, score: 1 }; });
+    }
+    var said = toks.join(' ');
+    if (said.length < 4) return [];
+    var words = said.split(' ').length;
+    return songs.map(function (s) {
+      var score = Math.max.apply(null, [s.title, s.first].filter(Boolean).map(function (line) {
+        var all = norm(line).split(' ');
+        // People say the start of the line, so compare with the same number of words (±1).
+        return Math.max.apply(null, [-1, 0, 1].map(function (d) {
+          var part = all.slice(0, Math.max(1, words + d)).join(' ');
+          return like(said, part) - (part.length < all.join(' ').length ? 0.02 : 0);
+        }));
+      }).concat(0));
+      return { song: s, score: score };
+    }).filter(function (r) { return r.score >= 0.6; }).sort(function (a, b) { return b.score - a.score; }).slice(0, 3);
+  }
+
+  function parse(text, data) {
+    var step = parseStep(text);
+    if (step) return step;
+    var verse = parseVerse(text, data.books, data.counts);
+    if (verse) return verse;
+    var found = findSongs(text, data.songs || []);
+    return found.length ? { type: 'song', matches: found } : null;
+  }
+
+  var api = { parse: parse, tokens: tokens, parseVerse: parseVerse, findSongs: findSongs };
+  if (typeof module === 'object') module.exports = api; else root.VoiceMatch = api;
+})(this);

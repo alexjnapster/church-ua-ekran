@@ -1,0 +1,68 @@
+// The microphone button on the phone remote, in a browser with a stand-in TV: node voice/remote-voice-check.js
+// Needs voice/model/ (see README.md) and playwright.
+const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert');
+const root = path.join(__dirname, '..');
+const sent = [];
+const state = { church: 'Церква', role: 'hall', time: '10:00', title: 'Зал', covers: [], cover: 'auto', trs: [] };
+const list = { id: 'b', title: 'Збірник', songs: [['s1', 25, 'Знов схиляюсь і молюсь'], ['s2', 58, 'Боже, я молю за Україну']] };
+const server = http.createServer((q, res) => {
+  const url = q.url.split('?')[0];
+  if (url.startsWith('/api/')) {
+    let body = '';
+    q.on('data', d => body += d);
+    q.on('end', () => {
+      const c = body ? JSON.parse(body) : null;
+      if (c) sent.push(c);
+      const extra = c && c.cmd === 'lists' ? { lists: [['b', 'Збірник']] } : c && c.cmd === 'list' ? { list } : {};
+      res.writeHead(url === '/api/shot' ? 404 : 200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ...state, ...extra }));
+    });
+    return;
+  }
+  const f = url.startsWith('/voice/') ? path.join(root, url) : url === '/voice/../books.js' ? null : path.join(root, 'assets/www', url === '/' ? 'remote.html' : url);
+  if (!f || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+  const type = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.wasm': 'application/wasm' }[path.extname(f)];
+  res.writeHead(200, { 'content-type': type || 'application/octet-stream' });
+  fs.createReadStream(f).pipe(res);
+});
+server.listen(0, async () => {
+  const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, permissions: ['microphone'] });
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto(`http://localhost:${server.address().port}/?k=123456`);
+  await page.locator('.vx-mic').waitFor();
+  const card = page.locator('.vx-card');
+  await page.locator('.vx-mic').click(); // first press loads the model
+  await card.getByText('Готово').waitFor({ timeout: 60000 });
+  const say = async (text, expect) => {
+    sent.length = 0;
+    await page.evaluate(t => window.__voice.heard(t), text);
+    await card.locator('b', { hasText: expect }).waitFor();
+  };
+  const show = async () => { await card.locator('button.pri').click(); await page.waitForTimeout(300); return sent.filter(c => !/^lists?$/.test(c.cmd)); };
+  await say('Івана 3.16.', 'Івана 3:16');
+  assert.deepStrictEqual(sent.filter(c => c.cmd === 'scripture'), [], 'nothing reaches the screen before the tap');
+  assert.deepStrictEqual(await show(), [{ cmd: 'scripture', ref: 'Івана 3:16' }]);
+  await say('Боже, я молю за Україну!', '№ 58');
+  if (process.argv[2]) await page.screenshot({ path: process.argv[2] });
+  assert.deepStrictEqual(await show(), [{ cmd: 'song', id: 's2' }]);
+  await say('Пісня номер 25.', '№ 25');
+  await say('Наступний вірш.', 'Далі');
+  assert.deepStrictEqual(await show(), [{ cmd: 'next' }]);
+  // hold and release with the fake microphone: the whole capture path runs, and nothing is sent by itself
+  sent.length = 0;
+  const box = await page.locator('.vx-mic').boundingBox();
+  await page.mouse.move(box.x + 30, box.y + 30);
+  await page.mouse.down();
+  await page.waitForTimeout(1500);
+  assert.ok(await page.locator('.vx-mic.on').count(), 'listening while held');
+  await page.mouse.up();
+  await page.waitForTimeout(1500);
+  assert.strictEqual(await page.locator('.vx-mic.on').count(), 0, 'stops on release');
+  assert.deepStrictEqual(sent.filter(c => !/^lists?$/.test(c.cmd)), []);
+  assert.deepStrictEqual(errors, []);
+  console.log('remote voice check: ok');
+  await browser.close();
+  server.close();
+});

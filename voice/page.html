@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Голосовий пульт: проба</title>
+<meta name="claude:search" content="A phone test page for voice control of church hall screens. Speak a Bible reference or a song title in Ukrainian and it suggests the passage or song. Speech is recognised on the device.">
+<style>
+:root{--bg:#f7f6f3;--card:#fff;--text:#1d1c19;--muted:#6d6b64;--line:#e3e1da;--accent:#1f5fbf;--live:#b8392b;--ok:#2d7a46}
+@media (prefers-color-scheme:dark){:root{--bg:#141413;--card:#1f1e1c;--text:#eeede8;--muted:#a19f97;--line:#31302c;--accent:#6ea0ee;--live:#e2685a;--ok:#64bd80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:560px;margin:0 auto;padding:20px 16px 64px}
+h1{font-size:20px;margin:0 0 4px}
+.muted{color:var(--muted);font-size:14px}
+button,label.btn{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 16px;cursor:pointer}
+button:disabled{opacity:.5}
+#mic{display:block;width:100%;margin:16px 0 8px;padding:20px;font-size:19px;font-weight:600;background:var(--accent);border-color:var(--accent);color:#fff}
+#mic.on{background:var(--live);border-color:var(--live)}
+#status{min-height:22px}
+#heard{margin:12px 0;min-height:48px;font-size:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:10px 0}
+.card b{display:block;font-size:24px;line-height:1.25}
+.card .row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.card .row button{flex:1}
+.card.ok{border-color:var(--ok)} .card.no{opacity:.55}
+progress{width:100%}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin-top:20px}
+input[type=file]{display:none}
+#langs{margin-top:14px}#langs button{flex:1;padding:9px}#langs .sel{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+textarea{width:100%;height:160px;margin-top:8px;font:13px/1.4 ui-monospace,monospace;background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px}
+a{color:var(--accent)}
+</style>
+</head>
+<body>
+<main>
+<h1>Голосовий пульт: проба</h1>
+<div class="muted">Скажіть місце з Біблії («Івана три шістнадцять»), назву чи перший рядок пісні, «пісня номер 25» або «наступний вірш». Звук нікуди не надсилається, а на екран залу ця сторінка ще нічого не показує.</div>
+<div class="bar" id="langs"><button data-l="uk" class="sel">Українська</button><button data-l="ru">Русский</button><button data-l="en">English</button></div>
+<button id="mic" disabled>Завантаження…</button>
+<div id="status" class="muted"></div>
+<progress id="dl" value="0" max="1"></progress>
+<div id="heard" class="muted"></div>
+<div id="list"></div>
+<div class="bar">
+  <label class="btn">Обрати аудіозапис<input id="file" type="file" accept="audio/*,video/*"></label>
+  <button id="report">Звіт для Claude</button>
+</div>
+<textarea id="out" hidden readonly></textarea>
+<p class="muted">Розпізнавання: <a href="https://github.com/dkaraush/tinyasr">tinyasr</a> (GPL-3.0-or-later).</p>
+</main>
+<script src="books.js"></script>
+<script src="books-more.js"></script>
+<script src="match.js"></script>
+<script id="worker" type="text/plain">
+let x, M = 0, S = 0;
+const mem = () => new Uint8Array(x.memory.buffer);
+const str = p => { if (!p) return ''; const m = mem(); let e = p; while (m[e]) e++; return new TextDecoder().decode(m.slice(p, e)); };
+const put = b => { const p = x.tinyasr_alloc(b.length); mem().set(b, p); return [p, b.length]; };
+let words = [], open = [], lang = 'uk';
+function take(r) {
+  for (const e of JSON.parse(str(r) || '[]')) {
+    if (e.type === 'commit') { words.push(...e.words); open = []; }
+    else if (e.type === 'replace') { words = e.words; open = []; }
+    else if (e.type === 'partial') open = e.open.concat(e.tail);
+  }
+  return words.concat(open).map(w => w.text).join(' ');
+}
+function start() {
+  const l = put(new TextEncoder().encode(lang + '\0')), err = x.tinyasr_alloc(512);
+  S = x.tinyasr_session_new(M, l[0], x.tinyasr_clock(), 1, 0, err, 512);
+  if (!S) throw new Error(str(err));
+  x.tinyasr_dealloc(l[0], l[1]); x.tinyasr_dealloc(err, 512); words = []; open = [];
+}
+function push(a) {
+  const p = x.tinyasr_alloc(a.length * 4);
+  new Float32Array(x.memory.buffer, p, a.length).set(a);
+  const t = take(x.tinyasr_session_push(S, p, a.length));
+  x.tinyasr_dealloc(p, a.length * 4); return t;
+}
+function finish() {
+  if (!S) return '';
+  const t = take(x.tinyasr_session_finish(S)); x.tinyasr_session_free(S); S = 0; return t;
+}
+onmessage = async ev => {
+  const m = ev.data;
+  try {
+    if (m.type === 'init') {
+      const wasm = WebAssembly.validate(m.relaxed) ? m.relaxed : m.plain;
+      x = (await WebAssembly.instantiate(wasm, { env: { now: () => performance.now() / 1000 } })).instance.exports;
+      const a = put(new Uint8Array(m.model)), v = put(new Uint8Array(m.vad)), err = x.tinyasr_alloc(512);
+      M = x.tinyasr_load(a[0], a[1], v[0], v[1], err, 512);
+      if (!M) throw new Error(str(err));
+      x.tinyasr_dealloc(a[0], a[1]); x.tinyasr_dealloc(v[0], v[1]); x.tinyasr_dealloc(err, 512);
+      postMessage({ type: 'ready' });
+    } else if (m.type === 'lang') {
+      finish(); lang = m.lang;
+    } else if (m.type === 'audio') {
+      if (!S) start();
+      postMessage({ type: 'text', text: push(m.pcm), at: m.at });
+    } else if (m.type === 'end') {
+      const text = finish();
+      postMessage({ type: 'phrase', text, id: m.id });
+    }
+  } catch (e) { postMessage({ type: 'error', text: String(e && e.message || e) }); }
+};
+</script>
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const log = [];
+  let songs = [], worker, ctx, stream, node, listening = false, last = '', changed = 0;
+
+  async function file(name, size, onBytes) {
+    const r = await fetch(name);
+    if (!r.ok) throw new Error(name + ': ' + r.status);
+    const rd = r.body.getReader(), parts = [];
+    let got = 0;
+    for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; onBytes(value.length); }
+    return new Blob(parts).arrayBuffer();
+  }
+  // model.bin and vad.bin are gzip files; a server may already have unpacked them.
+  async function unzip(buf) {
+    const b = new Uint8Array(buf, 0, 2);
+    if (b[0] !== 0x1f || b[1] !== 0x8b) return buf;
+    return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  }
+  async function boot() {
+    const total = 37e6; let got = 0;
+    const tick = n => { got += n; $('dl').value = got / total; $('status').textContent = 'Завантажую модель: ' + Math.round(got / 1e6) + ' МБ із 37 (лише під час відкриття)'; };
+    const [plain, relaxed, model, vad, list] = await Promise.all([
+      file('tinyasr.wasm', 0, tick), file('tinyasr-relaxed.wasm', 0, tick),
+      file('model.bin', 0, tick).then(unzip), file('vad.bin', 0, tick).then(unzip), fetch('songs.json').then(r => r.json())]);
+    songs = list;
+    worker = new Worker(URL.createObjectURL(new Blob([$('worker').textContent], { type: 'text/javascript' })));
+    worker.onmessage = onWorker;
+    $('status').textContent = 'Готую модель…';
+    worker.postMessage({ type: 'init', plain, relaxed, model, vad }, [plain, relaxed, model, vad]);
+  }
+  function onWorker(ev) {
+    const m = ev.data;
+    if (m.type === 'ready') { $('dl').hidden = true; $('mic').disabled = false; $('mic').textContent = 'Слухати'; $('status').textContent = 'Готово.'; }
+    else if (m.type === 'text') {
+      if (!listening) return;
+      if (m.text !== last) { last = m.text; changed = m.at; $('heard').textContent = m.text; }
+      // A phrase ends when the words stop changing.
+      else if (last && m.at - changed > 1.3) endPhrase();
+    } else if (m.type === 'phrase') suggest(m.text, m.id);
+    else if (m.type === 'error') { $('status').textContent = 'Помилка: ' + m.text; }
+  }
+  let ids = 0; const sent = {};
+  function endPhrase() {
+    sent[++ids] = performance.now(); last = '';
+    worker.postMessage({ type: 'end', id: ids });
+  }
+  function suggest(text, id) {
+    text = text.trim();
+    if (!text) return;
+    $('heard').textContent = '';
+    const r = VoiceMatch.parse(text, { books: window.BOOKS_UA, counts: window.BIBLE_COUNTS, songs });
+    const name = s => (s.n ? '№ ' + s.n + ' · ' : '') + s.title;
+    const what = !r ? null : r.type === 'verse' ? r.label : r.type === 'next' ? 'Наступний вірш' : r.type === 'prev' ? 'Попередній вірш' : name(r.matches[0].song);
+    const entry = { heard: text, got: what, ok: null, wait: Math.round(performance.now() - (sent[id] || performance.now())) };
+    log.push(entry);
+    const card = document.createElement('div'); card.className = 'card';
+    const b = document.createElement('b'); b.textContent = what || 'Не впізнав';
+    const h = document.createElement('div'); h.className = 'muted'; h.textContent = 'Почув: ' + text;
+    const row = document.createElement('div'); row.className = 'row';
+    const btn = (label, fn) => { const e = document.createElement('button'); e.textContent = label; e.onclick = fn; row.append(e); };
+    const mark = ok => { entry.ok = ok; card.className = 'card ' + (ok ? 'ok' : 'no'); };
+    btn('Правильно', () => mark(true)); btn('Не те', () => mark(false));
+    if (r && r.type === 'song') r.matches.slice(1).forEach(m => btn(name(m.song), () => { b.textContent = name(m.song); entry.got = b.textContent; }));
+    card.append(b, h, row); $('list').prepend(card);
+  }
+
+  // Microphone or file, resampled to 16 kHz and sent in 0.25 s pieces.
+  let pend = [], pendN = 0, clock = 0;
+  function feed(input, rate) {
+    const step = rate / 16000, out = new Float32Array(Math.floor(input.length / step));
+    for (let i = 0; i < out.length; i++) {
+      const a = Math.floor(i * step), z = Math.max(a + 1, Math.floor((i + 1) * step));
+      let s = 0; for (let j = a; j < z; j++) s += input[j] || 0;
+      out[i] = s / (z - a);
+    }
+    pend.push(out); pendN += out.length;
+    if (pendN >= 4000) {
+      const pcm = new Float32Array(pendN); let o = 0; for (const c of pend) { pcm.set(c, o); o += c.length; }
+      clock += pendN / 16000; pend = []; pendN = 0;
+      worker.postMessage({ type: 'audio', pcm, at: clock }, [pcm.buffer]);
+    }
+  }
+  function stop() {
+    listening = false; $('mic').textContent = 'Слухати'; $('mic').classList.remove('on');
+    if (node) node.disconnect(); if (stream) stream.getTracks().forEach(t => t.stop()); if (ctx) ctx.close();
+    node = stream = ctx = null; endPhrase(); $('status').textContent = 'Зупинено.';
+  }
+  $('mic').onclick = async () => {
+    if (listening) return stop();
+    try {
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const src = ctx.createMediaStreamSource(stream);
+      node = ctx.createScriptProcessor(4096, 1, 1);
+      node.onaudioprocess = e => { if (listening) feed(e.inputBuffer.getChannelData(0), ctx.sampleRate); };
+      src.connect(node); node.connect(ctx.destination); await ctx.resume();
+      listening = true; last = ''; pend = []; pendN = 0;
+      $('mic').textContent = 'Зупинити'; $('mic').classList.add('on'); $('status').textContent = 'Слухаю…';
+    } catch (e) {
+      if (ctx) ctx.close(); ctx = null;
+      $('status').textContent = 'Мікрофон тут недоступний (' + e.name + '). Відкрийте сторінку в Safari чи Chrome або запишіть голос і натисніть «Обрати аудіозапис».';
+    }
+  };
+  for (const b of $('langs').children) b.onclick = () => {
+    for (const o of $('langs').children) o.classList.toggle('sel', o === b);
+    last = ''; $('heard').textContent = '';
+    if (worker) worker.postMessage({ type: 'lang', lang: b.dataset.l });
+  };
+  $('file').onchange = async () => {
+    const f = $('file').files[0];
+    if (!f || !worker) return;
+    if (listening) stop();
+    try {
+      const c = new (window.AudioContext || window.webkitAudioContext)(), a = await c.decodeAudioData(await f.arrayBuffer());
+      c.close(); $('status').textContent = 'Слухаю запис…';
+      const data = a.getChannelData(0), n = Math.floor(a.sampleRate / 4);
+      listening = true; last = ''; pend = []; pendN = 0;
+      for (let o = 0; o < data.length + a.sampleRate * 2; o += n) {
+        const piece = new Float32Array(n); piece.set(data.subarray(Math.min(o, data.length), Math.min(o + n, data.length)));
+        feed(piece, a.sampleRate);
+      }
+      // Ends the last phrase once every piece has been heard.
+      endPhrase(); listening = false; $('status').textContent = 'Запис прослухано.';
+      $('file').value = '';
+    } catch (e) { $('status').textContent = 'Не вдалося прочитати запис: ' + e.message; }
+  };
+  $('report').onclick = () => {
+    const text = log.map(e => (e.ok === true ? '+' : e.ok === false ? '-' : '?') + ' | ' + e.heard + ' → ' + (e.got || '—') + ' | ' + e.wait + ' ms').join('\n') + '\n' + navigator.userAgent;
+    $('out').hidden = false; $('out').value = text; $('out').select();
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => $('status').textContent = 'Звіт скопійовано: вставте його в чат.', () => {});
+  };
+  boot().catch(e => { $('status').textContent = 'Не вдалося завантажити: ' + e.message; });
+})();
+</script>
+</body>
+</html>

@@ -56,3 +56,10 @@ or the internet is gone; network first, so a release is used at once. Checked by
 Bump `AndroidManifest.xml`, `bash build.sh`, then in the Church UA repo: the APK in `public/kiosk/`, `public/kiosk/manifest.json`
 (code, version, url, sha256), the `/kiosk/download` line in `public/_redirects`, `KIOSK_LATEST_CODE/VERSION` in
 `src/lib/screens/kiosk-app.ts`, and `tools/publish-web.sh`. Android and MSX always release together with one version.
+
+## Licence
+
+GPL-3.0-or-later (`LICENSE`). Voice control (`voice/`) uses [tinyasr](https://github.com/dkaraush/tinyasr)
+(code and speech models, GPL-3.0-or-later; voice activity detection: Silero VAD, MIT). Included third-party files
+keep their own licences: `assets/www/qrcode.js` (MIT, Kazuhiko Arase), the Lora and Manrope fonts (SIL OFL).
+This covers the screen app and its phone remote, not the Church UA service they connect to.
