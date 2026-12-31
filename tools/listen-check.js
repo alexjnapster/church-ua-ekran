@@ -32,7 +32,7 @@ let voiceOn = false;
   const text = p => p.evaluate(() => document.body.innerText);
   const wait = async (f, m, p, n = 40) => { for (let i = 0; i < n; i++) { if (await f()) return true; if (p) await tick(p, 1); else await new Promise(z => setTimeout(z, 50)); } fail.push(m); return false; };
   const press = async (tv, k) => { await tv.keyboard.press(k); await tick(tv, 1); };
-  const label = async tv => { for (let i = 0; i < 3 && !(await tv.evaluate(() => window.__S.dock)); i++) await press(tv, 'ArrowDown'); return tv.evaluate(() => { const b = document.getElementById('dk-mic'); return b ? b.innerText.trim() : 'none'; }); };
+  const label = async tv => { for (let i = 0; i < 3 && !(await tv.evaluate(() => window.__S.dock)); i++) await press(tv, 'ArrowDown'); return tv.evaluate(() => { const b = document.getElementById('dk-mic'); return b ? b.innerText.trim() + (b.classList.contains('on') ? ' *' : '') : 'none'; }); };
   const listen = async tv => { for (let i = 0; i < 3 && !(await tv.evaluate(() => window.__S.dock)); i++) await press(tv, 'ArrowDown'); // the first press may only close the tips
     for (let i = 0; i < 3; i++) await press(tv, 'ArrowLeft'); await press(tv, 'Enter'); };
   const phone = async (url) => { const p = await (await b.newContext({ viewport: { width: 390, height: 844 } })).newPage(); p.on('pageerror', e => fail.push('phone: ' + e.message)); await p.routeWebSocket(/realtime\/v1\/websocket/, wsRoom); await p.goto(url); return p; };
@@ -49,7 +49,7 @@ let voiceOn = false;
     ok(JSON.stringify(await say(ph, { on: 0 })) === '{}', w + 'a word about the microphone brings the whole state'); ok(st.mics === 1, w + 'the phone does not know that this screen has the button'); await say(ph, { on: 0, wait: 1 }); await tick(tv, 1); ok(/Натисніть на ньому/.test(await text(tv)), w + 'the TV does not say to press on the phone');
     await say(ph, { on: 1 }); await tick(tv, 1); ok(await tv.evaluate(() => window.__S.screen) === 'hall', w + 'the TV stays on the code while the phone listens');
     ok(!JSON.parse(await tv.evaluate(() => window.__kioskState())).mic, w + 'the ask stays after the phone began');
-    ok(await label(tv) === 'Слухає', w + 'the menu does not say that it listens');
+    ok(await label(tv) === 'Слухати *', w + 'the menu does not say that it listens');
     await listen(tv); st = JSON.parse(await tv.evaluate(() => window.__kioskState())); ok(st.mic && st.mic.on === 0 && st.mic.to === 'phone-one', w + 'the press does not stop the phone: ' + JSON.stringify(st.mic));
     await say(ph, { on: 0 }); await tick(tv, 1); ok(await label(tv) === 'Слухати', w + 'the menu still says that it listens'); await press(tv, 'Escape');
     await listen(tv); const a2 = JSON.parse(await tv.evaluate(() => window.__kioskState())).mic; ok(a2 && a2.on === 1 && a2.to === 'phone-one' && a2.ask > st.mic.ask, w + 'the press does not start the phone: ' + JSON.stringify(a2)); ok(await tv.evaluate(() => window.__S.screen) === 'hall', w + 'the code shows although a phone is there');
@@ -81,7 +81,7 @@ let voiceOn = false;
     const card = () => ph.evaluate(() => { const c = document.querySelector('.vx-card'); return c && !c.hidden ? c.innerText : ''; }), until = async (f, m) => { for (let i = 0; i < 60; i++) { if (await f()) return; await tick(tv, 1); await ph.waitForTimeout(180); } fail.push(w + m + ' | phone: ' + JSON.stringify(await card())); };
     const lab = async () => { const t = await label(tv); await press(tv, 'Escape'); return t; };
     if (!free) { await until(async () => /Телевізор просить слухати/.test(await card()), 'the phone does not ask for a tap'); await until(async () => /Натисніть на ньому/.test(await text(tv)), 'the TV does not say that the phone waits'); await ph.click('.vx-card button.pri'); }
-    await until(async () => await tv.evaluate(() => window.__S.screen) === 'hall', 'listening does not start'); ok(await lab() === 'Слухає', w + 'the menu does not say that it listens');
+    await until(async () => await tv.evaluate(() => window.__S.screen) === 'hall', 'listening does not start'); ok(await lab() === 'Слухати *', w + 'the menu does not say that it listens');
     await listen(tv); await until(async () => await lab() === 'Слухати', 'listening does not stop');
     await cx.close(); await tv.context().close();
   }
