@@ -330,17 +330,17 @@
       if (isObj(b) && b.status === "active") {
         // live answers come every few seconds: the first one after an outage brings the feed back at once
         if ((S.netFails || S.failures || S.offline) && !S.feedKick) { S.feedKick = true; later("feed", function () { S.feedKick = false; pollFeed(); }, 800); }
-        if (b.unchanged === true) { S.liveAt = Date.now(); }
+        if (b.unchanged === true) { S.liveAt = Date.now(); S.liveLost = false; }
         else {
           var lv = b.live ? parseLive(b.live) : null;
           var before = JSON.stringify(S.live);
-          S.live = lv; S.liveRev = lv ? lv.rev : null; S.liveAt = Date.now();
+          S.live = lv; S.liveRev = lv ? lv.rev : null; S.liveAt = Date.now(); S.liveLost = false;
           store.set("live", { token: S.token, live: lv, at: S.liveAt });
-          if (JSON.stringify(lv) !== before) { renderHall(true); if (S.phoneAt && Date.now() - S.phoneAt < 15000 || S.screen === "order") svLoad(0); }
+          if (JSON.stringify(lv) !== before) { S.liveCh = Date.now(); renderHall(true); if (S.phoneAt && Date.now() - S.phoneAt < 15000 || S.screen === "order") svLoad(0); }
         }
         next = S.live ? LIVE_FAST_MS : liveIdleMs();
       } else if (r.net && S.live && Date.now() - S.liveAt > LIVE_STALE_MS) {
-        S.live = null; S.liveRev = null; renderHall(true);
+        S.live = null; S.liveRev = null; S.liveLost = true; renderHall(true);
         next = 10000;
       }
       S.liveNext = Date.now() + next; later("live", pollLive, next);
@@ -358,7 +358,7 @@
     if (!isObj(v) || typeof v.rev !== "string") return null;
     if (["song", "scripture", "silence", "slide", "poll", "other"].indexOf(v.kind) < 0) return null;
     return {
-      rev: v.rev, kind: v.kind, mode: v.mode === "blackout" || v.mode === "logo" ? v.mode : "live",
+      rev: v.rev, kind: v.kind, item_kind: typeof v.item_kind === "string" ? v.item_kind.slice(0, 20) : null, mode: v.mode === "blackout" || v.mode === "logo" ? v.mode : "live",
       title: typeof v.title === "string" ? v.title.slice(0, 200) : null,
       reference: typeof v.reference === "string" ? v.reference.slice(0, 100) : null,
       lyrics: typeof v.lyrics === "string" ? v.lyrics.slice(0, 8000) : null,
@@ -2339,8 +2339,12 @@
   // KIOSK-SUBS-01: live subtitles, the words a phone remote hears. Only in the strip under the page, so they never lie
   // over a verse or an alert card; not on songs or while a menu is open. Kept nowhere and left out of kioskState.
   // Never during prayer or silence, or while the page is dark: people pray aloud about others.
+  // Church UA leads the service and calls the item on now only «other», or a poll drawn over it. Words show only when it says which one (item_kind, or the service
+  // list read after that item began) and it is one where nobody prays aloud; «Інше», the Supper and a lost connection count as a prayer.
   function subHush() {
     var f = S.feed, l = S.live, v = svLed(), it = v && v.items[v.place.index];
+    if (l && (l.item_kind || (l.kind !== "song" && l.kind !== "scripture"))) { var k = l.item_kind || (it && SV.got > (S.liveCh || 0) ? it.kind : ""); if (!/^(sermon|announcement|presentation)$/.test(k)) return true; }
+    if (!S.demo && (S.liveLost || (l && Date.now() - S.liveAt > 20000))) return true;
     return !!(S.cover === "prayer" || S.cover === "dark" || S.dimOn || (f && f.screen && f.screen.black) || (l && (l.kind === "silence" || l.mode === "blackout" || l.mode === "logo")) || (it && it.kind === "prayer"));
   }
   var subText = "", subT = 0, subTick = 0;
@@ -3059,7 +3063,7 @@
   function svTake(r) {
     SV.at = Date.now(); if (r.status !== 200) return null;
     var b = parse(r); if (!isObj(b) || !b.ok) return null;
-    var was = JSON.stringify(SV.data); SV.data = b;
+    var was = JSON.stringify(SV.data); SV.data = b; SV.got = SV.at;
     if (subText) subDraw();
     if (S.screen === "order" && JSON.stringify(b) !== was) render();
     return b;
