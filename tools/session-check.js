@@ -8,8 +8,9 @@ const T = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html; c
   const srv = http.createServer((q, r) => { const f = path.join(WWW, new URL(q.url, 'http://x').pathname.replace(/^\/ekran\//, '')); if (!fs.existsSync(f)) { r.statusCode = 404; return r.end(); } r.setHeader('content-type', T[path.extname(f)] || 'application/octet-stream'); r.end(fs.readFileSync(f)); });
   await new Promise(z => srv.listen(0, z)); const B = 'http://localhost:' + srv.address().port + '/ekran/';
   const b = await chromium.launch(), fail = [], ok = (c, m) => { if (!c) fail.push(m); }, rooms = {};
-  let sessions, signal, down, feeds, resets = 0;
-  const wsRoom = ws => { let room; ws.onMessage(t => { const m = JSON.parse(t); if (m.event === 'phx_join') { room = m.topic; (rooms[room] = rooms[room] || new Set()).add(ws); }
+  let sessions, signal, down, feeds, resets = 0, sent = '';
+  const CAP = 'cap-key-0123456789abcdef', caps = p => p.evaluate(() => [window.__remote.captions, sessionStorage.getItem('cuk.cap')].join('|'));
+  const wsRoom = ws => { let room; ws.onMessage(t => { sent += t; const m = JSON.parse(t); if (m.event === 'phx_join') { room = m.topic; (rooms[room] = rooms[room] || new Set()).add(ws); }
     if (m.event === 'broadcast') { for (const o of rooms[room] || []) if (o !== ws) o.send(JSON.stringify({ topic: room, event: 'broadcast', payload: m.payload, ref: null })); return; }
     ws.send(JSON.stringify({ topic: m.topic, event: 'phx_reply', payload: { status: 'ok', response: {} }, ref: m.ref })); }); ws.onClose(() => { if (room && rooms[room]) rooms[room].delete(ws); }); };
   const size = k => (rooms['realtime:ekran-' + k] || new Set()).size;
@@ -28,7 +29,7 @@ const T = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html; c
     await p.goto(B + 'index.html?nosplash=1' + (native ? '' : '&msx=1')); await tick(p, 8); return p;
   };
   const tick = async (p, s) => { for (let i = 0; i < s; i++) { await p.clock.fastForward(1000); await p.waitForTimeout(20); } };
-  const phone = async k => { const p = await (await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 })).newPage(); p.on('pageerror', e => fail.push('phone: ' + e.message)); await p.routeWebSocket(/realtime\/v1\/websocket/, wsRoom); await p.goto(B + 'remote.html#s=' + k); return p; };
+  const phone = async (k, extra = '') => { const p = await (await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 })).newPage(); p.on('pageerror', e => fail.push('phone: ' + e.message)); await p.routeWebSocket(/realtime\/v1\/websocket/, wsRoom); await p.goto(B + 'remote.html#s=' + k + extra); return p; };
   const text = p => p.evaluate(() => document.body.innerText), cover = p => p.evaluate(() => window.__S.cover);
   const wait = async (f, m, p, n = 40) => { for (let i = 0; i < n; i++) { if (await f()) return true; if (p) await tick(p, 1); else await new Promise(z => setTimeout(z, 50)); } fail.push(m); return false; };
   const key = c => c.repeat(32), dark = p => p.evaluate(() => window.__remote.send({ cmd: 'cover', c: 'dark' }));
@@ -37,16 +38,19 @@ const T = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html; c
     const tv = await tvPage(native);
     await wait(() => size(key('a')) === 1 && size(key('b')) === 1 && size(key('f')) === 1, w + 'the TV did not join the rooms', tv); ok(!size('short') && !size(key('e')), w + 'a bad or finished session was opened');
     ok(!(await tv.evaluate(() => JSON.stringify(Object.assign({}, localStorage)))).includes(key('a')), w + 'a session key is kept on the TV');
-    const ph = await phone(key('a')); await wait(() => ph.$('#cols'), w + 'the phone does not get the screen');
+    const ph = await phone(key('a'), '&c=' + CAP); await wait(() => ph.$('#cols'), w + 'the phone does not get the screen');
     ok(!ph.url().includes(key('a')) && !(await ph.evaluate(() => JSON.stringify(Object.assign({}, localStorage)))).includes(key('a')), w + 'the phone keeps the key in the address or for good');
     if (SH && native) await ph.screenshot({ path: SH + '/session-phone.png' });
     await ph.reload(); await wait(() => ph.$('#cols'), w + 'the phone loses the session on reload');
+    ok(await caps(ph) === CAP + '|' + CAP && !ph.url().includes(CAP) && !(await ph.evaluate(() => JSON.stringify(Object.assign({}, localStorage)))).includes(CAP), w + 'the captions key: ' + await caps(ph));
     await dark(ph); await wait(async () => await cover(tv) === 'dark', w + 'a command from the session does nothing');
     await ph.evaluate(() => window.__remote.send({ cmd: 'cover', c: 'auto' })); await wait(async () => await cover(tv) !== 'dark', w + 'the cover does not go away');
+    // a link without a captions key in the same tab forgets the earlier one
+    { const q = await phone(key('7'), '&c=' + CAP); await q.goto('about:blank'); await q.goto(B + 'remote.html#s=' + key('7')); ok(await caps(q) === '|', w + 'an old captions key stays: ' + await caps(q)); await q.context().close(); }
     // a ring brings the end of a session at once; the other phone goes on
     const ph2 = await phone(key('b')); await wait(() => ph2.$('#cols'), w + 'the second phone does not get the screen');
     sessions = sessions.slice(1, 2); const f0 = feeds; for (let i = 0; i < 6; i++) for (const o of rooms['realtime:ekran-' + key('f')]) o.send(JSON.stringify({ topic: 'realtime:ekran-' + key('f'), event: 'broadcast', payload: { type: 'broadcast', event: 'k', payload: {} }, ref: null }));
-    await tick(tv, 4); await wait(async () => /Сеанс завершено/.test(await text(ph)), w + 'the phone does not say that the session is over', tv); ok(feeds - f0 >= 1 && feeds - f0 <= 2, w + 'six rings asked ' + (feeds - f0) + ' times');
+    await tick(tv, 4); await wait(async () => /Сеанс завершено/.test(await text(ph)), w + 'the phone does not say that the session is over', tv); ok(await caps(ph) === '|', w + 'the captions key outlives the session: ' + await caps(ph)); ok(!sent.includes(CAP), w + 'the captions key went to the TV'); ok(feeds - f0 >= 1 && feeds - f0 <= 2, w + 'six rings asked ' + (feeds - f0) + ' times');
     if (SH && native) await ph.screenshot({ path: SH + '/session-over.png' });
     await wait(() => size(key('a')) === 0, w + 'the TV stays in the room of an ended session', tv);
     const ph1b = await phone(key('a')); await ph1b.waitForTimeout(300); await dark(ph1b); await tick(tv, 3); ok(await cover(tv) !== 'dark', w + 'an old key still controls the screen'); ok(!(await ph1b.$('#cols')), w + 'an old key still shows the remote');
