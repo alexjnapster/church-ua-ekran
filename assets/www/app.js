@@ -33,12 +33,48 @@
   function plural(n, one, few, many) { var a = Math.abs(n) % 100, b = a % 10; if (a > 10 && a < 20) return many; if (b > 1 && b < 5) return few; if (b === 1) return one; return many; }
   function money(n) { return Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " ₴"; }
 
+  // KIOSK-BIRTHDAY-FRESH-01: names of people with a birthday are never saved on the screen, and leave it when the connection is lost:
+  // somebody may have taken their permission back meanwhile. Only a fresh answer from Church UA brings them up again.
+  // (written out by hand: older TV browsers have no ready copy function)
+  function copyWith(o, more) { var r = {}, k; for (k in o) if (Object.prototype.hasOwnProperty.call(o, k)) r[k] = o[k]; for (k in more) r[k] = more[k]; return r; }
+  function withoutFeedBirthdays(feed) {
+    return isObj(feed) && Array.isArray(feed.birthdays) && feed.birthdays.length
+      ? copyWith(feed, { birthdays: null }) : feed;
+  }
+  function birthdaysInExtras(extras) {
+    return isObj(extras) && Array.isArray(extras.celebrations)
+      ? extras.celebrations.filter(function (item) { return isObj(item) && item.kind === "birthday"; }) : [];
+  }
+  function withoutExtraBirthdays(extras) {
+    if (!birthdaysInExtras(extras).length) return extras;
+    return copyWith(extras, {
+      celebrations: extras.celebrations.filter(function (item) { return !isObj(item) || item.kind !== "birthday"; })
+    });
+  }
+  function safeScreenSnapshot(k, row) {
+    if (!isObj(row)) return row;
+    if (k === "feed") {
+      var feed = withoutFeedBirthdays(row.feed);
+      if (feed !== row.feed) return copyWith(row, { feed: feed });
+    }
+    if (k === "extras") {
+      var extras = withoutExtraBirthdays(row.extras);
+      if (extras !== row.extras) return copyWith(row, { extras: extras });
+    }
+    return row;
+  }
+
   var store = {
     get: function (k) {
-      try { var v = NATIVE && NATIVE.load ? NATIVE.load(k) : localStorage.getItem("cuk." + k); return v == null ? null : JSON.parse(v); } catch (e) { return null; }
+      try {
+        var v = NATIVE && NATIVE.load ? NATIVE.load(k) : localStorage.getItem("cuk." + k);
+        var row = v == null ? null : JSON.parse(v), safe = safeScreenSnapshot(k, row);
+        if (safe !== row) store.set(k, safe);
+        return safe;
+      } catch (e) { return null; }
     },
     set: function (k, v) {
-      var s = v == null ? null : JSON.stringify(v);
+      var s = v == null ? null : JSON.stringify(safeScreenSnapshot(k, v));
       try { if (NATIVE && NATIVE.save) { NATIVE.save(k, s); return; } } catch (e) { /* fall through */ }
       try { if (s == null) localStorage.removeItem("cuk." + k); else localStorage.setItem("cuk." + k, s); } catch (e) { /* quota */ }
     }
@@ -64,7 +100,7 @@
   function monthShort(ms) { return fmt("uk-UA", { month: "short" }).format(new Date(ms)).replace(/\.$/, ""); }
   function longDate(ms) { return fmt("uk-UA", { weekday: "long", day: "numeric", month: "long" }).format(new Date(ms)); }
   function minOfDay(ms) { var t = hhmm(ms).split(":"); return +t[0] * 60 + +t[1]; }
-  // WEEK OFFLINE: a saved feed may be days old. Each minute, drop events that are over and recount birthdays and
+  // WEEK OFFLINE: a saved feed may be days old. Each minute, drop events that are over and recount upcoming dates and
   // other celebrations from their day and month, so a screen without internet for a week still tells the truth.
   function daysUntilDM(day, month, t) {
     var k = dayKey(t).split("-"), y = +k[0], today = Date.UTC(y, +k[1] - 1, +k[2]), d = Date.UTC(y, month - 1, day);
@@ -171,6 +207,8 @@
 
   // ------------------------------------------------------------------ pairing & feed controller
   var timers = {};
+  var birthdayRevision = 0;
+  var feedRequest = 0, lastFeedResponse = 0, extrasRequest = 0, lastExtrasResponse = 0;
   function later(name, fn, ms) { clearTimeout(timers[name]); timers[name] = setTimeout(fn, ms); }
   function stopAll() { for (var k in timers) clearTimeout(timers[k]); }
 
@@ -224,7 +262,7 @@
     if (S.token && cached && cached.token === S.token && cached.feed) {
       S.feed = cached.feed; S.feedAt = cached.at || 0; S.phase = "active"; S.lastOk = cached.at || 0;
       var lv = store.get("live"); if (lv && lv.token === S.token) { S.live = lv.live; S.liveAt = lv.at; }
-      // week offline: the celebrations and the church's place come back too; live parts (stream, slides, quiz) do not
+      // Restore the church's place and non-birthday celebrations. Birthdays and live parts need a fresh response.
       var cx = store.get("extras"); if (cx && cx.token === S.token && isObj(cx.extras)) { S.extras = { v: cx.extras.v, place: cx.extras.place || null, celebrations: cx.extras.celebrations || [], stream: null, presentation: null, quiz: null }; S.extrasAt = cx.at || 0; }
       freshen(now());
       applyLook(); render();
@@ -288,22 +326,31 @@
   function pollFeed() {
     clearTimeout(timers.feed);
     S.feedKick = false;
+    var revision = birthdayRevision, request = ++feedRequest, token = S.token;
     rpc("get_screen_feed").then(function (r) {
-      if (S.phase !== "active") return;
+      if (S.phase !== "active" || token !== S.token || request < lastFeedResponse) return;
+      lastFeedResponse = request;
       var b = r.ok ? r.body : null;
-      if (isObj(b) && b.status === "revoked") { S.phase = "revoked"; store.set("feed", null); render(); return; }
-      if (isObj(b) && b.status === "unknown") { S.token = newToken(); store.set("token", S.token); store.set("feed", null); S.feed = null; beginPairing(); return; }
+      if (isObj(b) && b.status === "revoked") { S.phase = "revoked"; discardBirthdays(); store.set("feed", null); render(); return; }
+      if (isObj(b) && b.status === "unknown") { discardBirthdays(); S.token = newToken(); store.set("token", S.token); store.set("feed", null); S.feed = null; beginPairing(); return; }
       if (isObj(b) && b.status === "active" && isFeed(b.feed)) {
         S.failures = 0; S.netFails = 0; S.offline = false; S.serverOnly = false; S.lastOk = Date.now();
-        var changed = !S.feed || S.feed.generated_at !== b.feed.generated_at;
-        S.feed = b.feed; S.feedAt = Date.now(); relayStart(); micRoomBack(); sessionsSync(b.remote_sessions); signalStart(b.signal);
+        var feed = revision === birthdayRevision ? b.feed : withoutFeedBirthdays(b.feed);
+        var changed = !S.feed || S.feed.generated_at !== feed.generated_at;
+        var before = (S.feed && S.feed.birthdays) || [];
+        var birthdaysChanged = JSON.stringify(before) !== JSON.stringify(feed.birthdays || []);
+        S.feed = feed; S.feedAt = Date.now(); relayStart(); micRoomBack(); sessionsSync(b.remote_sessions); signalStart(b.signal);
         // a service window that just began (or a first feed after start) brings the live check forward at once
         if (!S.live && liveIdleMs() < LIVE_IDLE_MS && S.liveNext && S.liveNext - Date.now() > 4500) { S.liveNext = Date.now() + 300; later("live", pollLive, 300); }
-        if (changed) { store.set("feed", { token: S.token, feed: b.feed, at: S.feedAt }); applyRemoteSettings(b.feed); applyLook(); render(); }
+        if (changed) { store.set("feed", { token: S.token, feed: feed, at: S.feedAt }); applyRemoteSettings(feed); applyLook(); }
+        if (birthdaysChanged && before.length) refreshBirthdaySlides();
+        if (changed || birthdaysChanged) render();
         else renderChrome();
         later("feed", pollFeed, (sessionsOpen() ? Math.min(45000, feedInterval()) : feedInterval()) + Math.random() * 5000);
         return;
       }
+      if (r.net) suspendBirthdays();
+      else discardBirthdays("feed");
       // one lost request is not «no internet»: say so only after two network failures in a row, a minute and a half without news
       if (r.net) S.netFails = (S.netFails || 0) + 1;
       // an HTTP answer (500, 502…) means the internet works and only Church UA is down: say that, not «Без інтернету»
@@ -741,7 +788,34 @@
 
   // ------------------------------------------------------------------ hall
   var H = { deck: [], idx: 0, key: null, until: 0, t: null, sig: "" };
-  function renderHall(force) {
+  function refreshBirthdaySlides() {
+    if (S.screen !== "hall") return;
+    // These slides normally fade out. Remove old birthday content before drawing the current deck.
+    var slides = $("main").querySelectorAll('.slide[data-k="birthdays"], .slide[data-k="celebrate"]');
+    for (var i = 0; i < slides.length; i++) {
+      if (slides[i].parentNode) slides[i].parentNode.removeChild(slides[i]);
+    }
+    // with no birthday page up, a forced redraw would only replay whatever is on (live words, a verse)
+    if (slides.length) H.sig = "";
+    renderHall(slides.length > 0, true);
+  }
+
+  function discardBirthdays(source) {
+    var feed = source === "extras" ? S.feed : withoutFeedBirthdays(S.feed);
+    var extras = source === "feed" ? S.extras : withoutExtraBirthdays(S.extras);
+    if (feed === S.feed && extras === S.extras) return;
+    S.feed = feed;
+    S.extras = extras;
+    refreshBirthdaySlides();
+  }
+
+  function suspendBirthdays() {
+    if (S.demo) return;
+    birthdayRevision++;
+    discardBirthdays();
+  }
+
+  function renderHall(force, refreshBirthdays) {
     if (subText) subDraw(); // a prayer or a dark page takes the words off at once
     if (S.screen !== "hall") return;
     // KIOSK-STEADY-01: only the hall's own slides take turns. While a verse, a cover, live words or a slide of the leader is on,
@@ -797,7 +871,7 @@
     var deck = buildDeck(f, ph, t);
     var sig = ph.phase + ":" + deck.map(function (d) { return d.key; }).join(",");
     // a new deck (a minute ticked, news arrived) must not pull the slide away while the «Пісня №» capsule is in use
-    if (sig !== H.sig && (S.capFocus || S.quick) && H.deck.length) { renderDots(); return; }
+    if (sig !== H.sig && !refreshBirthdays && (S.capFocus || S.quick) && H.deck.length) { renderDots(); return; }
     if (sig !== H.sig) { H.sig = sig; H.deck = deck; var sy = syncedIdx(deck, t); if (Q.slide) for (var qi = 0; qi < deck.length; qi++) if (deck[qi].kind === Q.slide) sy = { idx: qi, until: t + 600000 }; H.idx = sy.idx; H.until = sy.until; force = true; }
     if (force) showSlide(slideHtml(H.deck[H.idx], ph, t), H.deck[H.idx].key, true);
     H.key = H.deck[H.idx].key; H.turns = true;
@@ -1244,15 +1318,31 @@
     clearTimeout(timers.extras);
     if (S.demo) return;
     if (S.phase !== "active") { timers.extras = 0; return; }
+    var revision = birthdayRevision, request = ++extrasRequest, token = S.token;
     rpc("get_screen_extras").then(function (r) {
+      if (S.phase !== "active" || token !== S.token) {
+        if (request === extrasRequest) timers.extras = 0;
+        return;
+      }
+      if (request < lastExtrasResponse) return;
+      lastExtrasResponse = request;
       var b = r.ok ? r.body : null, next = EX_IDLE_MS;
       if (isObj(b) && b.status === "active" && isObj(b.extras)) {
-        var before = JSON.stringify(S.extras);
-        S.extras = b.extras; S.extrasAt = Date.now();
-        if (JSON.stringify(b.extras) !== before) { store.set("extras", { token: S.token, extras: b.extras, at: S.extrasAt }); if (S.screen === "hall") renderHall(); renderChrome(); }
-        next = b.extras.quiz && b.extras.quiz.state === "question" ? 2000 : b.extras.quiz || b.extras.presentation ? EX_FAST_MS : (b.extras.stream && b.extras.stream.status === "live" ? 15000 : EX_IDLE_MS);
-      } else if (r.net) next = 20000;
-      else if (r.status === 404) next = 10 * 60000; // this Church UA has no get_screen_extras yet: ask rarely
+        var before = JSON.stringify(S.extras), previousBirthdays = birthdaysInExtras(S.extras);
+        var extras = revision === birthdayRevision ? b.extras : withoutExtraBirthdays(b.extras);
+        S.extras = extras; S.extrasAt = Date.now();
+        if (JSON.stringify(extras) !== before) {
+          store.set("extras", { token: S.token, extras: extras, at: S.extrasAt });
+          if (previousBirthdays.length && JSON.stringify(previousBirthdays) !== JSON.stringify(birthdaysInExtras(extras))) refreshBirthdaySlides();
+          else if (S.screen === "hall") renderHall();
+          renderChrome();
+        }
+        next = extras.quiz && extras.quiz.state === "question" ? 2000 : extras.quiz || extras.presentation ? EX_FAST_MS : (extras.stream && extras.stream.status === "live" ? 15000 : EX_IDLE_MS);
+      } else {
+        discardBirthdays("extras");
+        if (r.net) next = 20000;
+        else if (r.status === 404) next = 10 * 60000; // this Church UA has no get_screen_extras yet: ask rarely
+      }
       later("extras", pollExtras, next);
     });
   }
@@ -3843,6 +3933,7 @@
   }
   window.addEventListener("resize", function () { fit(); fitText($("main")); fitBrand(); });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { fitBrand(); });
+  window.addEventListener("offline", suspendBirthdays);
   window.addEventListener("online", function () { if (S.phase === "active") { later("feed", pollFeed, 1500 + Math.random() * 3000); later("live", pollLive, 2000); } else if (S.phase === "pairing" && !S.pair) later("pair", beginPairing, 1500); });
 
   var lastMin = -1;

@@ -11,11 +11,13 @@ AAPT="${AAPT:-aapt}"; DX="${DX:-dalvik-exchange}"; ZIPALIGN="${ZIPALIGN:-zipalig
 KEYSTORE="${KEYSTORE:-keystore/church-ua-ekran.jks}"; # the keystore password comes from $KSPASS or keystore/kspass (both kept out of git, like the keystore itself)
 KSPASS="${KSPASS:-$(cat keystore/kspass 2>/dev/null || true)}"; [[ -n "$KSPASS" ]] || { echo "set KSPASS or keystore/kspass"; exit 1; }
 # every build first proves the screens: nothing outside the TV safe area, clipped, cut with «…» or overlapping
-# (tools/layout-check.js, 33 screens x 5 TV sizes x normal/long texts). SKIP_LAYOUT=1 only for a shell-only rebuild.
+# (tools/layout-check.js, 33 screens x 5 TV sizes x normal/long texts). SKIP_LAYOUT=1: a rebuild after a full run,
+# when only a small change came since and its own checks passed (owner, 1 Jan 2027: one full run per version). The alert checks always run.
 # alert safety rules (KIOSK-ALERTS-SAFETY): the state machine must pass its transition tests on every build
 node --test tools/alert-state.test.js >/dev/null || { node --test tools/alert-state.test.js | grep -E "not ok|Error" ; echo "alert-state tests failed"; exit 1; }
-if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/alert-public-check.js assets/www || { echo "public alert check failed"; exit 1; }; fi
+node tools/alert-public-check.js assets/www || { echo "public alert check failed"; exit 1; }
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/layout-check.js assets/www ${LAYOUT_SHOTS:+--shots "$LAYOUT_SHOTS" --all-shots} || { echo "layout check failed: fix before release"; exit 1; }; fi
+if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/birthday-check.js assets/www || { echo "birthday check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/offline-check.js assets/www || { echo "week-offline check failed"; exit 1; }; fi
 # the internet dropping and returning (and Church UA answering 500) for 3 hours: back online every time, no piling timers
 # the Samsung/LG remote inside Media Station X: OK, digits, colour keys and arrows land where they should
