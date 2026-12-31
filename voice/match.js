@@ -116,6 +116,40 @@
     return null;
   }
 
+  // A spoken phrase that moves what is on the screen. The whole phrase must be the command: the same words inside a
+  // sentence are only talk. `hold` (the microphone is held, so it is surely a command) also takes the bare words.
+  var PRE = '^(?:(?:а|ну|так|тепер|теперь|давайте|давай|будь ласка|прошу|пожалуйста|lets|now|please) )*';
+  var UNIT = '(?:куплет|вірш|слайд|стих|verse|slide)';
+  var SONGW = '(?:пісню|пісня|пісні|песню|песня|song|hymn)';
+  var PHRASES = [
+    ['nextsong', '(?:наступну|наступна|следующую|следующая|next) ' + SONGW],
+    ['prevsong', '(?:попередню|попередня|предыдущую|предыдущая|previous) ' + SONGW],
+    ['next', '(?:наступний|наступна|следующий|next) ' + UNIT + '|' + UNIT + ' далі|(?:далі|дальше) ' + UNIT, 'далі|дальше|next|наступний|следующий'],
+    ['prev', '(?:попередній|предыдущий|previous) ' + UNIT + '|' + UNIT + ' назад|назад ' + UNIT + '|(?:повернись|поверніться|повернімося|вернись|вернемся|go) (?:назад|back)(?: ' + UNIT + ')?', 'назад|back|previous|попередній'],
+    ['again', '(?:ще|еще) (?:раз|разок|разочок|один раз)(?: ' + UNIT + ')?|один раз ще|повторимо(?: ' + UNIT + ')?|повторим(?: ' + UNIT + ')?|one more time|once more', 'again|повторити'],
+    ['restart', '(?:з|с) (?:самого )?(?:початку|начала)|спочатку|сначала|from the (?:beginning|start|top)'],
+    ['chorus', '(?:на )?(?:приспів|припев|chorus)'],
+    ['quit', '(?:стоп слухати|перестань слухати|stop listening|перестань слушать)'],
+    ['stop', '(?:стоп|зупинись|не гортай|stop|стой)(?: гортати)?']
+  ].map(function (p) { return [p[0], new RegExp(PRE + '(?:' + p[1] + ')$'), p[2] ? new RegExp(PRE + '(?:' + p[2] + ')$') : null]; });
+  var OPEN = new RegExp(PRE + '(?:(?:відкрий|відкрийте|відкриймо|відкриємо|відкриваємо|заспіваймо|заспіваємо|співаємо|увімкни|включи|открой|откройте|откроем|споем|open|sing) )?(?:' + SONGW + '(?: номер| number)?|номер|number) (.+)$');
+  function command(text, data) {
+    var t = norm(text).replace(/^let s /, 'lets ');
+    if (!t || t.split(' ').length > 9) return null;
+    for (var i = 0; i < PHRASES.length; i++) if (PHRASES[i][1].test(t) || (data && data.hold && PHRASES[i][2] && PHRASES[i][2].test(t))) return { type: PHRASES[i][0] };
+    var m = OPEN.exec(t);
+    if (!m) return null;
+    var found = findSongs('пісня ' + m[1], (data && data.songs) || []);
+    if (!found.length) return null;
+    var numbered = /^\d+$/.test(tokens(m[1]).join(' '));
+    return { type: 'song', matches: found, sure: found.length === 1 ? found[0].score >= 0.75 : !numbered && found[0].score >= 0.85 && found[0].score - found[1].score >= 0.15 };
+  }
+  // the words are in the verse on the screen or the next one: that is reading or singing, not a command
+  function inText(text, lines) {
+    var t = fold(text);
+    return !!t && (' ' + fold(lines) + ' ').indexOf(' ' + t + ' ') >= 0;
+  }
+
   // Following a sermon: only passages, every one named in a stretch of ordinary speech. Stricter than a command, so
   // talk does not turn into suggestions: the numbers must stand right by the book, and a chapter alone counts only
   // when «розділ» is said (or for a psalm). «А в сімнадцятому вірші» refers to `context`, the last passage named.
@@ -307,6 +341,6 @@
     return whole ? [whole] : [];
   }
 
-  var api = { findLine: findLine, readingStep: readingStep, findVerses: findVerses, otherPsalm: otherPsalm, parseAll: parseAll, parse: parse, tokens: tokens, parseVerse: parseVerse, findSongs: findSongs };
+  var api = { command: command, inText: inText, findLine: findLine, readingStep: readingStep, findVerses: findVerses, otherPsalm: otherPsalm, parseAll: parseAll, parse: parse, tokens: tokens, parseVerse: parseVerse, findSongs: findSongs };
   if (typeof module === 'object') module.exports = api; else root.VoiceMatch = api;
 })(this);

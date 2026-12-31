@@ -17,7 +17,7 @@
     'background:#1c2340;border:1px solid rgba(255,255,255,.18);box-shadow:0 10px 30px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;' +
     'touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}' +
     '.vx-mic svg{width:28px;height:28px}.vx-mic.on{background:#c0392b;border-color:#ff8a7a}body.docked .vx-mic{bottom:calc(100px + env(safe-area-inset-bottom))}' +
-    '.vx-card{position:fixed;z-index:9;left:14px;right:14px;max-width:532px;margin:0 auto;bottom:calc(96px + env(safe-area-inset-bottom));padding:14px;border-radius:20px;' +
+    '.vx-card{position:fixed;z-index:9;left:14px;right:14px;max-width:532px;margin:0 auto;bottom:calc(96px + env(safe-area-inset-bottom));max-height:68vh;overflow-y:auto;padding:14px;border-radius:20px;' +
     'background:#141a30;border:1px solid rgba(255,255,255,.14);box-shadow:0 14px 40px rgba(0,0,0,.6)}body.docked .vx-card{bottom:calc(178px + env(safe-area-inset-bottom))}' +
     '.vx-card small{display:block;color:rgba(245,241,232,.6);font-size:13px}.vx-card b{display:block;font-size:21px;margin-top:2px}' +
     '.vx-card div{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.vx-card button{flex:1;min-height:48px;padding:8px 14px;border-radius:14px;background:rgba(255,255,255,.09)}' +
@@ -258,11 +258,38 @@
     var numbered = /^(пісн\S*|песн\S*|song|hymn)\s+(номер\s+|number\s+)?/i.test(text) || /^(номер|number)\s+/i.test(text);
     loadSongs().then(function (list) {
       var st = R.state() || {};
+      var c = window.VoiceMatch.command(text, { songs: list, hold: true });
+      if (c && held(c, st, text)) return;
       var found = window.VoiceMatch.parseAll(text, { books: window.BOOKS_UA, counts: window.BIBLE_COUNTS, songs: list, translations: st.trs });
       var head = 'Почув: ' + text;
       if (!found.length) { say(head, numbered ? 'Такого номера немає' : 'Не впізнав'); return; }
       offer(head, found);
     });
+  }
+
+  // The microphone was held, so this is surely a command; only «Повернути» is left on the card.
+  function held(c, st, text) {
+    var song = st.screen === 'song' && st.song, moves = song || st.scripture || (st.screen === 'hall' && st.cover === 'ann');
+    function done(cmds, name, back) {
+      back = back || undoFor(st, cmds);
+      cmds.forEach(function (x) { R.send(x); });
+      say('Почув: ' + text, name, [['Повернути', function () { back.forEach(R.send); card.hidden = true; }, true]]);
+      return true;
+    }
+    if (c.type === 'song') return c.sure ? done([{ cmd: 'song', id: c.matches[0].song.id }], songName(c.matches[0].song)) : false;
+    if ((c.type === 'next' || c.type === 'prev') && moves) return done([{ cmd: c.type }], c.type === 'next' ? 'Далі' : 'Назад');
+    if (c.type === 'again' && moves) return done([{ cmd: 'prev' }], 'Ще раз');
+    if (c.type === 'restart' && song) return done([{ cmd: 'stanza', i: 0 }], 'Спочатку', [{ cmd: 'stanza', i: song.i }]);
+    if (c.type === 'chorus' && song && song.next && song.next.chorus) return done([{ cmd: 'next' }], 'Приспів');
+    if ((c.type === 'nextsong' || c.type === 'prevsong') && song) {
+      neighbour(c.type === 'nextsong' ? 1 : -1, st).then(function (cmd) {
+        if (!cmd) { say('Почув: ' + text, 'Далі пісні немає'); return; }
+        var name = cmd.name; delete cmd.name;
+        done([cmd], name);
+      }, function () {});
+      return true;
+    }
+    return false;
   }
 
   // One button for each thing heard. After a tap the card offers to put the screen back.
@@ -305,24 +332,32 @@
 
   // ------------------------------------------------ following the sermon: the microphone stays on
   var commandId = 0;
+  // what the voice may do by itself; each choice is kept on this phone
+  var opts = { bible: true, songs: true, phrases: true, now: false };
+  try { var kept = JSON.parse(localStorage.getItem('voice.opts')); for (var kk in opts) if (kept && typeof kept[kk] === 'boolean') opts[kk] = kept[kk]; } catch (e) { /* private window */ }
+  function setOpt(changes) {
+    for (var k in changes) opts[k] = changes[k];
+    try { localStorage.setItem('voice.opts', JSON.stringify(opts)); } catch (e) { /* private window */ }
+    read.paused = false; read.shown = '';
+    quiet();
+  }
+  var heardLine = null;
+  function drawHeard() { if (heardLine) heardLine.textContent = sermon && sermon.heard ? 'Чую: ' + sermon.heard.split(/\s+/).slice(-9).join(' ') : ''; }
   function quiet() {
     if (!sermon) return;
     var list = sermon.list, box = el('div', '');
     card.textContent = '';
     card.hidden = false;
-    card.appendChild(el('small', sermon.sent ? 'Надіслано на екран: ' + sermon.sent : list.length ? 'Слухаю проповідь. Торкніться, щоб показати' : 'Слухаю проповідь…'));
+    card.appendChild(el('small', sermon.said ? sermon.said : sermon.sent ? 'Надіслано на екран: ' + sermon.sent : list.length ? 'Слухаю проповідь. Торкніться, щоб показати' : 'Слухаю проповідь…'));
+    heardLine = el('small', '');
+    card.appendChild(heardLine);
+    drawHeard();
     box.className = 'vx-list';
     list.forEach(function (r, i) {
       function add(label, ref) {
         var b = el('button', label);
         if (!i && label === r.label && sermon.sent !== label) b.className = 'pri';
-        b.onclick = function () {
-          sermon.before = R.state() || {};
-          sermon.sent = ref;
-          if (doc) { pick(doc, ref); }
-          R.send({ cmd: 'scripture', ref: ref });
-          quiet();
-        };
+        b.onclick = function () { showRef(ref); quiet(); };
         box.appendChild(b);
       }
       add(r.label, r.label);
@@ -330,20 +365,40 @@
       if (other) { var alt = r.label.replace(' ' + r.chapter, ' ' + other); add(alt + ' (інша нумерація)', alt); }
     });
     card.appendChild(box);
+    if (sermon.choose) {
+      var pickBox = el('div', '');
+      pickBox.className = 'vx-list';
+      sermon.choose.forEach(function (m) {
+        var b = el('button', songName(m.song));
+        b.onclick = function () { sermon.choose = null; act([{ cmd: 'song', id: m.song.id }], songName(m.song)); };
+        pickBox.appendChild(b);
+      });
+      card.appendChild(pickBox);
+    }
     var row = el('div', '');
     function action(label, fn) { var b = el('button', label); b.onclick = fn; row.appendChild(b); }
-    if (sermon.sent) action('Повернути', function () {
-      undoFor(sermon.before, [{ cmd: 'scripture' }]).forEach(R.send);
-      sermon.sent = null;
+    if (sermon.undo) action('Повернути', function () {
+      sermon.undo.forEach(R.send);
+      sermon.sent = sermon.undo = null;
+      sermon.said = '';
       quiet();
     });
+    if (read.paused) action('Гортати далі', function () { read.paused = false; quiet(); });
     action('Зупинити', stop);
     card.appendChild(row);
     if (read.shown) card.appendChild(el('small', 'Погортав за голосом: ' + read.shown));
-    var turn = el('button', 'Гортати за голосом: ' + (read.on ? 'так' : 'ні'));
-    turn.className = 'vx-lang';
-    turn.onclick = function () { read.on = !read.on; read.shown = ''; quiet(); };
-    card.appendChild(turn);
+    card.appendChild(el('small', 'Гортати за голосом'));
+    var turns = el('div', '');
+    function toggle(row, label, on, fn) { var b = el('button', label); if (on) b.className = 'pri'; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.onclick = fn; row.appendChild(b); }
+    var auto = opts.bible && opts.songs && opts.phrases && !read.paused;
+    toggle(turns, 'Біблія: ' + (opts.bible ? 'так' : 'ні'), opts.bible, function () { setOpt({ bible: !opts.bible }); });
+    toggle(turns, 'Пісні: ' + (opts.songs ? 'так' : 'ні'), opts.songs, function () { setOpt({ songs: !opts.songs }); });
+    toggle(turns, 'Авто', auto, function () { setOpt({ bible: !auto, songs: !auto, phrases: !auto }); });
+    card.appendChild(turns);
+    var more = el('div', '');
+    toggle(more, 'Фрази: ' + (opts.phrases ? 'так' : 'ні'), opts.phrases, function () { setOpt({ phrases: !opts.phrases }); });
+    toggle(more, 'Вірші одразу: ' + (opts.now ? 'так' : 'ні'), opts.now, function () { setOpt({ now: !opts.now }); });
+    card.appendChild(more);
     var screen = !!(R.state() || {}).subs; // an older screen app cannot show them; the phone always can
     card.appendChild(el('small', 'Субтитри'));
     var choice = el('div', '');
@@ -537,7 +592,7 @@
   }
 
   // ------------------------------------------------ following a reading or the singing: the screen turns with the voice
-  var read = { on: true };
+  var read = {};
   // What is on the screen and what ‹ › would bring next: a passage, or a verse of a song this screen leads itself.
   function page() {
     var st = R.state() || {}, sc = st.scripture, song = st.screen === 'song' && st.song;
@@ -554,7 +609,10 @@
         read.key = p.key;
       }
       var heard = read.tail.concat(words.slice(read.skip));
-      if (read.on && p.key !== read.sent && at >= read.wait && window.VoiceMatch.readingStep(heard.join(' '), p.cur, p.next, p.sung)) {
+      if ((p.sung ? opts.songs : opts.bible) && !read.paused && p.key !== read.sent && at >= read.wait && window.VoiceMatch.readingStep(heard.join(' '), p.cur, p.next, p.sung)) {
+        // «ще раз» was said for this verse: stay once, and turn when it ends the second time
+        if (read.stay === p.key) { read.stay = ''; read.skip = words.length; read.tail = []; read.wait = at + 5; return; }
+        read.turned = Date.now();
         read.sent = p.key;
         read.skip = words.length;
         read.tail = [];
@@ -567,6 +625,85 @@
     // the next phrase goes on from the end of this one
     if (ended) { read.tail = read.tail.concat(words.slice(read.skip)).slice(-6); read.skip = 0; }
   }
+  // ------------------------------------------------ spoken phrases, and what goes on the screen without a tap
+  function showRef(ref) {
+    sermon.undo = undoFor(R.state() || {}, [{ cmd: 'scripture' }]);
+    sermon.sent = ref;
+    sermon.said = '';
+    if (doc) pick(doc, ref);
+    R.send({ cmd: 'scripture', ref: ref });
+  }
+  // «Вірші одразу»: the newest passage of the sermon goes up by itself, except in a prayer or while the screen says hush
+  function atOnce() {
+    var r = sermon.list[0];
+    if (opts.now && r && r.label !== sermon.shownNow && !appHush()) { sermon.shownNow = r.label; showRef(r.label); }
+  }
+  function act(cmds, name, back) {
+    var was = R.state() || {};
+    sermon.undo = back || undoFor(was, cmds);
+    sermon.sent = null;
+    sermon.said = 'Виконано: ' + name;
+    cmds.forEach(function (c) { R.send(c); });
+    quiet();
+  }
+  function tellCard(text) { sermon.said = text; quiet(); }
+  // The next or previous song: the collection's order when one is open, otherwise the songbook's numbers.
+  function neighbour(d, was) {
+    var col = was.col, song = was.song;
+    if (col) return R.api('/api/cmd', { cmd: 'list', b: col.id }).then(function (s) {
+      var x = s.list && s.list.songs && s.list.songs[col.pos + d];
+      return x ? { cmd: 'play', b: col.id, id: x[0], pos: col.pos + d, name: x[2] } : null;
+    });
+    return loadSongs().then(function (list) {
+      var x = song && song.no != null && list.filter(function (s) { return +s.n === +song.no + d; })[0];
+      return x ? { cmd: 'song', id: x.id, name: songName(x) } : null;
+    });
+  }
+  // Does what the phrase asks, if it makes sense for what is on the screen; false: it was not a command after all.
+  function run(c) {
+    var st = R.state() || {}, song = st.screen === 'song' && st.song, moves = song || st.scripture || (st.screen === 'hall' && st.cover === 'ann');
+    if (c.type === 'quit') { stop(); return true; }
+    if (c.type === 'song') {
+      if (c.sure) { sermon.choose = null; act([{ cmd: 'song', id: c.matches[0].song.id }], songName(c.matches[0].song)); }
+      else { sermon.choose = c.matches; tellCard('Яку пісню відкрити?'); }
+      return true;
+    }
+    if (c.type === 'stop') { if (!moves) return false; read.paused = true; tellCard('Гортання за голосом зупинено'); return true; }
+    if (c.type === 'next' || c.type === 'prev') { if (!moves) return false; act([{ cmd: c.type }], c.type === 'next' ? 'Далі' : 'Назад'); return true; }
+    if (c.type === 'nextsong' || c.type === 'prevsong') {
+      if (!song) return false;
+      neighbour(c.type === 'nextsong' ? 1 : -1, st).then(function (cmd) {
+        if (!sermon) return;
+        if (!cmd) { tellCard('Далі пісні немає'); return; }
+        var name = cmd.name; delete cmd.name;
+        act([cmd], name);
+      }, function () {});
+      return true;
+    }
+    if (c.type === 'again') {
+      if (!moves) return false;
+      // just turned by the voice: go back to sing or read it again; otherwise do not turn at its first end
+      if (read.turned && Date.now() - read.turned < 25000) { read.turned = 0; read.sent = read.key = ''; read.tail = []; act([{ cmd: 'prev' }], 'Ще раз'); }
+      else { var p = page(); if (p) read.stay = p.key; tellCard('Ще раз: не гортаю'); }
+      return true;
+    }
+    if (!song) return false;
+    if (c.type === 'restart') { read.sent = ''; act([{ cmd: 'stanza', i: 0 }], 'Спочатку', [{ cmd: 'stanza', i: song.i }]); return true; }
+    if (c.type === 'chorus') {
+      if (song.next && song.next.chorus) act([{ cmd: 'next' }], 'Приспів');
+      else if (!(song.cur && song.cur.chorus)) tellCard('Приспів не поруч: гортайте ‹ ›');
+      return true;
+    }
+    return false;
+  }
+  // a whole phrase on its own, not words of the open verse or song
+  function phrase(text) {
+    if (!opts.phrases || !text) return false;
+    var c = window.VoiceMatch.command(text, { songs: songs || [] }), p = page();
+    if (!c || (p && window.VoiceMatch.inText(text, p.cur + ' ' + p.next))) return false;
+    return run(c);
+  }
+
   // newest first; «Івана 3» gives way to «Івана 3:16» said a moment later
   function note(r) {
     var list = sermon.list;
@@ -583,11 +720,17 @@
       return;
     }
     capPhrase(text);
+    // a phrase cut by the half-minute limit is a piece of a sentence, never a command
+    var cut = rec && rec.cut;
+    if (rec) rec.cut = false;
+    sermon.heard = text || sermon.heard;
+    drawHeard();
+    if (!cut && phrase(text)) { jot(doc, text, []); read.skip = 0; read.tail = []; return; }
     var found = passages(text || ''), added = false;
     jot(doc, text, found);
     found.forEach(function (r) { added = note(r) || added; });
     if (found.length) sermon.context = found[found.length - 1];
-    if (added) quiet();
+    if (added) { atOnce(); quiet(); }
     reader(text, rec ? rec.clock : 0, true);
   }
   function listenOn() {
@@ -597,13 +740,14 @@
     r.pending = {};
     clearTimeout(r.limit);
     r.limit = setTimeout(stop, 2 * 3600000); // nobody listens for two hours by intention
-    sermon = { list: [], context: null, sent: null, before: null };
+    sermon = { list: [], context: null, sent: null, undo: null, said: '', heard: '', choose: null, shownNow: '' };
+    loadSongs().catch(function () {});
     // stopped and started again within half an hour: the same sermon goes on
     var last = docs().pop();
     doc = last && Date.now() - last.end < 30 * 60000 ? last : { at: Date.now(), end: Date.now(), lines: [], refs: [] };
     tail = null;
     prayed = false;
-    read = { on: true, key: '', sent: '', skip: 0, tail: [], wait: 0, shown: '' };
+    read = { key: '', sent: '', skip: 0, tail: [], wait: 0, shown: '', paused: false, stay: '', turned: 0 };
     // a remote session that has ended has no state any more
     r.watch = setInterval(function () { if (R.state() === null) stop(); }, 1000);
     wake();
@@ -673,7 +817,7 @@
 
   function live(m) {
     if (m.at <= rec.from) return; // an answer about the phrase just closed
-    if (m.text !== rec.last) { rec.last = m.text; rec.changed = m.at; capNow(m.text); }
+    if (m.text !== rec.last) { rec.last = m.text; rec.changed = m.at; capNow(m.text); if (m.text) { sermon.heard = m.text; drawHeard(); } }
     // a passage is offered while the preacher is still talking, once it has stopped changing
     var seen = {}, added = false;
     passages(m.text).forEach(function (r) {
@@ -682,10 +826,11 @@
       if (m.at - since > 1.2) added = note(r) || added;
     });
     rec.pending = seen;
-    if (added) quiet();
+    if (added) { atOnce(); quiet(); }
     reader(m.text, m.at, false);
     // a pause closes the phrase; so does half a minute without one, to keep the recogniser quick
     if (rec.last && (m.at - rec.changed > 1.3 || m.at - rec.from > 30)) {
+      if (m.at - rec.changed <= 1.3) rec.cut = rec.cutNext = true; else { rec.cut = !!rec.cutNext; rec.cutNext = false; }
       rec.from = rec.clock;
       rec.last = '';
       rec.pending = {};
