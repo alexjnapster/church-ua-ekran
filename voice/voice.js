@@ -551,7 +551,8 @@
       ctx.createMediaStreamSource(stream).connect(node);
       node.connect(ctx.destination);
       ctx.resume();
-      r.limit = setTimeout(function () { if (rec === r) stop(); }, 20000);
+      // a spoken command ends by itself; a tap that was already released keeps listening (listenOn set its own limit)
+      if (!r.live) r.limit = setTimeout(function () { if (rec === r) stop(); }, 20000);
     }).catch(function (e) {
       if (rec === r) { rec = null; mic.classList.remove('on'); ctx.close(); say('Голос', 'Мікрофон недоступний (' + e.name + '). Дозвольте його в браузері.'); }
     });
