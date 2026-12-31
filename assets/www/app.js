@@ -857,6 +857,7 @@
   var slideSeq = 0;
   var PAR = 0;
   function showSlide(html, key, force) {
+    document.body.classList.toggle("s-presmove", /^<div class="pm /.test(html));
     // KIOSK-SLIDE-RACE-01: the page that counts is the newest one, also in the two frames before it fades in. Looking only at the page already
     // visible put a second page of the same verse on top, and when the text came in just then, the empty one stayed on the screen.
     var main = $("main"), all = main.querySelectorAll(".slide"), cur = all.length ? all[all.length - 1] : null;
@@ -902,6 +903,7 @@
       while (guard++ < 80 && s > minS && (el.scrollHeight > limH || wide())) { s -= 4; el.style.fontSize = s + "px"; }
       if (keep) { el.style.width = ""; el.style.maxWidth = ""; if (s <= minS) el.style.whiteSpace = ""; }
     }
+    fitMoved(root);
     shrinkLines(root);
   }
 
@@ -1318,7 +1320,101 @@
     return '<div class="ytc"><div class="ytc-img"><div class="ytc-ph"></div><div class="ytc-pic" style="background-image:url(\'' + esc(ytThumb(s.video_id)) + '\')"></div>' + (live ? '<div class="ytc-live"><i></i>Наживо</div>' : "") + '</div><div class="ytc-t"><div class="eyebrow">' + (live ? "Трансляція зараз" : "Трансляція") + '</div><div class="h1" data-fit="96" data-min="56" data-h="300">' + esc(sc(s.title || "Служіння онлайн")) + '</div><div class="lead" style="margin-top:22px">' +
       (live ? "Дивіться з телефону — наведіть камеру на код" : isFinite(st) ? "Початок о " + hhmm(st) + (st > Date.now() && st - Date.now() < 3600000 ? " · через " + Math.max(1, Math.round((st - Date.now()) / 60000)) + " хв" : "") + " на YouTube" : "На YouTube") + "</div></div>" + qrBlock(ytWatch(s.video_id), 300) + "</div>";
   }
+  // KIOSK-SLIDE-MOVE-01: text the leader moved in the Church UA slide editor. The shift is counted from the editor's own layout, so such a slide
+  // is drawn the way the editor draws it (SlideRenderer.tsx): the whole screen, its letter sizes, its image place. Slides without a shift never come here.
+  // Sizes are [least rem, percent of the width, most rem].
+  var PM_SIZE = { sm: [[2, 3.8, 4.5], [1.15, 1.9, 2.4]], md: [[2.25, 4.7, 5.5], [1.25, 2.4, 2.5]], lg: [[2.5, 5.8, 7], [1.4, 2.5, 3]], xl: [[2.75, 7.2, 8.75], [1.6, 3.1, 3.75]] };
+  function pmShift(v) {
+    if (!isObj(v)) return null; var x = +v.x, y = +v.y; if (!isFinite(x)) x = 0; if (!isFinite(y)) y = 0;
+    x = Math.max(-200, Math.min(200, x)); y = Math.max(-200, Math.min(200, y)); return x || y ? [x, y] : null;
+  }
+  function pmLine(t) {
+    return esc(polish(t.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").trim())).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/__([^_]+)__/g, "<strong>$1</strong>").replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>").replace(/~~|`/g, "");
+  }
+  function pmText(body) {
+    var out = "", open = "", ls = String(body).replace(/\r/g, "").split("\n");
+    function shut() { if (open) out += open === "p" ? "</p>" : "</li></" + open + ">"; open = ""; }
+    for (var i = 0; i < ls.length; i++) {
+      var l = ls[i].trim(), m;
+      if (!l || /^([-*_]\s*){3,}$/.test(l)) { shut(); continue; }
+      if ((m = /^#{1,6}\s+(.*)$/.exec(l))) { shut(); out += '<p class="pm-h">' + pmLine(m[1]) + "</p>"; continue; }
+      l = l.replace(/^>\s?/, "");
+      m = /^(?:([-*+])|\d+[.)])\s+(.*)$/.exec(l);
+      if (m) { var tag = m[1] ? "ul" : "ol"; if (open === tag) out += "</li><li>"; else { shut(); out += "<" + tag + "><li>"; open = tag; } out += pmLine(m[2]); continue; }
+      if (open) out += "<br>"; else { out += "<p>"; open = "p"; }
+      out += pmLine(l);
+    }
+    shut(); return out;
+  }
+  function pmLines(body) { return String(body).replace(/\r/g, "").split("\n").map(function (l) { return l.trim(); }).filter(Boolean); }
+  // the three layouts with cards: their text stays in its cards, only the title can be moved
+  function pmCards(lay, body) {
+    var ls = pmLines(body), m, c = [];
+    if (lay === "process") {
+      c = ls.filter(function (l) { return /^\d+[.)]\s+\S/.test(l); }).map(function (l) { return l.replace(/^\d+[.)]\s+/, ""); });
+      if (c.length < 2) c = ls.filter(function (l) { return l.charAt(0) !== "#"; });
+      return c.length < 2 ? "" : c.map(function (t, i) { return '<div class="pm-card"><b data-s="b.8">' + (i + 1) + '</b><span data-s="b.72">' + pmLine(t) + "</span></div>"; }).join("");
+    }
+    if (lay === "metrics") {
+      ls.forEach(function (l) {
+        l = l.replace(/^[-*+]\s+/, ""); if (l.charAt(0) === "#") return;
+        m = /^\*\*([^*]+)\*\*\s*[-–—:]?\s*(.*)$/.exec(l) || /^(\S+)\s*[-–—:]\s*(.+)$/.exec(l) || /^(\S*[\d%$€£₴]\S*)\s+(.+)$/.exec(l);
+        if (m) c.push('<div class="pm-m"><b data-s="t1.05">' + esc(m[1].trim()) + '</b><span data-s="b.62">' + pmLine(m[2]) + "</span></div>");
+      });
+      return c.join("");
+    }
+    var parts = String(body).replace(/\r/g, "").split(/^##\s+/m).filter(function (x) { return x.trim(); }), heads = parts.length >= 2;
+    if (!heads) { parts = String(body).split(/^\|\|\|\s*$/m); if (parts.length !== 2 || !parts[0].trim() || !parts[1].trim()) return ""; }
+    return parts.slice(0, 2).map(function (x) {
+      var n = x.indexOf("\n"), h = heads ? (n < 0 ? x : x.slice(0, n)).trim() : "", t = heads ? (n < 0 ? "" : x.slice(n + 1)) : x;
+      return '<div class="pm-side">' + (h ? '<b data-s="b.66">' + pmLine(h) + "</b>" : "") + '<div class="pm-b" data-s="b.78">' + pmText(t) + "</div></div>";
+    }).join("");
+  }
+  function movedHtml(sl) {
+    var st = sl.settings, mv = isObj(st) && isObj(st.move) ? st.move : null; if (!mv || sl.kind === "countdown" || sl.kind === "interlinear-passage") return "";
+    var lay = typeof st.layout === "string" ? st.layout : sl.kind === "verse" ? "verse" : sl.kind === "song" ? "song" : "default";
+    var title = String(sl.title || "").trim(), body = String(sl.body || "").trim(), cards = /^(process|metrics|comparison)$/.test(lay) ? pmCards(lay, body) : "";
+    // only what the editor lets people move: a verse's reference, a quote and the small line of a section stay where they are
+    var mt = title && lay !== "verse" && lay !== "quote" ? pmShift(mv.title) : null, mb = body && !cards && !/^(quote|section|statement)$/.test(lay) ? pmShift(mv.body) : null;
+    if (!mt && !mb) return "";
+    var side = lay === "image-left" || lay === "image-right", serif = st.fontFamily === "serif" || st.fontFamily === "display" || (!st.fontFamily && lay === "verse");
+    var at = function (m) { return m ? ' data-mv="' + m[0] + "," + m[1] + '"' : ""; }, img = sl.image_url ? "background-image:url(\'" + esc(sl.image_url) + "\')" : "";
+    var tk = lay === "section" ? 1.05 : lay === "statement" ? 1.12 : cards ? 0.85 : /^(process|metrics)$/.test(lay) ? 0.85 : 1;
+    var h = !title ? "" : lay === "verse" ? '<div class="pm-ref" data-s="b.62">' + esc(polish(title)) + "</div>" : '<div class="pm-t" data-s="t' + tk + '"' + at(mt) + ">" + esc(polish(title)) + "</div>";
+    if (lay === "section") h += '<i class="pm-hr"></i>';
+    if (cards) h += '<div class="pm-cards">' + cards + "</div>";
+    else if (body) h += lay === "section" || lay === "statement" ? '<div class="pm-b" data-s="b' + (lay === "section" ? 0.62 : 0.8) + '">' + esc(polish(pmLines(body).join(" "))) + "</div>" :
+      '<div class="pm-b" data-s="b' + (lay === "note" ? 0.8 : 1) + '"' + at(mb) + ">" + pmText(body) + "</div>";
+    return '<div class="pm l-' + esc(lay.replace(/[^a-z-]/g, "")) + (side ? " side" : "") + (st.align === "left" && lay !== "verse" ? " left" : "") + (serif ? " ser" : "") + (st.fontFamily === "display" ? " disp" : "") + (img && !side ? " over" : "") +
+      '" data-size="' + (PM_SIZE.hasOwnProperty(st.textSize) ? st.textSize : "lg") + '">' + (img && !side ? '<div class="pm-bg" style="' + img + '"></div>' : "") + '<div class="pm-c">' + h + "</div>" + (img && side ? '<div class="pm-img" style="' + img + '"></div>' : "") + "</div>";
+  }
+  // the letters of a block, in the measures of the slide
+  function pmInk(el) {
+    var w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false), rg = document.createRange(), b = null, n;
+    while ((n = w.nextNode())) { rg.selectNodeContents(n); var rs = rg.getClientRects(); for (var i = 0; i < rs.length; i++) { var q = rs[i]; if (!q.width) continue; if (!b) b = { l: q.left, t: q.top, r: q.right, b: q.bottom }; else { b.l = Math.min(b.l, q.left); b.t = Math.min(b.t, q.top); b.r = Math.max(b.r, q.right); b.b = Math.max(b.b, q.bottom); } } }
+    return b;
+  }
+  function fitMoved(root) {
+    var pm = root.querySelector(".pm"); if (!pm) return;
+    var st = $("stage"), main = $("main"), W = st.offsetWidth, Hh = st.offsetHeight, c = pm.querySelector(".pm-c"), sz = PM_SIZE[pm.getAttribute("data-size")], els = pm.querySelectorAll("[data-s]"), mv = pm.querySelectorAll("[data-mv]"), i;
+    if (!W || !main.offsetWidth) return;
+    var cl = function (a, pc, z) { return Math.min(z, Math.max(a, W * pc / 100)); }, pad = cl(20, 4.2, 64), gap = cl(16, 2.2, 40);
+    pm.style.left = -main.offsetLeft + "px"; pm.style.top = -main.offsetTop + "px"; pm.style.width = W + "px"; pm.style.height = Hh + "px";
+    c.style.padding = pad + "px"; for (i = 1; i < c.children.length; i++) c.children[i].style.marginTop = gap + "px";
+    for (i = 0; i < mv.length; i++) mv[i].style.transform = "";
+    // too much text: everything shrinks together, measured with every block at home
+    var size = function (f) { for (var j = 0; j < els.length; j++) { var a = els[j].getAttribute("data-s"), z = sz[a.charAt(0) === "t" ? 0 : 1], k = +a.slice(1); els[j].style.fontSize = (cl(z[0] * 16 * k, z[1] * k, z[2] * 16 * k) * f).toFixed(2) + "px"; } };
+    var f = 1; size(1); while (f > 0.55 && (c.scrollHeight > c.clientHeight + 4 || c.scrollWidth > c.clientWidth + 4)) { f = Math.max(0.55, f - 0.02); size(f); }
+    // the letters stay 3% of the width inside every edge, as in the editor
+    var fr = pm.getBoundingClientRect(), u = fr.width / W, e = fr.width * 0.03, back = function (a, b) { return (Math.max(0, a) - Math.max(0, b)) / u; }; if (!u) return;
+    for (i = 0; i < mv.length; i++) {
+      var o = mv[i].getAttribute("data-mv").split(","), x = o[0] * W / 100, y = o[1] * W / 100, k = pmInk(mv[i]); if (!k) continue;
+      x += back(fr.left + e - k.l - x * u, k.r + x * u + e - fr.right); y += back(fr.top + e - k.t - y * u, k.b + y * u + e - fr.bottom);
+      mv[i].style.transform = "translate(" + x.toFixed(1) + "px," + y.toFixed(1) + "px)";
+    }
+  }
   function presHtml(p) {
+    var moved = movedHtml(p.slides[0]); if (moved) return moved + (p.slides[1] && p.slides[1].image_url ? '<link rel="prefetch" href="' + esc(p.slides[1].image_url) + '">' : "");
     var sl = p.slides[0], img = sl.image_url ? '<div class="ps-img" style="background-image:url(\'' + esc(sl.image_url) + '\')"></div>' : "";
     var body = String(sl.body || "").replace(/\r/g, "").trim();
     var bullets = body.split(/\n+/).filter(Boolean);
@@ -1766,6 +1862,7 @@
     if (alertChip(el, a, k, hostR)) { alertRoom(0); return; }
     // Portrait: the pill sits in the header band; a tall (several-line) one pushes the content down instead of covering titles.
     if (alertRoom(Math.round((a.bottom - hostR.top) / k + 20))) a = el.getBoundingClientRect();
+    if (document.querySelector(".main .slide.on .pm")) { alertFree(el, a, k, hostR); return; }
     var qs = document.querySelectorAll(".main .qr, .main .qr-t, .main .qr-url, .main .mini-qr, .main .scr-r, .main .cl-qr"), hit = null;
     for (var i = 0; i < qs.length; i++) {
       // a code on the page that is just leaving does not count: the alert would jump over the next page's title
@@ -1786,6 +1883,16 @@
     } else {
       el.style.top = Math.round((hit.bottom - host.top) / k + 16) + "px";
     }
+  }
+  // a slide with moved text can have its words anywhere: the alert keeps its place if that is free, else takes the first free place
+  // from the top along the right edge, the left one or the middle. With no free place it stays where it is, over the words: the alert always wins.
+  function alertFree(el, a, k, host) {
+    var bl = document.querySelectorAll(".main .slide.on .pm-c > *"), ink = [], i, W = host.width / k, Hh = host.height / k, w = a.width / k, h = a.height / k;
+    for (i = 0; i < bl.length; i++) { var b = pmInk(bl[i]); if (b) ink.push(b); }
+    var free = function (x, y) { for (var j = 0; j < ink.length; j++) { var q = ink[j]; if ((q.l - host.left) / k < x + w + 16 && (q.r - host.left) / k > x - 16 && (q.t - host.top) / k < y + h + 12 && (q.b - host.top) / k > y - 12) return false; } return true; };
+    if (free((a.left - host.left) / k, (a.top - host.top) / k)) return;
+    var xs = [W - w - 64, 64, (W - w) / 2], y;
+    for (i = 0; i < 3; i++) for (y = 48; y <= Hh - h - 48; y += 24) if (free(xs[i], y)) { el.style.right = "auto"; el.style.transform = "none"; el.style.left = Math.round(xs[i]) + "px"; el.style.top = y + "px"; return; }
   }
   // the one-line alert sits in the header, left of the clock, where the «Пісня №» capsule waits (it steps aside meanwhile).
   // A long church name or a focused capsule in the way: false, and the chip goes under the clock like the full card.

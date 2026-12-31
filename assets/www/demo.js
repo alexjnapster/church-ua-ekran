@@ -151,6 +151,13 @@ window.DEMO = (function () {
       if (ex === "soon") out.stream = { video_id: "M7lc1UVf-VE", title: "Недільне служіння", status: "upcoming", starts_at: iso(t + 40 * 60000) };
       if (ex === "pres") out.presentation = { id: "p1", title: "Проповідь · Добрий Пастир", index: 1, count: 6, slides: [
         { title: "Він веде мене", body: "Пастир знає кожну вівцю на ім'я\nВін іде попереду, а не жене ззаду\nЙого голос ми впізнаємо в Писанні", image_url: null }, { title: "Іван 10:14", body: "", image_url: null }] };
+      // pm=…: slides whose text was moved in the Church UA editor
+      if (ex === "pres" && Q.pm) {
+        var PM = { top: [null, { title: { x: -10, y: -12 }, body: { x: 0, y: 5 } }], edge: [null, { title: { x: 90, y: -90 }, body: { x: -90, y: 90 } }], left: ["default", { title: { x: 4, y: -6 }, body: { x: 20, y: 8 } }], verse: ["verse", { body: { x: 8, y: 6 } }], img: ["default", { title: { x: -12, y: -14 } }], side: ["image-right", { title: { x: 3, y: -10 } }], process: ["process", { title: { x: -14, y: -4 } }], zero: [null, { title: { x: 0, y: 0 } }] }[Q.pm];
+        var ps = out.presentation.slides[0]; ps.kind = "text"; ps.settings = { layout: PM[0] || undefined, move: PM[1], align: Q.pm === "left" ? "left" : undefined, textSize: Q.pm === "img" ? "xl" : undefined };
+        if (Q.pm === "img" || Q.pm === "side") ps.image_url = "icon.png"; if (Q.pm === "verse") { ps.title = "Івана 10:11"; ps.body = "Я — Добрий Пастир!"; }
+        if (Q.pmlong) ps.body = new Array(9).join(ps.body + "\n");
+      }
       if (ex === "quiz" || ex === "question" || ex === "reveal" || ex === "top" || ex === "end") {
         var st = ex === "quiz" ? "lobby" : ex === "top" ? "leaderboard" : ex;
         out.quiz = { id: "q1", title: "Притчі Ісуса", pin: "482915", state: st, audience: "anyone", index: 2, count: 8, players: 23, answered: st === "question" ? 17 : 23, right: st === "question" ? null : 15, seconds: 20, started_at: iso(t - 6000),
