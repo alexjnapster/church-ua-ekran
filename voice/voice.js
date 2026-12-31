@@ -23,6 +23,7 @@
     '.vx-card div{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.vx-card button{flex:1;min-height:48px;padding:8px 14px;border-radius:14px;background:rgba(255,255,255,.09)}' +
     '.vx-card div.vx-list{display:block}.vx-list button{display:block;width:100%;margin-top:8px;text-align:left;font-size:19px;font-weight:700}' +
     '.vx-card button.vx-lang{display:block;width:100%;min-height:36px;margin-top:8px;background:none;font-size:13px;opacity:.7}' +
+    '.vx-card b.vx-sub{margin-top:10px;min-height:96px;font-size:22px;line-height:1.35;font-weight:600}' +
     '.vx-card button.pri{background:#e8c27a;color:#2a1d05;font-weight:800}.wrap{padding-bottom:110px}body.picking .vx-mic,body.picking .vx-card{display:none}';
   document.head.appendChild(css);
   var mic = document.createElement('button');
@@ -342,19 +343,49 @@
     turn.className = 'vx-lang';
     turn.onclick = function () { read.on = !read.on; read.shown = ''; quiet(); };
     card.appendChild(turn);
-    if ((R.state() || {}).subs) {
-      var subs = el('button', 'Субтитри на екрані: ' + (cap.on ? 'так' : 'ні'));
-      subs.className = 'vx-lang';
-      subs.onclick = function () { capture(!cap.on); quiet(); };
-      card.appendChild(subs);
-      card.appendChild(el('small', 'Почуте бачать усі на екрані. Під час молитви й тиші не показується.'));
+    var screen = !!(R.state() || {}).subs; // an older screen app cannot show them; the phone always can
+    card.appendChild(el('small', 'Субтитри'));
+    var choice = el('div', '');
+    WHERE.forEach(function (w) {
+      if (!screen && (w[0] === 'hall' || w[0] === 'both')) return;
+      var c = el('button', w[1]);
+      if (cap.mode === w[0]) c.className = 'pri';
+      c.onclick = function () { capture(w[0]); quiet(); };
+      choice.appendChild(c);
+    });
+    card.appendChild(choice);
+    if (onPhone()) {
+      var view = el('b', '');
+      view.className = 'vx-sub';
+      card.appendChild(view);
+      drawPhone();
     }
+    if (onHall()) card.appendChild(el('small', 'Почуте бачать усі на екрані. Під час молитви й тиші не показується.'));
     card.appendChild(el('small', 'Текст проповіді зберігається на цьому телефоні. Молитву, позначену на екрані, не записуємо.'));
     card.appendChild(langButton());
   }
 
-  // ------------------------------------------------ live subtitles: off until switched on, each time the mic is
-  var cap = { on: false, prev: '', now: '', sent: '', busy: false, t: null, skip: false };
+  // ------------------------------------------------ live subtitles: off until a place is chosen, each time the mic is
+  var WHERE = [['', 'Ні'], ['hall', 'Екран'], ['phone', 'Телефон'], ['both', 'Обидва']];
+  var cap = { mode: '', prev: '', now: '', sent: '', busy: false, t: null, skip: false };
+  // the words on this phone follow the screen's prayer and silence rule; only a hall darkened by hand does not hide them
+  var mine = { prev: '', now: '', skip: false, at: 0 };
+  function onHall() { return cap.mode === 'hall' || cap.mode === 'both'; }
+  function onPhone() { return cap.mode === 'phone' || cap.mode === 'both'; }
+  function mineHush() {
+    var s = R.state() || {};
+    if (!praying() && !(s.hush && s.cover !== 'dark')) return false;
+    mine.skip = true;
+    mine.prev = mine.now = '';
+    return true;
+  }
+  function drawPhone() {
+    var view = card.querySelector('.vx-sub');
+    if (!view) return;
+    mineHush();
+    if (Date.now() - mine.at > 7000) mine.prev = mine.now = ''; // as on the screen: silence takes the words away
+    view.textContent = (mine.prev + ' ' + mine.now).trim().slice(-200);
+  }
   // prayer, silence, a dark page: nothing is sent, and a phrase begun then stays unsent to its end
   function hush() {
     if (!(R.state() || {}).hush) return false;
@@ -362,14 +393,20 @@
     cap.prev = cap.now = cap.sent = '';
     return true;
   }
-  function capture(on) {
-    if (on === cap.on) return;
-    cap.on = on;
+  function capture(mode) {
+    if (mode === cap.mode) return;
+    var was = onHall();
+    cap.mode = mode;
+    if (!mode) mine.prev = mine.now = '';
+    if (was === onHall() && cap.t && mode) return;
     clearInterval(cap.t);
-    cap.prev = cap.now = cap.sent = '';
-    cap.skip = false;
-    if (on) cap.t = setInterval(capSend, 900);
-    else R.api('/api/cmd', { cmd: 'sub', t: '' }).catch(function () {});
+    cap.t = null;
+    if (was !== onHall()) {
+      cap.prev = cap.now = cap.sent = '';
+      cap.skip = false;
+      if (was) R.api('/api/cmd', { cmd: 'sub', t: '' }).catch(function () {});
+    }
+    if (mode) cap.t = setInterval(function () { if (onPhone()) drawPhone(); if (onHall()) capSend(); }, 900);
   }
   // the newest words, at most one message in flight; a silence sends nothing and the screen clears itself
   function capSend() {
@@ -382,8 +419,16 @@
   }
   // a phrase has ended: it stays in front of the next one for continuity
   function capPhrase(text) {
+    if (mineHush() || mine.skip) mine.skip = mineHush();
+    else if (text) { mine.prev = String(text).slice(-200); mine.now = ''; mine.at = Date.now(); }
+    if (onPhone()) drawPhone();
     if (hush() || cap.skip) { cap.skip = hush(); return; }
     if (text) { cap.prev = String(text).slice(-200); cap.now = ''; }
+  }
+  // the phrase still being said
+  function capNow(text) {
+    if (!mineHush() && !mine.skip) { mine.now = text; mine.at = Date.now(); if (onPhone()) drawPhone(); }
+    if (!hush() && !cap.skip) cap.now = text;
   }
 
   // ------------------------------------------------ following a reading or the singing: the screen turns with the voice
@@ -466,7 +511,7 @@
 
   function live(m) {
     if (m.at <= rec.from) return; // an answer about the phrase just closed
-    if (m.text !== rec.last) { rec.last = m.text; rec.changed = m.at; praying(); if (!hush() && !cap.skip) cap.now = m.text; }
+    if (m.text !== rec.last) { rec.last = m.text; rec.changed = m.at; capNow(m.text); }
     // a passage is offered while the preacher is still talking, once it has stopped changing
     var seen = {}, added = false;
     passages(m.text).forEach(function (r) {
@@ -534,7 +579,7 @@
       clearInterval(r.watch);
       if (lock) { lock.release(); lock = null; }
       sermon = null;
-      capture(false);
+      capture('');
       card.hidden = true;
       tail = doc;
       if (doc.lines.length) transcript();
