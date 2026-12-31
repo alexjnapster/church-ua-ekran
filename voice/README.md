@@ -13,6 +13,9 @@ Hold and speak = a command. Tap = follow the sermon: the microphone stays on unt
 passage named (`VoiceMatch.findVerses`). A new passage or song reaches the screen only by a touch. While listening,
 a passage or song already on the screen turns by itself when its end (or the next part's start) is heard
 (`VoiceMatch.readingStep`); a press on ‹ › wins and the voice waits. It can be switched off on the card.
+While the sermon is followed, what is said is also kept as text on the phone (`localStorage`, the last four), with the
+passages named; «Зупинити» offers to copy it, save a file or delete it. Nothing said in prayer or silence marked on the
+screen is written down.
 «Субтитри на екрані» (off at every start) sends the words being heard to a strip under the page (`{cmd:'sub'}`); the
 screen keeps them nowhere and drops them after 7 s of silence.
 

@@ -49,7 +49,7 @@ const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 
     r.statusCode = 404; r.end();
   });
   await new Promise(z => srv.listen(0, z));
-  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, permissions: ['microphone'] });
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, permissions: ['microphone', 'clipboard-read', 'clipboard-write'] });
   const ph = await ctx.newPage(); await ph.addInitScript(() => { window.VOICE_MODEL = '/voice/model/'; });
   ph.on('pageerror', e => fail.push('phone: ' + e.message));
   const snap = async n => { if (SH) { await ph.waitForTimeout(500); await ph.screenshot({ path: `${SH}/${n}.png` }); } };
@@ -139,7 +139,33 @@ const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 
   await ph.waitForTimeout(6000);
   await hear('ранкове світло ласка нова щодня');
   await until('song 5 verse 1', 'the singing turned the verse');
+  // the sermon as text: what was said, the passages named, nothing from a prayer
+  await tv.evaluate(() => window.__kioskRemote({ cmd: 'cover', c: 'prayer' }));
+  await ph.waitForTimeout(2600);
+  await hear('молимось за сестру олену');
+  await tv.evaluate(() => window.__kioskRemote({ cmd: 'cover', c: 'auto' }));
+  await ph.waitForTimeout(2600);
+  await hear('прочитаємо римлянам 8 28 разом');
+  await card2.getByRole('button', { name: 'Римлян 8:28', exact: true }).click();
   await card2.getByText('Зупинити').click();
+  await card2.getByText('Текст проповіді ·', { exact: false }).waitFor();
+  await ph.evaluate(() => window.__voice.sermon('і на цьому закінчимо'));
+  await snap('voice-transcript');
+  await card2.getByText('Скопіювати').click();
+  await card2.getByText('Скопійовано').waitFor();
+  const copied = await ph.evaluate(() => navigator.clipboard.readText());
+  ok(/Місця з Біблії:\n(.*\n)*• Римлян 8:28 \(було на екрані\)/.test(copied) && /дорогі друзі/.test(copied) && /на цьому закінчимо/.test(copied), 'the transcript: ' + copied);
+  ok(!/олену/.test(copied) && !/олену/.test(await ph.evaluate(() => JSON.stringify(localStorage))), 'a prayer is written down');
+  const [file] = await Promise.all([ph.waitForEvent('download'), card2.getByText('Зберегти файл').click()]);
+  ok(/^propovid-\d{4}-\d\d-\d\d\.txt$/.test(file.suggestedFilename()) && /Римлян 8:28/.test(fs.readFileSync(await file.path(), 'utf8')), 'the saved file');
+  // it is still there after the page is opened again, and goes only when deleted
+  await ph.reload();
+  await ph.locator('.vx-mic').waitFor();
+  await ph.locator('.vx-mic').tap();
+  await card2.getByText('Текст проповіді', { exact: true }).click();
+  await card2.getByText('Видалити').click();
+  await card2.getByText('Так, видалити').click();
+  ok(await ph.evaluate(() => localStorage.getItem('voice.sermons')) === '[]', 'the transcript is not deleted');
   await b.close(); srv.close();
   if (fail.length) { console.log('FAIL\n' + fail.join('\n')); process.exit(1); }
   console.log('voice undo check: ok');
