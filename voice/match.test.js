@@ -1,7 +1,7 @@
 const assert = require('assert');
 global.window = {};
 require('../assets/www/books.js');
-const { parse, parseAll } = require('./match.js');
+const { parse, parseAll, otherPsalm } = require('./match.js');
 require('./books-more.js')(window.BOOKS_UA);
 const songs = [
   { id: 1, n: 1, title: 'О благодать', first: 'О благодать, спасенний я' },
@@ -58,6 +58,24 @@ for (const [said, want] of cases) {
   if (got !== want) { bad++; console.log('FAIL', said, '→', got, 'want', want); }
 }
 console.log(`${cases.length - bad}/${cases.length} passed`);
+// Choosing a translation by voice, and the two psalm numberings.
+data.translations = [['UBIO', 'Огієнко'], ['UTT', 'Турконяк LXX'], ['HOM', 'Хоменко'], ['UKRK', 'Куліш'], ['CUV23', 'Сучасний УБТ'], ['UMT', 'Сучасна мова'], ['PPCH', 'Попченко (НЗ)'], ['TUB', 'Турконяк']];
+const trName = r => r.type === 'tr' ? 'переклад ' + r.id : name(r);
+for (const [said, want] of [
+  ['Переклад Хоменка', ['переклад HOM']],
+  ['Івана 3:16, переклад Огієнка.', ['переклад UBIO', 'Івана 3:16']],
+  ['Перевод Куліша', ['переклад UKRK']],
+  ['Переклад Турконяка', ['переклад TUB']],
+  ['Турконяк LXX', ['переклад UTT']],
+  ['Сучасна мова', ['переклад UMT']],
+  ['Псалом 22', ['Псалми 22']],
+]) {
+  const got = parseAll(said, data).map(trName);
+  if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log('FAIL', said, '→', got, 'want', want); }
+}
+assert.deepStrictEqual([22, 9, 10, 114, 119].map(n => otherPsalm(n, false)), [23, null, 11, null, 120]);
+assert.deepStrictEqual([23, 10, 11, 147].map(n => otherPsalm(n, true)), [22, null, 10, null]);
+delete data.translations;
 for (const [said, want] of many) {
   const got = sayAll(said);
   if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log('FAIL', said, '→', got, 'want', want); }

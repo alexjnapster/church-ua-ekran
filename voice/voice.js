@@ -131,29 +131,76 @@
   }
 
   function songName(s) { return (s.n != null ? '№ ' + s.n + ' · ' : '') + s.title; }
+  function stepName(r) { return r.type === 'next' ? 'Далі' : 'Назад'; }
+
+  // What puts the screen back the way it was before `cmds`, told from the screen's state at that moment.
+  function undoFor(was, cmds) {
+    var out = [];
+    cmds.forEach(function (c) { if (c.cmd === 'tr' && was.trid) out.push({ cmd: 'tr', id: was.trid }); });
+    var shows = cmds.filter(function (c) { return c.cmd === 'scripture' || c.cmd === 'song'; });
+    if (!shows.length) {
+      cmds.slice().reverse().forEach(function (c) { if (c.cmd === 'next' || c.cmd === 'prev') out.push({ cmd: c.cmd === 'next' ? 'prev' : 'next' }); });
+    } else if (was.screen === 'song' && was.song && was.song.id) {
+      var col = was.col;
+      // a verse shown over a song keeps the song's place; another song does not, so it is opened again
+      if (shows.every(function (c) { return c.cmd === 'scripture'; })) out.push({ cmd: 'resume' });
+      else out.push(col ? { cmd: 'play', b: col.id, id: col.song, pos: col.pos } : { cmd: 'song', id: was.song.id }, { cmd: 'stanza', i: was.song.i });
+    } else if (was.scripture) out.push({ cmd: 'scripture', ref: was.scripture.ref });
+    else if (was.screen === 'hall' && was.cover && was.cover !== 'auto') out.push({ cmd: 'cover', c: was.cover });
+    else out.push({ cmd: 'hall' });
+    return out;
+  }
+
   function heard(text) {
     text = String(text || '').trim();
     if (!text) { say('Голос', 'Нічого не почув. Утримуйте мікрофон і кажіть.'); return; }
     var numbered = /^(пісн\S*|песн\S*|song|hymn)\s+(номер\s+|number\s+)?/i.test(text) || /^(номер|number)\s+/i.test(text);
     loadSongs().then(function (list) {
-      var found = window.VoiceMatch.parseAll(text, { books: window.BOOKS_UA, counts: window.BIBLE_COUNTS, songs: list });
+      var st = R.state() || {};
+      var found = window.VoiceMatch.parseAll(text, { books: window.BOOKS_UA, counts: window.BIBLE_COUNTS, songs: list, translations: st.trs });
       var head = 'Почув: ' + text;
       if (!found.length) { say(head, numbered ? 'Такого номера немає' : 'Не впізнав'); return; }
-      // Several commands in one breath: one button each, and the card stays until it is closed.
-      var many = found.length > 1, buttons = [];
-      found.forEach(function (r) {
-        function add(label, cmd) { buttons.push([label, function () { R.send(cmd); }, !buttons.length, many]); }
-        if (r.type === 'verse') add(many ? r.label : 'Показати', { cmd: 'scripture', ref: r.label });
-        else if (r.type === 'song') (many ? r.matches.slice(0, 1) : r.matches).forEach(function (m, i) {
-          add(many || i ? songName(m.song) : 'Показати', { cmd: 'song', id: m.song.id });
-        });
-        else add(many ? stepName(r) : 'Виконати', { cmd: r.type });
-      });
-      var first = found[0];
-      say(head, many ? '' : first.type === 'verse' ? first.label : first.type === 'song' ? songName(first.matches[0].song) : stepName(first), buttons);
+      offer(head, found);
     });
   }
-  function stepName(r) { return r.type === 'next' ? 'Далі' : 'Назад'; }
+
+  // One button for each thing heard. After a tap the card offers to put the screen back.
+  function offer(head, found) {
+    var tr = found[0].type === 'tr' ? found.shift() : null, st = R.state() || {};
+    var many = found.length > 1, items = [];
+    var first = tr ? [{ cmd: 'tr', id: tr.id }] : [], trLabel = tr ? 'Переклад: ' + tr.label : '';
+    function add(label, button, cmds) { items.push({ label: label, button: button, cmds: cmds }); }
+    if (tr && !found.length) add(trLabel, 'Змінити', first);
+    found.forEach(function (r) {
+      if (r.type === 'verse') {
+        var label = r.label + (tr ? ' · ' + tr.label : '');
+        add(label, many ? r.label : 'Показати', first.concat({ cmd: 'scripture', ref: r.label }));
+        var other = r.book === 'PSA' && !many && window.VoiceMatch.otherPsalm(r.chapter, /^(UTT|TUB)$/.test(tr ? tr.id : st.trid));
+        if (other) {
+          var alt = r.label.replace(' ' + r.chapter, ' ' + other);
+          add(alt, alt + ' (інша нумерація)', first.concat({ cmd: 'scripture', ref: alt }));
+        }
+      } else if (r.type === 'song') (many ? r.matches.slice(0, 1) : r.matches).forEach(function (m, i) {
+        add(songName(m.song), many || i ? songName(m.song) : 'Показати', first.concat({ cmd: 'song', id: m.song.id }));
+      });
+      else add(stepName(r), many ? stepName(r) : 'Виконати', first.concat({ cmd: r.type }));
+    });
+    var before = null, done = [];
+    function draw(shown) {
+      var buttons = items.map(function (it, i) {
+        return [it.button, function () {
+          before = before || R.state() || {};
+          it.cmds.forEach(function (c) { done.push(c); R.send(c); });
+          draw(it.label);
+        }, !i && !shown, true];
+      });
+      // one command: once it is on the screen, only the way back is left
+      if (shown && !many) buttons = [];
+      if (shown) buttons.unshift(['Повернути', function () { undoFor(before, done).forEach(R.send); }, true]);
+      say(shown ? 'Надіслано на екран' : head, shown || (many ? '' : items[0].label), buttons);
+    }
+    draw();
+  }
 
   function partial(m) {
     if (!rec) return;
