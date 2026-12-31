@@ -588,6 +588,9 @@ body.leader { overflow: hidden; }
   });
   document.addEventListener("keydown", function (e) { if (e.target.tagName === "INPUT" && e.key === "Enter") { var b = e.target.id === "no" ? "go" : "show"; document.getElementById(b).click(); } });
   if (LEADER && document.documentElement.requestFullscreen) document.addEventListener("click", function () { document.documentElement.requestFullscreen().catch(function () {}); }, { once: true });
+  // VOICE: the microphone button is its own script (voice/voice.js). A microphone needs https; where voice/ is not published, nothing appears.
+  window.__remote = { send: send, api: api, state: function () { return ST; }, msg: msg };
+  if (window.isSecureContext && !LEADER) { var vs = document.createElement("script"); vs.src = "voice/voice.js"; document.head.appendChild(vs); }
   draw();
   if (!WEB) { poll(); shotNext(300); }
   else if (!K) drawPin();

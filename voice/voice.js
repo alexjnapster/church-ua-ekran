@@ -1,0 +1,181 @@
+/* The microphone button on the phone remote: hold and speak a command, or tap and say one phrase. What was heard is
+   only suggested; one tap puts it on the screen. Loaded by remote.html through window.__remote. */
+(function () {
+  'use strict';
+  var R = window.__remote;
+  if (!R || !navigator.mediaDevices || !window.Worker || !window.DecompressionStream) return;
+  var BASE = (document.currentScript && document.currentScript.src || 'voice/voice.js').replace(/[^/]*$/, '');
+  var worker = null, ready = false, loading = null, rec = null, songs = null, ids = 0;
+
+  var css = document.createElement('style');
+  css.textContent = '.vx-mic{position:fixed;z-index:9;right:max(16px,calc(50% - 262px));bottom:calc(18px + env(safe-area-inset-bottom));width:66px;height:66px;border-radius:50%;' +
+    'background:#1c2340;border:1px solid rgba(255,255,255,.18);box-shadow:0 10px 30px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;' +
+    'touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}' +
+    '.vx-mic svg{width:28px;height:28px}.vx-mic.on{background:#c0392b;border-color:#ff8a7a}body.docked .vx-mic{bottom:calc(100px + env(safe-area-inset-bottom))}' +
+    '.vx-card{position:fixed;z-index:9;left:14px;right:14px;max-width:532px;margin:0 auto;bottom:calc(96px + env(safe-area-inset-bottom));padding:14px;border-radius:20px;' +
+    'background:#141a30;border:1px solid rgba(255,255,255,.14);box-shadow:0 14px 40px rgba(0,0,0,.6)}body.docked .vx-card{bottom:calc(178px + env(safe-area-inset-bottom))}' +
+    '.vx-card small{display:block;color:rgba(245,241,232,.6);font-size:13px}.vx-card b{display:block;font-size:21px;margin-top:2px}' +
+    '.vx-card div{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.vx-card button{flex:1;min-height:48px;padding:8px 14px;border-radius:14px;background:rgba(255,255,255,.09)}' +
+    '.vx-card button.pri{background:#e8c27a;color:#2a1d05;font-weight:800}.wrap{padding-bottom:110px}body.picking .vx-mic,body.picking .vx-card{display:none}';
+  document.head.appendChild(css);
+  var mic = document.createElement('button');
+  mic.className = 'vx-mic';
+  mic.setAttribute('aria-label', 'Голос: утримуйте й кажіть');
+  mic.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+  var card = document.createElement('div');
+  card.className = 'vx-card';
+  card.hidden = true;
+  card.setAttribute('role', 'status');
+  document.body.appendChild(card);
+  document.body.appendChild(mic);
+
+  function el(tag, text) { var e = document.createElement(tag); e.textContent = text; return e; }
+  // buttons: [label, action, primary]
+  function say(small, big, buttons) {
+    card.textContent = '';
+    card.hidden = false;
+    card.appendChild(el('small', small));
+    if (big) card.appendChild(el('b', big));
+    var row = el('div', '');
+    (buttons || []).concat([['Закрити', null]]).forEach(function (x) {
+      var b = el('button', x[0]);
+      if (x[2]) b.className = 'pri';
+      b.onclick = function () { card.hidden = true; if (x[1]) x[1](); };
+      row.appendChild(b);
+    });
+    card.appendChild(row);
+  }
+
+  function script(src) {
+    return new Promise(function (ok, no) { var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
+  }
+  function bytes(name) {
+    return fetch(BASE + 'model/' + name).then(function (r) { if (!r.ok) throw new Error(name + ' ' + r.status); return r.arrayBuffer(); });
+  }
+  function unzip(buf) {
+    var b = new Uint8Array(buf, 0, 2);
+    if (b[0] !== 0x1f || b[1] !== 0x8b) return buf;
+    return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  }
+  // The speech model (37 MB) is fetched on the first press, not when the remote opens.
+  function load() {
+    if (loading) return loading;
+    say('Голос', 'Завантажую мовну модель (37 МБ)…');
+    loading = (window.BOOKS_UA ? Promise.resolve() : script(BASE + '../books.js'))
+      .then(function () { return script(BASE + 'books-more.js'); })
+      .then(function () { return script(BASE + 'match.js'); })
+      .then(function () {
+        return Promise.all([bytes('tinyasr.wasm'), bytes('tinyasr-relaxed.wasm'), bytes('model.bin').then(unzip), bytes('vad.bin').then(unzip)]);
+      }).then(function (f) {
+        return new Promise(function (ok, no) {
+          worker = new Worker(BASE + 'asr-worker.js');
+          worker.onmessage = function (ev) {
+            var m = ev.data;
+            if (m.type === 'ready') { ready = true; say('Голос', 'Готово. Утримуйте мікрофон і кажіть.'); ok(); }
+            else if (m.type === 'text') partial(m);
+            else if (m.type === 'phrase') heard(m.text);
+            else if (m.type === 'error') { say('Голос', 'Не вийшло: ' + m.text); no(new Error(m.text)); }
+          };
+          worker.postMessage({ type: 'init', plain: f[0], relaxed: f[1], model: f[2], vad: f[3] }, f);
+        });
+      }).catch(function (e) { loading = null; say('Голос', 'Не вдалося завантажити модель. Перевірте інтернет.'); throw e; });
+    return loading;
+  }
+
+  // The screen's own songbooks, asked once: titles are matched on the phone, so a misheard word still finds the song.
+  function loadSongs() {
+    if (songs) return Promise.resolve(songs);
+    var all = [], seen = {};
+    function add(list) { (list && list.songs || []).forEach(function (x) { if (!seen[x[0]]) { seen[x[0]] = 1; all.push({ id: x[0], n: x[1], title: x[2] }); } }); }
+    return R.api('/api/cmd', { cmd: 'lists' }).then(function (s) {
+      return (s.lists || []).reduce(function (chain, l) {
+        return chain.then(function () { return R.api('/api/cmd', { cmd: 'list', b: l[0] }); }).then(function (got) { add(got.list); });
+      }, Promise.resolve());
+    }).then(function () { if (all.length) songs = all; return all; }, function () { return all; });
+  }
+
+  function songName(s) { return (s.n != null ? '№ ' + s.n + ' · ' : '') + s.title; }
+  function heard(text) {
+    text = String(text || '').trim();
+    if (!text) { say('Голос', 'Нічого не почув. Утримуйте мікрофон і кажіть.'); return; }
+    var numbered = /^(пісн\S*|песн\S*|song|hymn)\s+(номер\s+|number\s+)?/i.test(text) || /^(номер|number)\s+/i.test(text);
+    loadSongs().then(function (list) {
+      var r = window.VoiceMatch.parse(text, { books: window.BOOKS_UA, counts: window.BIBLE_COUNTS, songs: list });
+      var head = 'Почув: ' + text;
+      if (r && r.type === 'verse') say(head, r.label, [['Показати', function () { R.send({ cmd: 'scripture', ref: r.label }); }, true]]);
+      else if (r && (r.type === 'next' || r.type === 'prev')) say(head, r.type === 'next' ? 'Далі' : 'Назад', [['Виконати', function () { R.send({ cmd: r.type }); }, true]]);
+      else if (r && r.type === 'song') {
+        say(head, songName(r.matches[0].song), r.matches.map(function (m, i) {
+          return [i ? songName(m.song) : 'Показати', function () { R.send({ cmd: 'song', id: m.song.id }); }, !i];
+        }));
+      } else say(head, numbered ? 'Такого номера немає' : 'Не впізнав');
+    });
+  }
+
+  function partial(m) {
+    if (!rec) return;
+    if (m.text !== rec.last) { rec.last = m.text; rec.changed = m.at; if (m.text) say('Слухаю…', m.text); }
+    // A tap listens for one phrase; a held button listens until it is let go.
+    else if (!rec.down && rec.last && m.at - rec.changed > 1.3) stop();
+  }
+
+  function start() {
+    var Ctx = window.AudioContext || window.webkitAudioContext, ctx = new Ctx(); // made inside the press: iOS needs that
+    var r = rec = { ctx: ctx, down: true, at: Date.now(), last: '', changed: 0, clock: 0, pend: [], n: 0 };
+    mic.classList.add('on');
+    say('Слухаю…', '');
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      if (rec !== r) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+      var node = ctx.createScriptProcessor(4096, 1, 1);
+      r.stream = stream;
+      r.node = node;
+      node.onaudioprocess = function (e) { if (rec === r) feed(r, e.inputBuffer.getChannelData(0), ctx.sampleRate); };
+      ctx.createMediaStreamSource(stream).connect(node);
+      node.connect(ctx.destination);
+      ctx.resume();
+      r.limit = setTimeout(function () { if (rec === r) stop(); }, 20000);
+    }).catch(function (e) {
+      if (rec === r) { rec = null; mic.classList.remove('on'); ctx.close(); say('Голос', 'Мікрофон недоступний (' + e.name + '). Дозвольте його в браузері.'); }
+    });
+  }
+  function feed(r, input, rate) {
+    var step = rate / 16000, out = new Float32Array(Math.floor(input.length / step));
+    for (var i = 0; i < out.length; i++) {
+      var a = Math.floor(i * step), z = Math.max(a + 1, Math.floor((i + 1) * step)), s = 0;
+      for (var j = a; j < z; j++) s += input[j] || 0;
+      out[i] = s / (z - a);
+    }
+    r.clock += out.length / 16000;
+    worker.postMessage({ type: 'audio', pcm: out, at: r.clock }, [out.buffer]);
+  }
+  function stop() {
+    var r = rec;
+    if (!r) return;
+    rec = null;
+    mic.classList.remove('on');
+    clearTimeout(r.limit);
+    if (r.node) r.node.disconnect();
+    if (r.stream) r.stream.getTracks().forEach(function (t) { t.stop(); });
+    r.ctx.close();
+    worker.postMessage({ type: 'end', id: ++ids });
+  }
+
+  mic.addEventListener('pointerdown', function (e) {
+    e.preventDefault();
+    if (!ready) { load().catch(function () {}); return; }
+    if (rec) { stop(); return; }
+    try { mic.setPointerCapture(e.pointerId); } catch (x) {}
+    start();
+  });
+  function release() {
+    if (!rec) return;
+    var r = rec;
+    r.down = false;
+    if (Date.now() - r.at > 500) setTimeout(function () { if (rec === r) stop(); }, 300); // held: ends on release, after the last syllable
+  }
+  mic.addEventListener('pointerup', release);
+  mic.addEventListener('pointercancel', release);
+  mic.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+  window.__voice = { heard: function (t) { return load().then(function () { heard(t); }); } }; // for the browser check
+})();
