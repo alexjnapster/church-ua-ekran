@@ -392,7 +392,7 @@
   function page() {
     var st = R.state() || {}, sc = st.scripture, song = st.screen === 'song' && st.song;
     if (sc && sc.cur && sc.nx && sc.nx.text) return { key: sc.ref + '|' + sc.cur, cur: sc.cur, next: sc.nx.text, label: sc.nx.ref };
-    if (song && song.id && song.cur && song.next) return { key: song.id + '|' + song.i, cur: song.cur.lines.join(' '), next: song.next.lines.join(' '), label: 'куплет ' + (song.i + 2) + ' з ' + song.n };
+    if (song && song.id && song.cur && song.next) return { key: song.id + '|' + song.i, cur: song.cur.lines.join(' '), next: song.next.lines.join(' '), sung: true, label: 'куплет ' + (song.i + 2) + ' з ' + song.n };
     return null;
   }
   function reader(text, at, ended) {
@@ -404,7 +404,7 @@
         read.key = p.key;
       }
       var heard = read.tail.concat(words.slice(read.skip));
-      if (read.on && p.key !== read.sent && at >= read.wait && window.VoiceMatch.readingStep(heard.join(' '), p.cur, p.next)) {
+      if (read.on && p.key !== read.sent && at >= read.wait && window.VoiceMatch.readingStep(heard.join(' '), p.cur, p.next, p.sung)) {
         read.sent = p.key;
         read.skip = words.length;
         read.tail = [];

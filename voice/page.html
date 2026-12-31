@@ -38,6 +38,7 @@ a{color:var(--accent)}
 <div class="muted">Скажіть місце з Біблії («Івана три шістнадцять»), назву чи перший рядок пісні, «пісня номер 25» або «наступний вірш». Звук нікуди не надсилається, а на екран залу ця сторінка ще нічого не показує.</div>
 <div class="bar" id="langs"><button data-l="uk" class="sel">Українська</button><button data-l="ru">Русский</button><button data-l="en">English</button></div>
 <label class="muted" style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="sermon"> Проповідь: ловити лише місця з Біблії у звичайній мові</label>
+<label class="muted" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="sing"> Спів: шукати пісню й рядок за тим, що співають</label>
 <button id="mic" disabled>Завантаження…</button>
 <div id="status" class="muted"></div>
 <progress id="dl" value="0" max="1"></progress>
@@ -110,7 +111,7 @@ onmessage = async ev => {
 (function () {
   const $ = id => document.getElementById(id);
   const log = [];
-  let songs = [], worker, ctx, stream, node, listening = false, last = '', changed = 0;
+  let songs = [], worker, ctx, stream, node, listening = false, last = '', changed = 0, from = 0;
 
   async function file(name, size, onBytes) {
     const r = await fetch(name);
@@ -143,9 +144,10 @@ onmessage = async ev => {
     if (m.type === 'ready') { $('dl').hidden = true; $('mic').disabled = false; $('mic').textContent = 'Слухати'; $('status').textContent = 'Готово.'; }
     else if (m.type === 'text') {
       if (!listening) return;
-      if (m.text !== last) { last = m.text; changed = m.at; $('heard').textContent = m.text; }
+      if (m.text !== last) { if (!last) from = m.at; last = m.text; changed = m.at; $('heard').textContent = m.text; }
       // A phrase ends when the words stop changing.
-      else if (last && m.at - changed > 1.3) endPhrase();
+      // Singing has few pauses, so a long phrase is closed too.
+      else if (last && (m.at - changed > 1.3 || ($('sing').checked && m.at - from > 12))) endPhrase();
     } else if (m.type === 'phrase') suggest(m.text, m.id);
     else if (m.type === 'error') { $('status').textContent = 'Помилка: ' + m.text; }
   }
@@ -154,13 +156,34 @@ onmessage = async ev => {
     sent[++ids] = performance.now(); last = '';
     worker.postMessage({ type: 'end', id: ids });
   }
+  let before = '';
   let context = null; // the last passage named, for «а в сімнадцятому вірші»
   function suggest(text, id) {
     text = text.trim();
     if (!text) return;
     $('heard').textContent = '';
     const data = { books: window.BOOKS_UA, counts: window.BIBLE_COUNTS, songs }, talk = $('sermon').checked;
-    const found = talk ? VoiceMatch.findVerses(text, data, context) : VoiceMatch.parseAll(text, data);
+    const singing = $('sing').checked;
+    const found = singing ? [] : talk ? VoiceMatch.findVerses(text, data, context) : VoiceMatch.parseAll(text, data);
+    // words that are no command may be sung: find the song and its lines
+    // sung phrases are short: if this one alone says nothing, try it with the one before
+    const line = singing || (!talk && !found.length) ? VoiceMatch.findLine(text, songs) || (singing && before ? VoiceMatch.findLine(before + ' ' + text, songs) : null) : null;
+    before = text;
+    if (line) {
+      const s = line.song, title = (s.n ? '№ ' + s.n + ' · ' : '') + s.title;
+      const entry = { heard: text, got: title + ' · рядок ' + (line.from + 1) + (line.to > line.from ? '–' + (line.to + 1) : ''), ok: null, wait: Math.round(performance.now() - (sent[id] || performance.now())) };
+      log.push(entry);
+      const card = document.createElement('div'); card.className = 'card';
+      const b = document.createElement('b'); b.textContent = title;
+      const words = document.createElement('div'); words.textContent = line.text;
+      const h = document.createElement('div'); h.className = 'muted'; h.textContent = 'Почув: ' + text;
+      const row = document.createElement('div'); row.className = 'row';
+      for (const [label, ok] of [['Правильно', true], ['Не те', false]]) {
+        const e = document.createElement('button'); e.textContent = label; e.onclick = () => { entry.ok = ok; card.className = 'card ' + (ok ? 'ok' : 'no'); }; row.append(e);
+      }
+      card.append(b, words, h, row); $('list').prepend(card);
+      return;
+    }
     if (talk && found.length) context = found[found.length - 1];
     if (talk && !found.length) { log.push({ heard: text, got: null, ok: null, wait: 0 }); $('heard').textContent = 'Почув (без місця з Біблії): ' + text; return; }
     const r = found[0];

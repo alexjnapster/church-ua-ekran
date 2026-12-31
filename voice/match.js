@@ -163,7 +163,8 @@
     });
     return row[heard.length];
   }
-  function readingStep(heard, cur, next) {
+  // `sung`: a held line runs long, so the verse turns at its very last word, not on the way to it.
+  function readingStep(heard, cur, next, sung) {
     var said = readWords(heard).slice(-9), now = readWords(cur), then = readWords(next);
     if (!then.length || said.length < 2) return false;
     function reached(want) { var n = inOrder(want, said); return want.length >= 2 && n >= Math.min(3, want.length) ? n : 0; }
@@ -173,7 +174,41 @@
     var tail = now.slice(-4);
     // a line sung twice over would turn the page at its first time through
     if (now.length > tail.length + 1 && inOrder(tail, now.slice(0, -tail.length)) >= Math.min(3, tail.length)) return false;
-    return !!reached(tail) && inOrder(tail.slice(-2), said.slice(-3)) > 0;
+    return !!reached(tail) && inOrder(tail.slice(sung ? -1 : -2), said.slice(-3)) > 0;
+  }
+
+  // Sung words → the song and its lines. songs carry `lines`. A phrase may start anywhere in the song.
+  function findLine(text, songs) {
+    var heard = readWords(text);
+    if (heard.length < 4) return null;
+    var close = (songs || []).map(function (s) {
+      if (!s.lines) return null;
+      var words = [], at = [], has = {}, count = 0;
+      s.lines.forEach(function (l, i) { readWords(l).forEach(function (w) { words.push(w); at.push(i); has[w] = true; }); });
+      heard.forEach(function (w) { if (has[w]) count++; });
+      return count >= 3 ? { song: s, words: words, at: at, count: count } : null;
+    }).filter(Boolean).sort(function (a, b) { return b.count - a.count; }).slice(0, 25);
+    var best = null;
+    // the first words of a song, even when what follows is sung differently from the book
+    function start(t) { return fold(t).split(' ').slice(0, 3).join(' '); }
+    var opening = start(text);
+    (songs || []).forEach(function (s) {
+      if (!s.lines || like(opening, start(s.lines[0])) < 0.85) return;
+      if (!best || (best.song.n == null && s.n != null)) best = { song: s, score: 0.65, from: 0, to: 0 };
+    });
+    close.forEach(function (c) {
+      for (var from = 0; from < c.words.length; from++) {
+        var part = c.words.slice(from, from + heard.length), n = inOrder(part, heard);
+        // of two equal stretches, the one that begins with a word that was sung
+        var score = n / heard.length + (heard.indexOf(part[0]) >= 0 ? 0.001 : 0);
+        // the same words in two songs: the one with a number in the songbook
+        if (score >= 0.6 && (!best || score > best.score || (score === best.score && best.song.n == null && c.song.n != null))) {
+          best = { song: c.song, score: score, from: c.at[from], to: c.at[from + part.length - 1] };
+        }
+      }
+    });
+    if (best) best.text = best.song.lines.slice(best.from, best.to + 1).join(' / ');
+    return best;
   }
 
   // songs: [{id, n, title, first}]. Matches the title or the first line, or «пісня номер 25».
@@ -272,6 +307,6 @@
     return whole ? [whole] : [];
   }
 
-  var api = { readingStep: readingStep, findVerses: findVerses, otherPsalm: otherPsalm, parseAll: parseAll, parse: parse, tokens: tokens, parseVerse: parseVerse, findSongs: findSongs };
+  var api = { findLine: findLine, readingStep: readingStep, findVerses: findVerses, otherPsalm: otherPsalm, parseAll: parseAll, parse: parse, tokens: tokens, parseVerse: parseVerse, findSongs: findSongs };
   if (typeof module === 'object') module.exports = api; else root.VoiceMatch = api;
 })(this);
