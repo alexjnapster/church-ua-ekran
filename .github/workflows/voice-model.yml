@@ -1,0 +1,27 @@
+# Publishes the speech model for voice control to GitHub Pages (voice/README.md). Nothing 37 MB goes into git.
+name: voice-model
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [voice/fetch-model.sh, voice/model.sha256, .github/workflows/voice-model.yml]
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency: pages
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: voice/fetch-model.sh && cd voice/model && sha256sum -c ../model.sha256
+      - run: mkdir -p site && cp -r voice/model site/model && cp LICENSE site/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

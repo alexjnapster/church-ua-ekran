@@ -30,6 +30,7 @@ server.listen(0, async () => {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, permissions: ['microphone'] });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
+  await page.addInitScript(() => { window.VOICE_MODEL = '/voice/model/'; });
   await page.goto(`http://localhost:${server.address().port}/?k=123456`);
   await page.locator('.vx-mic').waitFor();
   const card = page.locator('.vx-card');

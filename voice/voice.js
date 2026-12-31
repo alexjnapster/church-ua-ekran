@@ -5,6 +5,10 @@
   var R = window.__remote;
   if (!R || !navigator.mediaDevices || !window.Worker || !window.DecompressionStream) return;
   var BASE = (document.currentScript && document.currentScript.src || 'voice/voice.js').replace(/[^/]*$/, '');
+  // The 37 MB model lives on GitHub Pages (.github/workflows/voice-model.yml), not in Church UA; the check points it at a local copy.
+  var MODEL = window.VOICE_MODEL || 'https://alexjnapster.github.io/church-ua-ekran/model/';
+  var CACHE = 'voice-model-1'; // change when the model files change
+  var SIZES = { 'tinyasr.wasm': 885977, 'tinyasr-relaxed.wasm': 881201, 'model.bin': 33400935, 'vad.bin': 1936861 };
   var worker = null, ready = false, loading = null, rec = null, songs = null, ids = 0;
 
   var css = document.createElement('style');
@@ -44,13 +48,37 @@
       row.appendChild(b);
     });
     card.appendChild(row);
+    // GPL-3.0-or-later (tinyasr): whoever gets the voice code is told where its source is.
+    var src = el('a', 'Вихідний код (GPL-3.0)');
+    src.href = 'https://github.com/alexjnapster/church-ua-ekran';
+    src.target = '_blank';
+    src.rel = 'noopener';
+    src.style.cssText = 'display:block;margin-top:8px;font-size:12px;color:inherit;opacity:.5';
+    card.appendChild(src);
   }
 
   function script(src) {
     return new Promise(function (ok, no) { var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
   }
-  function bytes(name) {
-    return fetch(BASE + 'model/' + name).then(function (r) { if (!r.ok) throw new Error(name + ' ' + r.status); return r.arrayBuffer(); });
+  // Downloaded once, then kept in the browser's cache. step(n) reports the bytes received.
+  function bytes(name, step) {
+    var url = MODEL + name;
+    var store = window.caches ? caches.open(CACHE).catch(function () { return null; }) : Promise.resolve(null);
+    return store.then(function (c) {
+      return (c ? c.match(url) : Promise.resolve(null)).then(function (hit) {
+        if (hit) return hit.arrayBuffer().then(function (b) { step(b.byteLength); return b; });
+        return fetch(url).then(function (r) {
+          if (!r.ok) throw new Error(name + ' ' + r.status);
+          var reader = r.body.getReader(), parts = [];
+          return reader.read().then(function next(x) {
+            if (!x.done) { parts.push(x.value); step(x.value.byteLength); return reader.read().then(next); }
+            var blob = new Blob(parts);
+            if (c && blob.size === SIZES[name]) c.put(url, new Response(blob)).catch(function () {});
+            return blob.arrayBuffer();
+          });
+        });
+      });
+    });
   }
   function unzip(buf) {
     var b = new Uint8Array(buf, 0, 2);
@@ -65,7 +93,15 @@
       .then(function () { return script(BASE + 'books-more.js'); })
       .then(function () { return script(BASE + 'match.js'); })
       .then(function () {
-        return Promise.all([bytes('tinyasr.wasm'), bytes('tinyasr-relaxed.wasm'), bytes('model.bin').then(unzip), bytes('vad.bin').then(unzip)]);
+        var got = 0, shown = -1, total = 0, name;
+        for (name in SIZES) total += SIZES[name];
+        function step(n) {
+          got += n;
+          var pct = Math.min(100, Math.floor(got * 100 / total));
+          if (pct !== shown) { shown = pct; say('Голос', 'Завантажую мовну модель (37 МБ)… ' + pct + '%'); }
+        }
+        function file(n) { return bytes(n, step); }
+        return Promise.all([file('tinyasr.wasm'), file('tinyasr-relaxed.wasm'), file('model.bin').then(unzip), file('vad.bin').then(unzip)]);
       }).then(function (f) {
         return new Promise(function (ok, no) {
           worker = new Worker(BASE + 'asr-worker.js');
