@@ -1444,3 +1444,38 @@ body.al-tight .give .h1 { font-size: 84px; }
 .dk .ci-mic svg { width: 28px; height: 28px; margin: 0; }
 .dk.on { color: var(--ink); } .dk.on .ci-mic { background: linear-gradient(135deg, #a6f0c0, #2f9e63) !important; color: #04210f; box-shadow: 0 0 0 3px rgba(94,224,143,.45); }
 .dock-in.mic .dk { width: 124px; } .dock-in.mic.most .dk { width: 112px; font-size: 18px; } .dock-in.mic .dk.sm { width: 74px; }
+
+/* KIOSK-SLIDE-MOVE-01: a slide whose text was moved in the Church UA editor covers the whole screen and is laid out as there (sizes come from app.js) */
+body.s-presmove .top, body.s-presmove .foot { opacity: 0; pointer-events: none; }
+.pm { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; color: var(--ink); }
+.pm.side { flex-direction: row; justify-content: flex-start; }
+.pm.over { color: #fff; }
+.pm-bg { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: center/cover no-repeat; opacity: .4; }
+.pm.l-full-bleed .pm-bg { opacity: 1; }
+.pm.over:not(.l-full-bleed):before { content: ""; position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: #000; }
+.pm.over:not(.l-full-bleed):after { content: ""; position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: linear-gradient(0deg, rgba(0,0,0,.9), rgba(0,0,0,.5) 50%, rgba(0,0,0,.2)); }
+.pm-img { width: 50%; height: 100%; flex: none; background: center/cover no-repeat; }
+.pm-c { position: relative; z-index: 2; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; text-align: center; width: 100%; max-width: 1500px; max-height: 100%; }
+.pm.side .pm-c { width: 50%; height: 100%; justify-content: center; }
+.pm.left .pm-c { align-items: flex-start; text-align: left; }
+.pm-c > * { flex: none; max-width: 100%; box-sizing: border-box; }
+.pm-t { font-weight: 600; line-height: 1.05; letter-spacing: -.01em; text-wrap: balance; overflow-wrap: break-word; }
+.pm-b { max-width: 1400px; line-height: 1.25; text-wrap: balance; overflow-wrap: break-word; }
+.pm.ser .pm-t, .pm.ser .pm-b { font-family: var(--serif); }
+.pm.disp .pm-t, .pm.l-verse .pm-b { font-style: italic; }
+.pm.l-verse .pm-b { font-weight: 500; }
+.pm.l-song .pm-b { max-width: 1100px; line-height: 1.45; }
+.pm.l-note .pm-b { max-width: 900px; opacity: .9; }
+.pm.l-section .pm-b { max-width: 1100px; opacity: .75; }
+.pm.l-statement .pm-b { max-width: 1000px; opacity: .8; }
+.pm-b p, .pm-b ul, .pm-b ol { margin: 8px 0; }
+.pm-b ul, .pm-b ol { display: inline-block; text-align: left; padding-left: 1.2em; }
+.pm-b ul { list-style: disc; } .pm-b ol { list-style: decimal; }
+.pm-h { font-size: 1.22em; font-weight: 600; line-height: 1.25; }
+.pm-ref { border: 1px solid currentColor; border-radius: 999px; padding: 8px 24px; opacity: .9; }
+.pm-hr { display: block; width: 80px; height: 1px; background: currentColor; opacity: .4; }
+.pm-cards { display: flex; flex-wrap: wrap; justify-content: center; width: 100%; }
+.pm-card, .pm-side { flex: 1 1 0; min-width: 240px; margin: 12px; padding: 29px; border: 1px solid var(--line); border-radius: 24px; background: rgba(128,128,128,.08); box-sizing: border-box; }
+.pm-card b, .pm-card span, .pm-m b, .pm-m span { display: block; line-height: 1.3; } .pm-card b { margin-bottom: 14px; font-weight: 600; }
+.pm-side { text-align: left; min-width: 400px; } .pm-side b { display: block; margin-bottom: 8px; font-weight: 600; opacity: .8; }
+.pm-m { flex: 1 1 0; min-width: 240px; margin: 20px; } .pm-m b { font-weight: 600; line-height: 1.15; } .pm-m span { margin-top: 12px; opacity: .75; }
