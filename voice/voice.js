@@ -257,7 +257,44 @@
     });
     action('Зупинити', stop);
     card.appendChild(row);
+    if (read.shown) card.appendChild(el('small', 'Погортав за голосом: ' + read.shown));
+    var turn = el('button', 'Гортати за голосом: ' + (read.on ? 'так' : 'ні'));
+    turn.className = 'vx-lang';
+    turn.onclick = function () { read.on = !read.on; read.shown = ''; quiet(); };
+    card.appendChild(turn);
     card.appendChild(langButton());
+  }
+
+  // ------------------------------------------------ following a reading or the singing: the screen turns with the voice
+  var read = { on: true };
+  // What is on the screen and what ‹ › would bring next: a passage, or a verse of a song this screen leads itself.
+  function page() {
+    var st = R.state() || {}, sc = st.scripture, song = st.screen === 'song' && st.song;
+    if (sc && sc.cur && sc.nx && sc.nx.text) return { key: sc.ref + '|' + sc.cur, cur: sc.cur, next: sc.nx.text, label: sc.nx.ref };
+    if (song && song.id && song.cur && song.next) return { key: song.id + '|' + song.i, cur: song.cur.lines.join(' '), next: song.next.lines.join(' '), label: 'куплет ' + (song.i + 2) + ' з ' + song.n };
+    return null;
+  }
+  function reader(text, at, ended) {
+    var p = page(), words = String(text || '').split(/\s+/).filter(Boolean);
+    if (p) {
+      if (p.key !== read.key) {
+        // a hand on ‹ › or another passage: it wins, what was heard before it is forgotten and the voice waits a little
+        if (read.key && read.sent !== read.key) { read.skip = words.length; read.tail = []; read.wait = at + 5; read.shown = ''; quiet(); }
+        read.key = p.key;
+      }
+      var heard = read.tail.concat(words.slice(read.skip));
+      if (read.on && p.key !== read.sent && at >= read.wait && window.VoiceMatch.readingStep(heard.join(' '), p.cur, p.next)) {
+        read.sent = p.key;
+        read.skip = words.length;
+        read.tail = [];
+        read.wait = at + 1.5;
+        read.shown = p.label;
+        R.send({ cmd: 'next' });
+        quiet();
+      }
+    } else read.key = '';
+    // the next phrase goes on from the end of this one
+    if (ended) { read.tail = read.tail.concat(words.slice(read.skip)).slice(-6); read.skip = 0; }
   }
   // newest first; «Івана 3» gives way to «Івана 3:16» said a moment later
   function note(r) {
@@ -274,6 +311,7 @@
     found.forEach(function (r) { added = note(r) || added; });
     if (found.length) sermon.context = found[found.length - 1];
     if (added) quiet();
+    reader(text, rec ? rec.clock : 0, true);
   }
   function listenOn() {
     var r = rec;
@@ -283,6 +321,7 @@
     clearTimeout(r.limit);
     r.limit = setTimeout(stop, 2 * 3600000); // nobody listens for two hours by intention
     sermon = { list: [], context: null, sent: null, before: null };
+    read = { on: true, key: '', sent: '', skip: 0, tail: [], wait: 0, shown: '' };
     // a remote session that has ended has no state any more
     r.watch = setInterval(function () { if (R.state() === null) stop(); }, 1000);
     wake();
@@ -305,6 +344,7 @@
     });
     rec.pending = seen;
     if (added) quiet();
+    reader(m.text, m.at, false);
     // a pause closes the phrase; so does half a minute without one, to keep the recogniser quick
     if (rec.last && (m.at - rec.changed > 1.3 || m.at - rec.from > 30)) {
       rec.from = rec.clock;

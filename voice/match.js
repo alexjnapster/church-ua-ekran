@@ -147,6 +147,35 @@
     return out;
   }
 
+  // Following a reading: has the reader reached the end of what is on the screen, or begun what comes next?
+  // Words are compared loosely (recognition mistakes, і/и), short ones are ignored.
+  function readWords(s) { return fold(String(s || '').replace(/[\u0300-\u036f](?<!\u0306|\u0308)/g, '')).split(' ').filter(function (w) { return w.length >= 3; }); }
+  // how many of `want`, in order, are among the last words heard (longest common subsequence)
+  function inOrder(want, heard) {
+    var row = heard.map(function () { return 0; }).concat(0);
+    want.forEach(function (w) {
+      var diag = 0;
+      heard.forEach(function (h, j) {
+        var up = row[j + 1], same = w === h || (w.length >= 4 && like(w, h) >= 0.7);
+        row[j + 1] = same ? diag + 1 : Math.max(up, row[j]);
+        diag = up;
+      });
+    });
+    return row[heard.length];
+  }
+  function readingStep(heard, cur, next) {
+    var said = readWords(heard).slice(-9), now = readWords(cur), then = readWords(next);
+    if (!then.length || said.length < 2) return false;
+    function reached(want) { var n = inOrder(want, said); return want.length >= 2 && n >= Math.min(3, want.length) ? n : 0; }
+    var begun = reached(then.slice(0, 4));
+    if (begun && begun > inOrder(now.slice(0, 4), said)) return true;
+    // the end of the verse counts only when it was just said
+    var tail = now.slice(-4);
+    // a line sung twice over would turn the page at its first time through
+    if (now.length > tail.length + 1 && inOrder(tail, now.slice(0, -tail.length)) >= Math.min(3, tail.length)) return false;
+    return !!reached(tail) && inOrder(tail.slice(-2), said.slice(-3)) > 0;
+  }
+
   // songs: [{id, n, title, first}]. Matches the title or the first line, or «пісня номер 25».
   function findSongs(text, songs) {
     var toks = tokens(text), asked = false;
@@ -243,6 +272,6 @@
     return whole ? [whole] : [];
   }
 
-  var api = { findVerses: findVerses, otherPsalm: otherPsalm, parseAll: parseAll, parse: parse, tokens: tokens, parseVerse: parseVerse, findSongs: findSongs };
+  var api = { readingStep: readingStep, findVerses: findVerses, otherPsalm: otherPsalm, parseAll: parseAll, parse: parse, tokens: tokens, parseVerse: parseVerse, findSongs: findSongs };
   if (typeof module === 'object') module.exports = api; else root.VoiceMatch = api;
 })(this);
