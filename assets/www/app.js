@@ -2339,11 +2339,11 @@
   // KIOSK-SUBS-01: live subtitles, the words a phone remote hears. Only in the strip under the page, so they never lie
   // over a verse or an alert card; not on songs or while a menu is open. Kept nowhere and left out of kioskState.
   // Never during prayer or silence, or while the page is dark: people pray aloud about others.
-  // Church UA leads the service and calls the item on now only «other». Words show only when it says which one (item_kind, or the service
+  // Church UA leads the service and calls the item on now only «other», or a poll drawn over it. Words show only when it says which one (item_kind, or the service
   // list read after that item began) and it is one where nobody prays aloud; «Інше», the Supper and a lost connection count as a prayer.
   function subHush() {
     var f = S.feed, l = S.live, v = svLed(), it = v && v.items[v.place.index];
-    if (l && l.kind === "other") { var k = l.item_kind || (it && SV.got > (S.liveCh || 0) ? it.kind : ""); if (!/^(sermon|announcement|presentation)$/.test(k)) return true; }
+    if (l && (l.item_kind || (l.kind !== "song" && l.kind !== "scripture"))) { var k = l.item_kind || (it && SV.got > (S.liveCh || 0) ? it.kind : ""); if (!/^(sermon|announcement|presentation)$/.test(k)) return true; }
     if (!S.demo && (S.liveLost || (l && Date.now() - S.liveAt > 20000))) return true;
     return !!(S.cover === "prayer" || S.cover === "dark" || S.dimOn || (f && f.screen && f.screen.black) || (l && (l.kind === "silence" || l.mode === "blackout" || l.mode === "logo")) || (it && it.kind === "prayer"));
   }
