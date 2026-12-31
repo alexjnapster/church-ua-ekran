@@ -62,6 +62,10 @@ const WWW = path.resolve(process.argv[2] || 'assets/www'), H = { 'access-control
   await p.evaluate(() => { window.__upd.state = 'ask'; }); await tick(p, 6); ok(/Підтвердіть/.test(await text()), 'waiting for «Встановити»: ' + await text());
   await p.evaluate(() => { window.__upd.state = 'apk-fail 3'; }); await press(); await p.evaluate(() => { window.__upd.state = 'apk-fail 3'; }); await tick(p, 7); ok(/Не встановилося/.test(await text()), 'a failed install: ' + await text());
   await p.evaluate(() => { window.__upd = { state: 'latest', latest: '2.0.0', checked: Date.now() }; }); await press(); await p.evaluate(() => { window.__upd.state = 'latest'; }); await tick(p, 7); ok(/Найновіша/.test(await text()), 'the newest one: ' + await text());
+  for (const [v, re] of [['1.2.50', /Найновіша/], ['1.9.12', /Найновіша/], ['2.0.10', /Є версія 2\.0\.10/], ['2.10.0', /Є версія 2\.10\.0/]]) {
+    await p.evaluate(v => { window.__upd = { state: 'latest', latest: v, checked: Date.now() }; }, v); await press(); await p.evaluate(() => { window.__upd.state = 'latest'; }); await tick(p, 7);
+    ok(re.test(await text()), 'churches.tools has ' + v + ', the TV 2.0.0: ' + await text());
+  }
   await p.close(); await b.close();
   if (fail.length) { console.log('✗ ' + fail.join('\n✗ ')); process.exit(1); }
   console.log('link with Church UA: songbook, translation and light from the church, a press here wins, a passage and a song from «На екран», version reports (MSX too), «Оновити застосунок» OK');
