@@ -52,8 +52,81 @@
     return b;
   }
 
+  // ------------------------------------------------ the sermon as text, with the passages used. Kept on this phone only.
+  var TKEY = 'voice.sermons', doc = null, tail = null, prayed = false, showing = false;
+  function docs() { try { return JSON.parse(localStorage.getItem(TKEY)) || []; } catch (e) { return []; } }
+  function keep(d, gone) {
+    var all = docs().filter(function (x) { return x.at !== d.at; });
+    if (!gone && d.lines.length) all.push(d);
+    try { localStorage.setItem(TKEY, JSON.stringify(all.slice(-4))); } catch (e) { /* private window or full */ }
+  }
+  // what is said in prayer or silence is never written down
+  function praying() {
+    var s = R.state() || {};
+    if (!(s.cover === 'prayer' || (s.live && s.live.kind === 'silence') || (s.svc && s.svc.on && s.svc.kind === 'Молитва'))) return false;
+    prayed = true;
+    return true;
+  }
+  // «Івана 3» gives way to «Івана 3:16»; `shown`: it was put on the screen
+  function used(d, label, shown) {
+    var i, x;
+    for (i = 0; i < d.refs.length; i++) {
+      x = d.refs[i];
+      if (x.ref === label || x.ref.indexOf(label + ':') === 0) { x.shown = x.shown || shown; return; }
+      if (label.indexOf(x.ref + ':') === 0) { x.ref = label; x.shown = x.shown || shown; return; }
+    }
+    d.refs.push({ ref: label, shown: !!shown });
+  }
+  function pick(d, label) { used(d, label, true); keep(d); }
+  // a finished phrase joins the text
+  function jot(d, text, found) {
+    praying();
+    var skip = prayed; // true also for a phrase that began in prayer
+    prayed = false;
+    if (skip || !text) return;
+    d.lines.push(text);
+    found.forEach(function (r) { used(d, r.label); });
+    d.end = Date.now();
+    keep(d);
+  }
+  function two(n) { return (n < 10 ? '0' : '') + n; }
+  function day(d) { var t = new Date(d.at); return two(t.getDate()) + '.' + two(t.getMonth() + 1) + '.' + t.getFullYear() + ', ' + two(t.getHours()) + ':' + two(t.getMinutes()); }
+  function written(d) {
+    var paragraphs = [''];
+    d.lines.forEach(function (l) {
+      var i = paragraphs.length - 1;
+      if (paragraphs[i].length > 500) paragraphs.push(l);
+      else paragraphs[i] += (paragraphs[i] ? ' ' : '') + l;
+    });
+    var verses = d.refs.map(function (x) { return '• ' + x.ref + (x.shown ? ' (було на екрані)' : ''); }).join('\n');
+    return 'Проповідь, ' + day(d) + '\n\nМісця з Біблії:\n' + (verses || 'не названо') + '\n\nТекст (записано з голосу, можливі помилки):\n\n' + paragraphs.join('\n\n') + '\n';
+  }
+  function transcript(note) {
+    var d = docs().pop();
+    if (!d) { card.hidden = true; return; }
+    say(note || 'Текст проповіді · ' + day(d), 'Слів: ' + d.lines.join(' ').split(/\s+/).length + ' · місць з Біблії: ' + d.refs.length, [
+      ['Скопіювати', function () {
+        navigator.clipboard.writeText(written(d)).then(function () { transcript('Скопійовано'); }, function () { transcript('Не вдалося скопіювати. Збережіть файлом.'); });
+      }, true, true],
+      ['Зберегти файл', function () {
+        var a = el('a', ''), t = new Date(d.at);
+        a.href = URL.createObjectURL(new Blob(['\ufeff' + written(d)], { type: 'text/plain;charset=utf-8' }));
+        a.download = 'propovid-' + t.getFullYear() + '-' + two(t.getMonth() + 1) + '-' + two(t.getDate()) + '.txt';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+      }, false, true],
+      ['Видалити', function () {
+        say('Видалити текст проповіді від ' + day(d) + '?', '', [['Так, видалити', function () { keep(d, true); tail = null; }]]);
+      }, false, true]
+    ], true);
+    showing = true;
+  }
+
   // buttons: [label, action, primary, keep the card open]
-  function say(small, big, buttons) {
+  function say(small, big, buttons, isText) {
+    showing = false;
     card.textContent = '';
     card.hidden = false;
     card.appendChild(el('small', small));
@@ -66,6 +139,12 @@
       row.appendChild(b);
     });
     card.appendChild(row);
+    if (!isText && docs().length) {
+      var text = el('button', 'Текст проповіді');
+      text.className = 'vx-lang';
+      text.onclick = function () { transcript(); };
+      card.appendChild(text);
+    }
     card.appendChild(langButton());
     // GPL-3.0-or-later (tinyasr): whoever gets the voice code is told where its source is.
     var src = el('a', 'Вихідний код (GPL-3.0)');
@@ -238,6 +317,7 @@
         b.onclick = function () {
           sermon.before = R.state() || {};
           sermon.sent = ref;
+          if (doc) { pick(doc, ref); }
           R.send({ cmd: 'scripture', ref: ref });
           quiet();
         };
@@ -269,6 +349,7 @@
       card.appendChild(subs);
       card.appendChild(el('small', 'Почуте бачать усі на екрані. Під час молитви й тиші не показується.'));
     }
+    card.appendChild(el('small', 'Текст проповіді зберігається на цьому телефоні. Молитву, позначену на екрані, не записуємо.'));
     card.appendChild(langButton());
   }
 
@@ -346,9 +427,14 @@
   function passages(text) { return window.VoiceMatch.findVerses(text, { books: window.BOOKS_UA, counts: window.BIBLE_COUNTS }, sermon.context); }
   // a phrase has ended: keep its passages and remember the last one for «вірш 17»
   function follow(text) {
-    if (!sermon) return;
+    // the last phrase arrives after the microphone is off
+    if (!sermon) {
+      if (tail && text) { jot(tail, text, window.VoiceMatch.findVerses(text, { books: window.BOOKS_UA, counts: window.BIBLE_COUNTS }, null)); if (showing) transcript(); }
+      return;
+    }
     capPhrase(text);
     var found = passages(text || ''), added = false;
+    jot(doc, text, found);
     found.forEach(function (r) { added = note(r) || added; });
     if (found.length) sermon.context = found[found.length - 1];
     if (added) quiet();
@@ -362,6 +448,11 @@
     clearTimeout(r.limit);
     r.limit = setTimeout(stop, 2 * 3600000); // nobody listens for two hours by intention
     sermon = { list: [], context: null, sent: null, before: null };
+    // stopped and started again within half an hour: the same sermon goes on
+    var last = docs().pop();
+    doc = last && Date.now() - last.end < 30 * 60000 ? last : { at: Date.now(), end: Date.now(), lines: [], refs: [] };
+    tail = null;
+    prayed = false;
     read = { on: true, key: '', sent: '', skip: 0, tail: [], wait: 0, shown: '' };
     // a remote session that has ended has no state any more
     r.watch = setInterval(function () { if (R.state() === null) stop(); }, 1000);
@@ -375,7 +466,7 @@
 
   function live(m) {
     if (m.at <= rec.from) return; // an answer about the phrase just closed
-    if (m.text !== rec.last) { rec.last = m.text; rec.changed = m.at; if (!hush() && !cap.skip) cap.now = m.text; }
+    if (m.text !== rec.last) { rec.last = m.text; rec.changed = m.at; praying(); if (!hush() && !cap.skip) cap.now = m.text; }
     // a passage is offered while the preacher is still talking, once it has stopped changing
     var seen = {}, added = false;
     passages(m.text).forEach(function (r) {
@@ -445,6 +536,8 @@
       sermon = null;
       capture(false);
       card.hidden = true;
+      tail = doc;
+      if (doc.lines.length) transcript();
     } else commandId = ids + 1;
     worker.postMessage({ type: 'end', id: ++ids });
   }
