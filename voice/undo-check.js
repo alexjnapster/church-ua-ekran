@@ -3,14 +3,17 @@
 const { chromium } = require('playwright'); const http = require('http'), fs = require('fs'), path = require('path');
 const root = path.join(__dirname, '..'), WWW = path.join(root, 'assets/www'), SH = process.env.SHOTS;
 const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
-let slow = 0;
 (async () => {
-  const b = await chromium.launch(), fail = [], ok = (c, m) => { if (!c) fail.push(m); };
+  const b = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] }), fail = [], ok = (c, m) => { if (!c) fail.push(m); };
   const tv = await b.newPage({ viewport: { width: 1280, height: 720 } });
   tv.on('pageerror', e => fail.push('TV: ' + e.message));
   await tv.route('**/rest/v1/**', async r => {
     const q = r.request(), u = new URL(q.url()); if (q.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: H });
-    if (u.pathname.endsWith('/bible_verses')) return new Promise(z => setTimeout(z, slow)).then(() => r.fulfill({ headers: H, json: [{ verse: 1, text: 'Вірш.' }] }));
+    if (u.pathname.endsWith('/bible_verses')) {
+      let rows = u.searchParams.get('book_code') === 'eq.GEN' ? ['На початку Бог створив небо та землю.', 'А земля була пуста та порожня, і темрява була над безоднею.', 'І сказав Бог: Хай станеться світло! І сталося світло.'].map((text, i) => ({ verse: i + 1, text })) : [{ verse: 1, text: 'Вірш.' }];
+      u.searchParams.getAll('verse').forEach(x => { const [o, v] = x.split('.'); rows = rows.filter(z => o === 'gte' ? z.verse >= +v : z.verse <= +v); });
+      return r.fulfill({ headers: H, json: rows });
+    }
     if (u.pathname.endsWith('/bible_translations')) return r.fulfill({ headers: H, json: [{ id: 'UBIO', short_name: 'Огієнко', name: 'Огієнко', language: 'uk', is_default: true }, { id: 'HOM', short_name: 'Хоменко', name: 'Хоменко', language: 'uk' }] });
     const fn = u.pathname.split('/').pop();
     if (fn === 'touch_screen') return r.fulfill({ headers: H, json: { status: 'active' } });
@@ -20,7 +23,7 @@ let slow = 0;
   });
   const id = n => '11111111-1111-4111-8111-1111111111' + String(n).padStart(2, '0');
   const song = n => ({ id: id(n), title: 'Пісня ' + n, author: null, credit_line: null, key: null, language: 'uk', rights_state: 'public_domain', lyrics_allowed: true, sung_order: [],
-    sections: [1, 2, 3].map(k => ({ label: String(k), is_chorus: false, lines: ['Рядок ' + n + '.' + k, 'другий рядок'] })) });
+    sections: [['Ранкове світло', 'ласка нова щодня'], ['Вечірня тиша', 'мир серцю даруєш'], ['Довіку славлю', 'Тебе мій Боже']].map((lines, k) => ({ label: String(k + 1), is_chorus: false, lines })) });
   await tv.route('https://churches.tools/**', r => {
     const u = new URL(r.request().url()); if (!u.pathname.endsWith('/screen-songs')) return r.fulfill({ status: 404, headers: H, json: {} });
     if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: H });
@@ -46,7 +49,7 @@ let slow = 0;
     r.statusCode = 404; r.end();
   });
   await new Promise(z => srv.listen(0, z));
-  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, permissions: ['microphone'] });
   const ph = await ctx.newPage(); await ph.addInitScript(() => { window.VOICE_MODEL = '/voice/model/'; });
   ph.on('pageerror', e => fail.push('phone: ' + e.message));
   const snap = async n => { if (SH) { await ph.waitForTimeout(500); await ph.screenshot({ path: `${SH}/${n}.png` }); } };
@@ -78,6 +81,32 @@ let slow = 0;
   await back();
   for (let i = 0; i < 30 && (await tvState()).trid !== 'UBIO'; i++) await tv.waitForTimeout(100);
   ok((await tvState()).trid === 'UBIO', 'undo of the translation');
+  // following a reading: the screen turns when the end of the verse is heard, and a hand on the remote wins
+  const card2 = ph.locator('.vx-card');
+  await tv.evaluate(() => window.__kioskRemote({ cmd: 'scripture', ref: 'Буття 1:1' }));
+  await ph.waitForTimeout(3000);
+  await ph.locator('.vx-mic').tap();
+  await card2.getByText('Слухаю проповідь').waitFor();
+  const hear = t => ph.evaluate(x => window.__voice.sermon(x), t);
+  await hear('дорогі друзі відкриймо книгу');
+  await until('Буття 1:1', 'talk does not turn the page');
+  await hear('на початку бог створив небо та землю');
+  await until('Буття 1:2', 'the reading turned the verse');
+  await card2.getByText('Погортав за голосом').waitFor();
+  await ph.waitForTimeout(3000);
+  if (SH) await ph.screenshot({ path: SH + '/voice-read.png' });
+  await tv.evaluate(() => window.__kioskRemote({ cmd: 'prev' }));
+  await ph.waitForTimeout(3000);
+  await hear('на початку бог створив небо та землю');
+  await until('Буття 1:1', 'the voice waits after a hand moved the screen');
+  // the singing: the song's next verse comes when the end of this one is heard
+  await tv.evaluate(() => window.__kioskRemote({ cmd: 'song', no: '5' }));
+  await ph.waitForTimeout(3000);
+  await hear('дорогі друзі заспіваємо');
+  await ph.waitForTimeout(6000);
+  await hear('ранкове світло ласка нова щодня');
+  await until('song 5 verse 1', 'the singing turned the verse');
+  await card2.getByText('Зупинити').click();
   await b.close(); srv.close();
   if (fail.length) { console.log('FAIL\n' + fail.join('\n')); process.exit(1); }
   console.log('voice undo check: ok');
