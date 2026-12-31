@@ -70,6 +70,15 @@ server.listen(0, async () => {
   await page.waitForTimeout(1500);
   assert.strictEqual(await page.locator('.vx-mic.on').count(), 0, 'stops on release');
   assert.deepStrictEqual(sent.filter(c => !/^lists?$/.test(c.cmd)), []);
+  // the microphone opens after the tap has ended (every iPhone does): listening must not stop 20 s later like a held command
+  await page.evaluate(() => { const md = navigator.mediaDevices, g = md.getUserMedia.bind(md); md.getUserMedia = o => new Promise(z => setTimeout(z, 400)).then(() => g(o)); });
+  await page.locator('.vx-mic').click();
+  await card.getByText('Слухаю проповідь').waitFor();
+  await page.waitForTimeout(22000);
+  assert.ok(await page.locator('.vx-mic.on').count(), 'a tap stops listening after 20 s when the microphone opens late');
+  await page.locator('.vx-mic').click();
+  await page.evaluate(() => localStorage.removeItem('voice.sermons'));
+  await card.getByText('Закрити').click().catch(() => {});
   // a tap keeps listening: passages named in talk are offered, nothing is sent until one is touched
   sent.length = 0;
   await page.waitForTimeout(500);
