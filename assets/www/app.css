@@ -1457,6 +1457,7 @@ body.s-presmove .top, body.s-presmove .foot { opacity: 0; pointer-events: none; 
 .pm.over:not(.l-full-bleed):after { content: ""; position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: linear-gradient(0deg, rgba(0,0,0,.9), rgba(0,0,0,.5) 50%, rgba(0,0,0,.2)); }
 .pm-img { width: 50%; height: 100%; flex: none; background: center/cover no-repeat; }
 .pm-c { position: relative; z-index: 2; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; text-align: center; width: 100%; max-width: 1500px; max-height: 100%; }
+.pm.l-image-left .pm-img { order: -1; }
 .pm.side .pm-c { width: 50%; height: 100%; justify-content: center; }
 .pm.left .pm-c { align-items: flex-start; text-align: left; }
 .pm-c > * { flex: none; max-width: 100%; box-sizing: border-box; }
