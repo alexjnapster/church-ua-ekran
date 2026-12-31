@@ -750,6 +750,17 @@ public class MainActivity extends Activity {
             main.post(updateCheck);
         }
 
+        /** «Оновити застосунок» in the TV's settings: somebody is at the TV and asked for it now. */
+        @JavascriptInterface
+        public void updateNow() {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    if (Updater.check(MainActivity.this, versionCode, true)) js("window.__kioskUpdated&&window.__kioskUpdated()");
+                }
+            }).start();
+        }
+
         /** Reload the page from the newest UI folder (after a silent update). */
         @JavascriptInterface
         public void reloadUpdated() {

@@ -73,7 +73,7 @@ window.DEMO = (function () {
         ]
       },
       newcomer: { address: "вул. Січеславська, 12", city: "Дніпро", what_to_bring: "Біблію, якщо маєте", expect: "Пісні, молитва, проповідь — близько 1,5 год", parking: "Безкоштовна у дворі", children: "Дитяча кімната під час проповіді", dress: "Як вам зручно" },
-      items: [{ key: "i1", kind: "volunteer", payload: { title: "Помічники на вечір співу", needed: 4 }, ends_at: iso(t + 5 * 86400000) }],
+      items: [{ key: "i1", kind: "volunteer", payload: { title: "Помічники на вечір співу", needed: 4 }, ends_at: iso(t + 5 * 86400000) }].concat(/[?&]item=word/.test(location.search) ? [{ key: "i2", kind: "scripture", payload: { reference: "Ісаї 41:10" }, ends_at: null }] : /[?&]item=song/.test(location.search) ? [{ key: "i3", kind: "song", payload: { song_id: "s23", title: "Господь — мій Пастир" }, ends_at: null }] : /[?&]item=title/.test(location.search) ? [{ key: "i4", kind: "song", payload: { song_id: "none", title: "Великий Бог, коли на світ дивлюся я" }, ends_at: null }] : []).slice(/[?&]item=/.test(location.search) ? 1 : 0),
       polls: null
     };
   }

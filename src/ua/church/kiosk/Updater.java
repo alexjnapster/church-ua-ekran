@@ -55,13 +55,17 @@ final class Updater {
             o.put("checked", p.getLong("update_checked", 0));
             o.put("state", p.getString("update_state", ""));
             o.put("apk", p.getInt("apk_offered", 0));
+            o.put("latest", p.getString("apk_latest", ""));
         } catch (Exception ignored) {
         }
         return o.toString();
     }
 
     /** Runs on a background thread. Returns true when a new UI was installed and the page should reload. */
-    static boolean check(Context c, int versionCode) {
+    static boolean check(Context c, int versionCode) { return check(c, versionCode, false); }
+
+    /** asked = somebody pressed «Оновити застосунок» on this TV: no waiting for a quiet moment, no once-a-day limit. */
+    static synchronized boolean check(Context c, int versionCode, boolean asked) {
         SharedPreferences p = c.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE);
         p.edit().putLong("update_checked", System.currentTimeMillis()).apply();
         boolean reload = false;
@@ -70,8 +74,12 @@ final class Updater {
             JSONObject apk = m.optJSONObject("apk");
             apkWaiting = false;
             if (apk != null && apk.optInt("code", 0) > versionCode) {
-                if (MainActivity.quietNow()) offerApk(c, apk);
+                p.edit().putString("apk_latest", apk.optString("version", "")).apply();
+                if (asked) p.edit().putString("update_state", "load").apply();
+                if (asked || MainActivity.quietNow()) offerApk(c, apk, asked);
                 else apkWaiting = true;
+            } else if (apk != null) {
+                p.edit().putString("apk_latest", apk.optString("version", "")).putString("update_state", "latest").apply();
             }
             JSONObject www = m.optJSONObject("www");
             if (www != null && www.optInt("min_code", 0) <= versionCode && www.optInt("max_code", Integer.MAX_VALUE) >= versionCode) {
@@ -117,13 +125,13 @@ final class Updater {
         deleteTree(old);
     }
 
-    private static void offerApk(Context c, JSONObject apk) throws Exception {
+    private static void offerApk(Context c, JSONObject apk, boolean asked) throws Exception {
         SharedPreferences p = c.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE);
         int code = apk.getInt("code");
         String url = apk.getString("url");
         if (!url.startsWith("https://churches.tools/")) throw new SecurityException("apk url");
         // ask at most once a day for the same build
-        if (p.getInt("apk_offered", 0) == code && System.currentTimeMillis() - p.getLong("apk_offered_at", 0) < 86400000L) return;
+        if (!asked && p.getInt("apk_offered", 0) == code && System.currentTimeMillis() - p.getLong("apk_offered_at", 0) < 86400000L) return;
         byte[] data = get(url);
         if (!sha256(data).equalsIgnoreCase(apk.getString("sha256"))) throw new SecurityException("apk hash");
         PackageInstaller pi = c.getPackageManager().getPackageInstaller();
@@ -146,16 +154,16 @@ final class Updater {
         Intent i = new Intent(c, UpdateReceiver.class);
         PendingIntent pend = PendingIntent.getBroadcast(c, id, i, PendingIntent.FLAG_UPDATE_CURRENT | 0x02000000 /* FLAG_MUTABLE, API 31 */);
         // the download took a while: someone may have pressed a key, left the kiosk, or an alert may have started
-        if (!MainActivity.quietNow()) {
+        if (!asked && !MainActivity.quietNow()) {
             s.abandon();
             apkWaiting = true;
             return;
         }
         // come back by itself after the update replaces the app (BootReceiver on MY_PACKAGE_REPLACED)
         p.edit().putBoolean("relaunch_after_update", true).commit();
+        p.edit().putInt("apk_offered", code).putLong("apk_offered_at", System.currentTimeMillis()).putString("update_state", "apk " + code).commit();
         s.commit(pend.getIntentSender());
         s.close();
-        p.edit().putInt("apk_offered", code).putLong("apk_offered_at", System.currentTimeMillis()).putString("update_state", "apk " + code).apply();
     }
 
     static byte[] get(String url) throws Exception {

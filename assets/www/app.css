@@ -625,7 +625,9 @@ body.s-live .clock-d { font-size: 20px; margin-top: 4px; }
 body.s-live .main { top: 34px; bottom: 92px; left: 56px; right: 56px; }
 body.s-live .lyr { line-height: 1.2; max-width: none; }
 /* the old page leaves first, so glass cards never show the words behind them */
-.slide.off { transition: opacity .42s ease, transform .6s ease; }
+/* KIOSK-HANDOVER-01 (2.0): one page at a time. The old words are gone before the new ones come in; they used to lie on top of each other */
+.slide.off { transition: opacity .26s ease-out, transform .4s ease; }
+.slide.on { transition-delay: .2s; } .slide.sv.on, body.cv-swap .slide.on, .slide[data-k="settings"].on, .slide[data-k="bible"].on { transition-delay: 0s; }
 /* welcome with no verse: the next services fill the lower half */
 .wl-row { display: flex; gap: 28px; margin-top: 72px; }
 .wl-c { flex: 1; min-width: 0; padding: 30px 34px 32px; border-radius: 32px; }
@@ -1328,7 +1330,9 @@ body.day .dk .ci { background-color: rgba(29,25,18,.1); } body.day .dk.cur:not(.
 body.day .ci-songs { color: #fff6e2; } body.day .dk.focus .ci { box-shadow: 0 0 0 2px rgba(255,246,226,.75); }
 body.day .live-pill { color: #8f1d22; }
 body.day .key { border-color: rgba(29,25,18,.25); }
-body.day .pip, body.day .dot b { background: rgba(29,25,18,.2); }
+body.day .dot { background: rgba(29,25,18,.22); } body.day .dot.on { background: rgba(29,25,18,.16); }
+body.day .livebadge { color: #8f1d22; background: rgba(179,38,30,.12); } body.day .livebadge.now { color: var(--gold2); background: rgba(var(--goldRgb),.14); }
+body.day .pip { background: rgba(29,25,18,.2); }
 body.day .pip.on { background: var(--gold); }
 body.day .bar { background: rgba(29,25,18,.1); }
 body.day .opt.o-rest .bar b, body.day .opt.o-rest .opt-h { color: rgba(29,25,18,.62); }
@@ -1426,3 +1430,6 @@ html.msx body.quiet:not(.s-song):not(.s-live) .foot .hint { opacity: .6; }
 .dock-h .key { margin: 0 12px 0 0; color: #fff; }
 /* a switched-off toggle needs its track in the light hall too */
 body.day .tog:not(.on) { background: rgba(60,45,20,.22); }
+/* KIOSK-ALERT-TIGHT-01: an alert card beside the code on a full giving page (see alertAway) */
+body.al-tight .give .lead { display: none; }
+body.al-tight .give .h1 { font-size: 84px; }

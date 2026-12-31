@@ -472,9 +472,34 @@
       var ends = Date.parse(it.ends_at); if (isFinite(ends) && ends <= t) continue;
       if (it.kind === "celebration" && !(phase === "after" || phase === "weekday")) continue;
       if (it.kind === "volunteer" && phase === "during") continue;
+      if (!ITEM_KINDS[it.kind]) continue; // a kind of a later version: no empty slide
+      if (it.kind === "scripture") { out = out.concat(verseItems(it)); continue; }
+      if (it.kind === "song" && !it.payload.song_id && !it.payload.title) continue;
       out.push(it);
     }
     return out;
+  }
+  // KIOSK-ITEM-WORD-01: «На екран» for a passage or a song. A longer passage takes several slides (4 at most), each names its own verses
+  var ITEM_KINDS = { pin_event: 1, pin_announcement: 1, note: 1, celebration: 1, volunteer: 1, scripture: 1, song: 1 };
+  function verseItems(it) {
+    var r = parseRef(it.payload.reference); if (!r) return [];
+    var v = bibleGet(r), n = v ? Math.min(4, scripturePages(v).length) : 1, l = [];
+    for (var i = 0; i < n; i++) l.push({ key: (it.key || "w") + "-" + i, kind: "scripture", payload: it.payload, page: i });
+    return l;
+  }
+  function verseItemHtml(it) {
+    var r = parseRef(it.payload.reference), v = r && bibleGet(r), pg = v && scripturePages(v)[it.page || 0];
+    if (!pg) return '<div class="item"><div class="eyebrow">Слово Боже</div><div class="h1">' + esc(it.payload.reference) + '</div><div class="lead" style="margin-top:28px">Відкрийте свою Біблію</div></div>';
+    var a = pg[0][0], z = pg[pg.length - 1][0];
+    return '<div class="scr"><div class="scr-h"><span class="eyebrow">Слово Боже</span><span class="scr-r">' + esc(bookLabel(r.book) + " " + r.chapter + ":" + a + (z !== a ? "–" + z : "")) + " <i>" + esc(trName()) + '</i></span></div><div class="scr-t" data-fit="76" data-min="44" data-h="680" data-w="1720">' +
+      pg.map(function (x) { return "<sup>" + x[0] + "</sup>" + esc(typeset([x[1]])[0]); }).join(" ") + "</div></div>";
+  }
+  function songItemHtml(p) {
+    loadSongsCache();
+    var so = S.songs.all[p.song_id], m = findSong(p.song_id) || {}, st = so && so.lyrics_allowed ? stanzasOfSong(so)[0] : null, no = m.number != null ? "№ " + m.number : "";
+    var ti = sc(so && so.title || m.title || p.title || "Пісня");
+    if (!st) return '<div class="item"><div class="eyebrow">' + esc("Пісня" + (no ? " · " + no : "")) + '</div><div class="h1" data-fit="120" data-min="56" data-h="420">' + esc(ti) + "</div></div>";
+    return '<div class="scr"><div class="scr-h"><span class="eyebrow">Пісня</span><span class="scr-r">' + esc(ti) + (no ? " <i>" + esc(no) + "</i>" : "") + '</span></div><div class="lyr" style="margin-top:auto;margin-bottom:auto" data-fit="110" data-min="44" data-h="680" data-w="1700">' + linesHtml(st.lines) + "</div></div>";
   }
 
   // ------------------------------------------------------------------ lyrics (words only, refrain after each verse)
@@ -850,6 +875,7 @@
     requestAnimationFrame(function () { requestAnimationFrame(function () {
       el.classList.add("on");
       for (var i = 0; i < olds.length; i++) if (olds[i] !== el) { olds[i].classList.remove("on"); olds[i].classList.add("off"); (function (o) { setTimeout(function () { if (o.parentNode) o.parentNode.removeChild(o); }, 1200); })(olds[i]); }
+      if (!$("alert").hidden) alertAway(); // the alert makes room with the new page, not up to 2 s later
     }); });
   }
   // shrink a lyric / verse block until it fits its box
@@ -1133,7 +1159,7 @@
     var list = campsOf(g), lm = list.length ? null : linkMonth();
     var camps = list.slice(0, 2).map(function (c) {
       var pct = c.goal_amount ? clamp(100 * c.current_amount / c.goal_amount, 0, 100) : 0, gm = monthOf(c);
-      return '<div class="camp glass"><div class="camp-h">' + esc(c.title) + "<span>" + money(c.current_amount) + (c.goal_amount ? " / " + money(c.goal_amount) : "") + "</span></div>" + (c.goal_amount && S.prefs.givebar !== false ? '<div class="bar"><b style="width:' + pct.toFixed(1) + '%"></b></div>' : "") + (gm != null ? '<div class="camp-m">Зібрано цього місяця <b>' + money(gm) + "</b></div>" : "") + (c.end_date ? "<small>До " + esc(c.end_date.split("-").reverse().join(".")) + "</small>" : "") + "</div>";
+      return '<div class="camp glass"><div class="camp-h">' + esc(c.title) + "<span>" + money(c.current_amount) + (c.goal_amount ? " / " + money(c.goal_amount) : "") + "</span></div>" + (c.goal_amount && S.prefs.givebar !== false ? '<div class="bar"><b style="width:' + pct.toFixed(1) + '%"></b></div>' : "") + (gm != null ? '<div class="camp-m">Зібрано цього місяця <b>' + money(gm) + "</b></div>" : "") + (c.end_date && c.end_date >= dayKey(now()) ? "<small>До " + esc(c.end_date.split("-").reverse().join(".")) + "</small>" : "") + "</div>";
     }).join("") + (lm != null ? '<div class="camp glass"><div class="camp-h">Зібрано цього місяця<span>' + money(lm) + "</span></div><small>Від 1 " + MONTH_GEN[new Date(now()).getMonth()] + "</small></div>" : "");
     return '<div class="give"><div class="tx"><div class="eyebrow">Пожертва</div><div class="h1">' + esc(g.button_label || "Підтримати служіння") + "</div>" + (g.subtitle ? '<div class="lead" style="margin-top:24px">' + esc(g.subtitle) + "</div>" : "") + camps + "</div>" + (url ? qrBlock(url, 400) : "") + "</div>";
   }
@@ -1156,6 +1182,8 @@
     var p = it.payload;
     if (it.kind === "pin_event") { var st = Date.parse(p.starts_at); return '<div class="item"><div class="eyebrow">Не пропустіть</div><div class="h1">' + esc(sc(p.title)) + "</div>" + (isFinite(st) ? '<div class="lead" style="margin-top:28px">' + esc(cap(longDate(st))) + " · " + hhmm(st) + (p.location ? " · " + esc(p.location) : "") + "</div>" : "") + "</div>"; }
     if (it.kind === "pin_announcement") return '<div class="item"><div class="eyebrow">Оголошення</div><div class="h1">' + esc(sc(p.title)) + "</div>" + (p.excerpt ? '<div class="lead" style="margin-top:28px">' + esc(p.excerpt) + "</div>" : "") + "</div>";
+    if (it.kind === "scripture") return verseItemHtml(it);
+    if (it.kind === "song") return songItemHtml(p);
     if (it.kind === "note") return '<div class="item"><div class="eyebrow">' + esc(p.title || "До уваги") + '</div><div class="verse-t" style="font-style:normal" data-fit="104" data-min="44" data-h="640">' + esc(p.text) + "</div></div>";
     if (it.kind === "celebration") { var c = { baptism: ["🕊", "Хрещення"], wedding: ["💍", "Весілля"], new_member: ["🤝", "Новий член церкви"] }[p.celebration] || ["✨", ""]; return '<div class="item"><div class="cel">' + c[0] + '</div><div class="eyebrow" style="margin-top:36px">' + esc(c[1]) + '</div><div class="h1">' + esc(p.name) + "</div>" + (p.line ? '<div class="lead" style="margin-top:24px">' + esc(p.line) + "</div>" : "") + "</div>"; }
     if (it.kind === "volunteer") return '<div class="give"><div class="tx"><div class="eyebrow">Потрібна допомога</div><div class="h1" data-fit="104" data-min="56" data-h="300">' + esc(p.title) + '</div><div class="lead" style="margin-top:28px">Потрібно ще</div><div class="vol-n">' + p.needed + '</div><div class="lead">' + plural(p.needed, "людина", "людини", "людей") + "</div></div>" + qrBlock(ORIGIN + "/serving", 340) + "</div>";
@@ -1729,7 +1757,7 @@
   // KIOSK-ALERT-QR-01: the alert pill never covers a QR code (polls, giving, pairing): when the two meet, the pill
   // moves left of the code, or below it when there is no room. Checked after each render and every 2 s while shown.
   function alertAway() {
-    var el = $("alert"); if (!el || el.hidden) { alertRoom(0); return; }
+    var el = $("alert"); document.body.classList.remove("al-tight"); if (!el || el.hidden) { alertRoom(0); return; }
     if (el.style.right || el.style.top) { el.style.right = ""; el.style.top = ""; el.style.left = ""; el.style.transform = ""; }
     var a = el.getBoundingClientRect(); if (!a.width) return;
     var k = el.offsetWidth ? a.width / el.offsetWidth : 1; if (!(k > 0)) k = 1;
@@ -1751,6 +1779,9 @@
     if (room >= a.width) {
       el.style.left = "auto"; el.style.transform = "none";
       el.style.right = Math.round((host.right - hit.left) / k + 24) + "px";
+      // a full page (giving with two campaigns) reaches up to the alert: it gives up its small text, and the title moves clear
+      var b = el.getBoundingClientRect(), hd = document.querySelector(".main .slide.on .give .h1");
+      if (hd) { var h = hd.getBoundingClientRect(); if (h.top < b.bottom + 6 * k && h.right > b.left) document.body.classList.add("al-tight"); }
     } else {
       el.style.top = Math.round((hit.bottom - host.top) / k + 16) + "px";
     }
@@ -2972,20 +3003,33 @@
 
   // ------------------------------------------------------------------ settings from Church UA (screens.settings.look.kiosk)
   // A manager sets these per screen in Church UA; they win over the TV's own menu. restart_at restarts the app once.
-  var REMOTE_KEYS = ["theme", "lyricFont", "start", "layout", "role", "big", "calm", "autosleep", "weekgive", "stream", "celebrations", "lobby", "motion", "presFull", "givebar", "alerts", "city", "bible", "overscan", "alertRegion", "tz", "light"];
+  var REMOTE_KEYS = ["theme", "lyricFont", "start", "layout", "role", "big", "calm", "autosleep", "weekgive", "stream", "celebrations", "lobby", "motion", "presFull", "givebar", "alerts", "city", "overscan", "alertRegion", "tz"];
   function kioskRemote() { var f = S.feed, l = f && f.screen && f.screen.look; return l && isObj(l.kiosk) ? l.kiosk : null; }
   // KIOSK-TEXT-SIZE-01: `ts` in look.kiosk is the time Church UA saved the settings, not our text size of the same name. Taken for
   // the size it left every fitted line (verses, songs, titles) at the browser's 16 px. A size kept wrong by an older version goes too.
   if (S.prefs.ts != null && typeof S.prefs.ts !== "number") { delete S.prefs.ts; savePrefs(); }
   function applyRemoteSettings(f) {
     var l = f && f.screen && f.screen.look, k = l && isObj(l.kiosk) ? l.kiosk : null; if (!k) return;
-    var changed = false;
+    var changed = applyChurchDefaults(k); if (changed) applyLight();
     REMOTE_KEYS.forEach(function (key) { if (k[key] !== undefined && (k[key] !== null || key === "lobby") && S.prefs[key] !== k[key]) { S.prefs[key] = k[key]; changed = true; } });
     if (changed) { savePrefs(); document.body.classList.toggle("big", !!S.prefs.big); applyLook(); applyAmbient(); fit(); }
     if (k.restart_at && k.restart_at !== S.prefs.restartSeen) {
       var first = !S.prefs.restartSeen; S.prefs.restartSeen = k.restart_at; savePrefs();
       if (!first && Date.now() - Date.parse(k.restart_at) < 30 * 60000) { toast("Перезапуск за командою з Church UA"); setTimeout(restartNow, 2500); }
     }
+  }
+  // KIOSK-CHURCH-DEFAULT-01: what the church chooses for these is the starting point. A press on the TV or the phone wins until the
+  // church changes its choice again (a plain copy would put a translation picked for tonight back within a minute)
+  var CHURCH_DEFAULTS = ["bible", "songbook", "light"];
+  function applyChurchDefaults(k) {
+    var base = isObj(S.prefs.church) ? S.prefs.church : {}, hit = false;
+    CHURCH_DEFAULTS.forEach(function (key) {
+      var v = k[key]; if (typeof v !== "string" || !v || v.length > 80 || base[key] === v) return;
+      base[key] = v; hit = true; S.prefs[key] = v;
+      if (key === "songbook") { S.songs.book = v; store.set("book", v); }
+    });
+    if (hit) { S.prefs.church = base; savePrefs(); }
+    return hit;
   }
   function restartNow() { if (NATIVE && NATIVE.restart) NATIVE.restart(); else location.reload(); }
   function feedInterval() {
@@ -2999,13 +3043,19 @@
 
   // ------------------------------------------------------------------ health, updates, nightly restart
   var BOOTED = Date.now();
+  // minutes an alert card has waited for its official end: a stuck one is seen in Church UA, not only in the hall
+  function alertWait() { return AL.on && AL.awaiting && AL.at > 0 ? Math.max(0, Math.round((Date.now() - AL.at) / 60000)) : null; }
+  function webModel() {
+    var u = navigator.userAgent, tv = /Tizen/.test(u) ? "Samsung" : /Web0S|webOS/.test(u) ? "LG" : "";
+    return (MSX ? "Media Station X" : /CrKey/.test(u) ? "Chromecast" : "Браузер") + (tv ? " · " + tv : "");
+  }
   function reportHealth() {
     clearTimeout(timers.health);
     if (S.demo || S.phase !== "active" || !S.token) { later("health", reportHealth, 10 * 60000); return; }
     var dv = S.device || {}, us = {}; try { us = NATIVE && NATIVE.updateStatus ? JSON.parse(NATIVE.updateStatus()) : {}; } catch (e) { us = {}; }
-    var body = { version: dv.version || (WEB_VER ? "web " + WEB_VER : "web"), build: dv.build || 0, www: us.www || "", model: dv.model || navigator.userAgent.slice(0, 80), android: dv.android || "", uptime_min: Math.round((Date.now() - BOOTED) / 60000), songs: Object.keys(S.songs.all || {}).length, role: role(), offline_min: S.offline ? Math.round((Date.now() - S.lastOk) / 60000) : 0 };
+    var body = { version: dv.version || (WEB_VER ? "web " + WEB_VER : "web"), build: dv.build || 0, www: us.www || "", model: dv.model || webModel(), android: dv.android || "", update: String(us.state || "").slice(0, 24), alert_wait_min: alertWait(), uptime_min: Math.round((Date.now() - BOOTED) / 60000), songs: Object.keys(S.songs.all || {}).length, role: role(), offline_min: S.offline ? Math.round((Date.now() - S.lastOk) / 60000) : 0 };
     http("POST", ORIGIN + "/api/public/v1/screen-health", { Authorization: "Screen " + S.token, "Content-Type": "application/json", Accept: "application/json" }, JSON.stringify(body)).then(function (r) {
-      later("health", reportHealth, r.status === 200 ? 6 * 3600000 : 30 * 60000);
+      later("health", reportHealth, r.status === 200 && !AL.on ? 6 * 3600000 : 30 * 60000);
     });
   }
   window.__kioskUpdated = function () { S.updatePending = true; };
@@ -3049,6 +3099,26 @@
     return '<button class="row f" data-act="aldiag"><span>Стан тривог<small class="al-diag">' + out + "</small></span></button>";
   }
   // MSX and a browser have no Android switches: say where the screen runs and how it updates
+  // KIOSK-UPDATE-ROW-01: the newest version by hand. By itself the app waits for a quiet moment and asks once a day.
+  var UPD = { until: 0 };
+  function updateStat() { try { return JSON.parse(NATIVE.updateStatus()) || {}; } catch (e) { return {}; } }
+  function updateRow() {
+    if (!NATIVE || !NATIVE.updateNow) return "";
+    var u = updateStat(), s = String(u.state || ""), mine = (S.device || {}).version || "", newer = u.latest && u.latest !== mine, at = u.checked ? " · перевірено о " + hhmm(u.checked) : "";
+    var t = s === "load" && UPD.until > Date.now() ? "Завантажую " + esc(u.latest) + "…" : s === "ask" ? "Підтвердіть «Встановити» на телевізорі" : /^apk-fail/.test(s) ? "Не встановилося, спробуйте ще раз" : s === "error" ? "Немає зв’язку з churches.tools" + at : newer ? "Є версія " + esc(u.latest) : "Найновіша версія вже тут" + at;
+    return '<button class="row f" data-act="appupdate"><span>Оновити застосунок<small>' + t + "</small></span></button>";
+  }
+  function updateApp() {
+    if (alertBusy()) { toast("Триває тривога, оновлення зачекає"); return; }
+    if (UPD.until > Date.now()) return;
+    UPD.until = Date.now() + 90000; toast("Перевіряю оновлення…"); NATIVE.updateNow();
+    (function look() {
+      if (S.screen === "settings") renderSettings();
+      if (Date.now() > UPD.until) return;
+      if (/^(latest|ask|error|apk-fail)/.test(String(updateStat().state)) && Date.now() > UPD.until - 86000) { UPD.until = 0; if (S.screen === "settings") renderSettings(); return; }
+      setTimeout(look, 1000);
+    })();
+  }
   function webDeviceCard() {
     var me = window.__msxEnv, where = MSX ? "Media Station X" + (me && me.platform ? " · " + me.platform + (me.year ? " (" + me.year + ")" : "") + (me.msx ? " · MSX " + me.msx : "") : "") : window.cast && window.cast.framework ? "Google Cast" : "Браузер";
     return '<div class="card glass"><h4>Пристрій</h4><div class="kv"><span>Де працює</span><b>' + where + '</b></div>' +
@@ -3068,7 +3138,7 @@
     var col1 = '<div class="card glass"><h4>Екран</h4><div class="kv"><span>Стан</span><b>' + esc(st) + '</b></div><div class="kv"><span>Церква</span><b>' + esc(f ? f.congregation.name : "—") + '</b></div><div class="kv"><span>Назва екрана</span><b>' + esc(f ? f.screen.name : "—") + '</b></div><div class="kv"><span>Дані оновлено</span><b>' + (S.feedAt ? hhmm(S.feedAt) : "—") + "</b></div></div>" +
       '<div class="card glass"><h4>Дії</h4><button class="row f" data-act="unpair"><span>Під’єднати заново<small>Новий код для Church UA → Додати екран</small></span></button>' + (MSX ? "" : '<button class="row f" data-act="online"><span>Офіційний вигляд Church UA<small>churches.tools/tv з цим самим екраном</small></span></button>') + '<button class="row f" data-act="tour"><span>Підказки пульта<small>Які кнопки що роблять</small></span></button><button class="row f" data-act="code"><span>Презентація чи вікторина за кодом<small>Відкрити сторінку введення коду</small></span></button><button class="row f" data-act="toggle" data-arg="demo"><span>Демо-режим<small>Показати приклад без під’єднання</small></span><div class="tog' + (S.demo ? " on" : "") + '"></div></button></div>';
     var col2 = '<div class="card glass"><h4>Збірник</h4><div class="kv"><span>Пісні</span><b>' + syncTxt + '</b></div>' + (S.phase === "active" && (S.token || S.demo) ? '<div style="margin-top:18px;font-size:24px;color:var(--mute)">Пісні приходять з Church UA самі й зберігаються на екрані</div>' : '<div style="margin-top:18px;font-size:24px;color:var(--mute)">Екран ще не під’єднано. Можна ввести ключ збірника з Church UA</div><input id="keyinp" class="inp f" type="password" autocomplete="off" spellcheck="false" placeholder="Ключ збірника" value="' + esc(songsKey()) + '"><button class="row f" data-act="savekey" style="margin-top:10px"><span>Зберегти ключ і завантажити пісні</span></button>') + '<button class="row f" data-act="sync"><span>Оновити пісні зараз</span></button></div>' +
-      (NATIVE ? '<div class="card glass"><h4>Пристрій</h4><button class="row f" data-act="toggle" data-arg="autostart"><span>Запуск при ввімкненні<small>Після вимкнення світла екран повернеться сам</small></span><div class="tog' + (dv.autostart !== false ? " on" : "") + '"></div></button><button class="row f" data-act="toggle" data-arg="home"><span>Режим кіоску (головний екран)<small>Кнопка «Додому» відкриває цей застосунок</small></span><div class="tog' + (dv.home ? " on" : "") + '"></div></button>' + secondRow() + '<button class="row f" data-act="syssettings"><span>Налаштування Android</span></button><button class="row f" data-act="exit"><span>Вийти із застосунку</span></button>' +
+      (NATIVE ? '<div class="card glass"><h4>Пристрій</h4>' + updateRow() + '<button class="row f" data-act="toggle" data-arg="autostart"><span>Запуск при ввімкненні<small>Після вимкнення світла екран повернеться сам</small></span><div class="tog' + (dv.autostart !== false ? " on" : "") + '"></div></button><button class="row f" data-act="toggle" data-arg="home"><span>Режим кіоску (головний екран)<small>Кнопка «Додому» відкриває цей застосунок</small></span><div class="tog' + (dv.home ? " on" : "") + '"></div></button>' + secondRow() + '<button class="row f" data-act="syssettings"><span>Налаштування Android</span></button><button class="row f" data-act="exit"><span>Вийти із застосунку</span></button>' +
       '<div class="menu-f" style="margin:18px 0 0">Church UA Екран ' + esc(dv.version || "web") + (dv.model ? " · " + esc(dv.model) + " · Android " + esc(dv.android) : "") + ALERT_CREDIT + "</div></div>" : webDeviceCard());
     var trs = (store.get("bibletr") || {}).list, c = city(), startName = SCREENS[S.prefs.start || "hall"] || "Зал";
     var col1b = '<div class="card glass"><h4>Зал</h4>' +
@@ -3294,6 +3364,7 @@
     else if (name === "newpin" && relayOn()) { relayStop(); store.set("relay", null); relayKey(true); renderRemote(); toast("Новий код: старі телефони від’єднано"); }
     else if (name === "newpin") { if (NATIVE && NATIVE.remoteRotate) NATIVE.remoteRotate(); renderRemote(); toast("Новий PIN: старі телефони від’єднано"); }
     else if (name === "aldiag") { pollAlert(); setTimeout(renderSettings, 1500); }
+    else if (name === "appupdate") { if (NATIVE && NATIVE.updateNow) updateApp(); }
     else if (name === "syssettings") { if (NATIVE && NATIVE.openSettings) NATIVE.openSettings(); }
     else if (name === "exit") { if (NATIVE && NATIVE.exit) NATIVE.exit(); else toast("Лише в застосунку Android"); }
     else if (name === "toggle") {

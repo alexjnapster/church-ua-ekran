@@ -6,7 +6,7 @@ const path = require('path');
 const WWW = path.resolve(process.argv[2] || 'assets/www'), H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
 (async () => {
   const b = await chromium.launch(), fail = [];
-  const run = async (name, qs, start, keep) => {
+  const run = async (name, qs, start, keep, keys) => {
     const p = await b.newPage({ viewport: { width: 1280, height: 720 } }); p.on('pageerror', e => fail.push(name + ': ' + e.message));
     await p.clock.install({ time: new Date('2026-12-22T20:38:00+02:00') });
     let polls = 0;
@@ -22,7 +22,8 @@ const WWW = path.resolve(process.argv[2] || 'assets/www'), H = { 'access-control
     });
     await p.addInitScript(() => localStorage.setItem('cuk.token', JSON.stringify('tok')));
     await p.goto('file://' + WWW + '/index.html?nosplash=1' + qs); for (let i = 0; i < 10; i++) { await p.clock.fastForward(1000); await p.waitForTimeout(60); }
-    await p.evaluate(start); for (let i = 0; i < 5; i++) { await p.clock.fastForward(1000); await p.waitForTimeout(60); }
+    await p.evaluate(start); for (const k of keys || []) { if (k[0] === '=') { const a = k.slice(1); await p.waitForFunction(a => !!document.querySelector('[data-arg="' + a + '"]'), a, { timeout: 8000 }).catch(() => fail.push(name + ': no ' + a)); await p.evaluate(a => { const e = document.querySelector('[data-arg="' + a + '"]'); if (e) e.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })); }, a); } else await p.keyboard.press(k); await p.clock.fastForward(400); await p.waitForTimeout(80); }
+    for (let i = 0; i < 5; i++) { await p.clock.fastForward(1000); await p.waitForTimeout(60); }
     await p.evaluate(() => { window.__seen = {}; new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (m.target.classList.contains('slide')) window.__seen['redraw ' + m.target.getAttribute('data-k')] = (window.__seen['redraw ' + m.target.getAttribute('data-k')] || 0) + 1; else if (n.classList && n.classList.contains('slide')) { const k = n.getAttribute('data-k'); window.__seen[k] = (window.__seen[k] || 0) + 1; } }))).observe(document.getElementById('main'), { childList: true, subtree: true }); });
     for (let i = 0; i < 600; i++) { await p.clock.fastForward(1000); if (i < 300) await p.evaluate(() => { window.__kioskState(1); }); if (i % 20 === 0) await p.waitForTimeout(30); }
     const r = await p.evaluate(() => ({ seen: window.__seen, main: document.getElementById('main').textContent, dim: document.body.classList.contains('dim') }));
@@ -34,6 +35,10 @@ const WWW = path.resolve(process.argv[2] || 'assets/www'), H = { 'access-control
   };
   const word = () => window.__kioskRemote({ cmd: 'scripture', ref: 'Буття 4:15' });
   await run('verse from the phone', '', word, /Вірш 15/);
+  // the same from the ▼ menu, with the TV remote and inside Media Station X
+  const pick = ['ArrowLeft', 'ArrowDown', 'ArrowLeft', 'ArrowLeft', 'Enter', '=ot', '=b:GEN', '=c:4', '=v:15'];
+  await run('verse from the ▼ menu', '', () => {}, /Вірш 15/, pick);
+  await run('verse from the ▼ menu in MSX', '&msx=1', () => {}, /Вірш 15/, pick);
   await run('verse with a red alert', '&demo=1&alert=red', word, /15/);
   await run('prayer cover', '', () => window.__kioskRemote({ cmd: 'cover', c: 'prayer' }), /Помолимось разом/);
   await run('schedule cover', '', () => window.__kioskRemote({ cmd: 'cover', c: 'week' }), /./);
