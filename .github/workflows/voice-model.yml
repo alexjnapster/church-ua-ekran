@@ -11,11 +11,8 @@ permissions:
   id-token: write
 concurrency: pages
 jobs:
-  publish:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - run: voice/fetch-model.sh && cd voice/model && sha256sum -c ../model.sha256
@@ -23,5 +20,13 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+  # A job of its own, so that re-running a failed deployment does not upload a second artifact.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
       - id: deploy
         uses: actions/deploy-pages@v4

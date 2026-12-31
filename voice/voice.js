@@ -34,7 +34,7 @@
   document.body.appendChild(mic);
 
   function el(tag, text) { var e = document.createElement(tag); e.textContent = text; return e; }
-  // buttons: [label, action, primary]
+  // buttons: [label, action, primary, keep the card open]
   function say(small, big, buttons) {
     card.textContent = '';
     card.hidden = false;
@@ -44,7 +44,7 @@
     (buttons || []).concat([['Закрити', null]]).forEach(function (x) {
       var b = el('button', x[0]);
       if (x[2]) b.className = 'pri';
-      b.onclick = function () { card.hidden = true; if (x[1]) x[1](); };
+      b.onclick = function () { card.hidden = !x[3]; if (x[1]) x[1](); };
       row.appendChild(b);
     });
     card.appendChild(row);
@@ -136,17 +136,24 @@
     if (!text) { say('Голос', 'Нічого не почув. Утримуйте мікрофон і кажіть.'); return; }
     var numbered = /^(пісн\S*|песн\S*|song|hymn)\s+(номер\s+|number\s+)?/i.test(text) || /^(номер|number)\s+/i.test(text);
     loadSongs().then(function (list) {
-      var r = window.VoiceMatch.parse(text, { books: window.BOOKS_UA, counts: window.BIBLE_COUNTS, songs: list });
+      var found = window.VoiceMatch.parseAll(text, { books: window.BOOKS_UA, counts: window.BIBLE_COUNTS, songs: list });
       var head = 'Почув: ' + text;
-      if (r && r.type === 'verse') say(head, r.label, [['Показати', function () { R.send({ cmd: 'scripture', ref: r.label }); }, true]]);
-      else if (r && (r.type === 'next' || r.type === 'prev')) say(head, r.type === 'next' ? 'Далі' : 'Назад', [['Виконати', function () { R.send({ cmd: r.type }); }, true]]);
-      else if (r && r.type === 'song') {
-        say(head, songName(r.matches[0].song), r.matches.map(function (m, i) {
-          return [i ? songName(m.song) : 'Показати', function () { R.send({ cmd: 'song', id: m.song.id }); }, !i];
-        }));
-      } else say(head, numbered ? 'Такого номера немає' : 'Не впізнав');
+      if (!found.length) { say(head, numbered ? 'Такого номера немає' : 'Не впізнав'); return; }
+      // Several commands in one breath: one button each, and the card stays until it is closed.
+      var many = found.length > 1, buttons = [];
+      found.forEach(function (r) {
+        function add(label, cmd) { buttons.push([label, function () { R.send(cmd); }, !buttons.length, many]); }
+        if (r.type === 'verse') add(many ? r.label : 'Показати', { cmd: 'scripture', ref: r.label });
+        else if (r.type === 'song') (many ? r.matches.slice(0, 1) : r.matches).forEach(function (m, i) {
+          add(many || i ? songName(m.song) : 'Показати', { cmd: 'song', id: m.song.id });
+        });
+        else add(many ? stepName(r) : 'Виконати', { cmd: r.type });
+      });
+      var first = found[0];
+      say(head, many ? '' : first.type === 'verse' ? first.label : first.type === 'song' ? songName(first.matches[0].song) : stepName(first), buttons);
     });
   }
+  function stepName(r) { return r.type === 'next' ? 'Далі' : 'Назад'; }
 
   function partial(m) {
     if (!rec) return;

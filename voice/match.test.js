@@ -1,7 +1,7 @@
 const assert = require('assert');
 global.window = {};
 require('../assets/www/books.js');
-const { parse } = require('./match.js');
+const { parse, parseAll } = require('./match.js');
 require('./books-more.js')(window.BOOKS_UA);
 const songs = [
   { id: 1, n: 1, title: 'О благодать', first: 'О благодать, спасенний я' },
@@ -10,6 +10,8 @@ const songs = [
 ];
 const data = { books: window.BOOKS_UA, counts: window.BIBLE_COUNTS, songs };
 const say = t => { const r = parse(t, data); return r && (r.type === 'verse' ? r.label : r.type === 'song' ? 'пісня ' + r.matches[0].song.n : r.type); };
+const name = r => r && (r.type === 'verse' ? r.label : r.type === 'song' ? 'пісня ' + r.matches[0].song.n : r.type);
+const sayAll = t => parseAll(t, data).map(name);
 const cases = [
   ['Івана 3:16', 'Івана 3:16'],
   ['івана три шістнадцять', 'Івана 3:16'],
@@ -40,10 +42,25 @@ const cases = [
   ['Івана Т16.', 'Івана 3:16'],
   ['дякую всім хто прийшов сьогодні', null],
 ];
+// Several commands in one breath (the owner's second iPhone report).
+const many = [
+  ['Івана 3.16, пісня номер 25', ['Івана 3:16', 'пісня 25']],
+  ['Номер 25, Псалом 22, наступний вірш.', ['пісня 25', 'Псалми 22', 'next']],
+  ['Іоанна 3.16, Псалом 22. Джон Фрічна...', ['Івана 3:16', 'Псалми 22']],
+  ['Иоанна 3.16. Псалом 1000...', ['Івана 3:16']],
+  ['John 316, sound 22.', ['Івана 3:16']],
+  ['Івана три. Шістнадцятий вірш.', ['Івана 3:16']],
+  ['о боже мій, коли на світ', ['пісня 25']],
+];
 let bad = 0;
 for (const [said, want] of cases) {
   const got = say(said);
   if (got !== want) { bad++; console.log('FAIL', said, '→', got, 'want', want); }
 }
 console.log(`${cases.length - bad}/${cases.length} passed`);
+for (const [said, want] of many) {
+  const got = sayAll(said);
+  if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log('FAIL', said, '→', got, 'want', want); }
+}
+console.log(bad ? `${bad} failed` : `${many.length}/${many.length} multi-command passed`);
 assert.strictEqual(bad, 0);

@@ -157,9 +157,11 @@ onmessage = async ev => {
     text = text.trim();
     if (!text) return;
     $('heard').textContent = '';
-    const r = VoiceMatch.parse(text, { books: window.BOOKS_UA, counts: window.BIBLE_COUNTS, songs });
+    const found = VoiceMatch.parseAll(text, { books: window.BOOKS_UA, counts: window.BIBLE_COUNTS, songs });
+    const r = found[0];
     const name = s => (s.n ? '№ ' + s.n + ' · ' : '') + s.title;
-    const what = !r ? null : r.type === 'verse' ? r.label : r.type === 'next' ? 'Наступний вірш' : r.type === 'prev' ? 'Попередній вірш' : name(r.matches[0].song);
+    const one = r => r.type === 'verse' ? r.label : r.type === 'next' ? 'Наступний вірш' : r.type === 'prev' ? 'Попередній вірш' : name(r.matches[0].song);
+    const what = found.length ? found.map(one).join(', ') : null;
     const entry = { heard: text, got: what, ok: null, wait: Math.round(performance.now() - (sent[id] || performance.now())) };
     log.push(entry);
     const card = document.createElement('div'); card.className = 'card';
@@ -169,7 +171,7 @@ onmessage = async ev => {
     const btn = (label, fn) => { const e = document.createElement('button'); e.textContent = label; e.onclick = fn; row.append(e); };
     const mark = ok => { entry.ok = ok; card.className = 'card ' + (ok ? 'ok' : 'no'); };
     btn('Правильно', () => mark(true)); btn('Не те', () => mark(false));
-    if (r && r.type === 'song') r.matches.slice(1).forEach(m => btn(name(m.song), () => { b.textContent = name(m.song); entry.got = b.textContent; }));
+    if (found.length === 1 && r.type === 'song') r.matches.slice(1).forEach(m => btn(name(m.song), () => { b.textContent = name(m.song); entry.got = b.textContent; }));
     card.append(b, h, row); $('list').prepend(card);
   }
 
