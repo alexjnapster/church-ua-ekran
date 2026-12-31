@@ -2,6 +2,7 @@ const assert = require('assert');
 global.window = {};
 require('../assets/www/books.js');
 const { parse } = require('./match.js');
+require('./books-more.js')(window.BOOKS_UA);
 const songs = [
   { id: 1, n: 1, title: 'О благодать', first: 'О благодать, спасенний я' },
   { id: 2, n: 25, title: 'Великий Бог', first: 'О Боже мій, коли на світ погляну' },
@@ -28,6 +29,14 @@ const cases = [
   ['співаємо тиха ніч', 'пісня 3'],
   ['о боже мій коли на світ', 'пісня 25'],
   ['о благодать спасенний', 'пісня 1'],
+  ['от Иоанна третья глава шестнадцатый стих', 'Івана 3:16'],
+  ['первое коринфянам тринадцать', '1 Коринтян 13'],
+  ['Римлянам восемь двадцать восемь', 'Римлян 8:28'],
+  ['следующий стих', 'next'],
+  ['John three sixteen', 'Івана 3:16'],
+  ['first Corinthians thirteen', '1 Коринтян 13'],
+  ['Psalm one hundred nineteen verse five', 'Псалми 119:5'],
+  ['next verse', 'next'],
   ['дякую всім хто прийшов сьогодні', null],
 ];
 let bad = 0;

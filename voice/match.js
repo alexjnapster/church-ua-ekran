@@ -3,7 +3,7 @@
 (function (root) {
   'use strict';
   function norm(s) {
-    return String(s).toLowerCase().replace(/[’ʼ'`"«»]/g, '').replace(/ё/g, 'е').replace(/[^0-9a-zа-щьюяєіїґ]+/g, ' ').trim();
+    return String(s).toLowerCase().replace(/[’ʼ'`"«»]/g, '').replace(/ё/g, 'е').replace(/[^0-9a-zа-щъыьэюяєіїґ]+/g, ' ').trim();
   }
   // Number words, cardinal and ordinal, by stem: «двадцять третьому» → 23.
   var ORD = '(ий|а|е|у|ого|ому|ім|ій|им|ої|і)?';
@@ -16,6 +16,21 @@
     [90, 'девяносто|девяност'], [100, 'сто|сот']].map(function (n) {
       return [n[0], new RegExp('^(' + n[1] + ')' + ORD + '$')];
     });
+  var VALUES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+  var RU = ('один|одна|перв(ый|ая|ое|ой|ом|ого) два|две|втор(ой|ая|ое|ом|ого) три|трет(ий|ья|ье|ьем|ьего|ьей) четыре|четверт(ый|ая|ое|ой|ом|ого) ' +
+    'пять|пят(ый|ая|ое|ой|ом|ого) шесть|шест(ой|ая|ое|ом|ого) семь|седьм(ой|ая|ое|ом|ого) восемь|восьм(ой|ая|ое|ом|ого) ' +
+    'девять|девят(ый|ая|ое|ой|ом|ого) десять|десят(ый|ая|ое|ой|ом|ого)').split(' ');
+  ['одиннадцат', 'двенадцат', 'тринадцат', 'четырнадцат', 'пятнадцат', 'шестнадцат', 'семнадцат', 'восемнадцат', 'девятнадцат', 'двадцат', 'тридцат']
+    .forEach(function (stem) { RU.push(stem + '(ь|ый|ая|ое|ой|ом|ого)'); });
+  RU = RU.concat(['сорок|сороков(ой|ая|ое|ом|ого)', 'пятьдесят|пятидесят(ый|ая|ое|ом|ого)', 'шестьдесят|шестидесят(ый|ая|ое|ом|ого)',
+    'семьдесят|семидесят(ый|ая|ое|ом|ого)', 'восемьдесят|восьмидесят(ый|ая|ое|ом|ого)', 'девяносто|девяност(ый|ая|ое|ом|ого)', 'сто|сот(ый|ая|ое|ом|ого)']);
+  var EN = ('one|first two|second three|third four|fourth five|fifth six|sixth seven|seventh eight|eighth nine|ninth ten|tenth eleven|eleventh ' +
+    'twelve|twelfth thirteen|thirteenth fourteen|fourteenth fifteen|fifteenth sixteen|sixteenth seventeen|seventeenth eighteen|eighteenth ' +
+    'nineteen|nineteenth twenty|twentieth thirty|thirtieth forty|fortieth fifty|fiftieth sixty|sixtieth seventy|seventieth eighty|eightieth ' +
+    'ninety|ninetieth hundred|hundredth').split(' ');
+  [RU, EN].forEach(function (list) {
+    list.forEach(function (words, i) { NUMS.push([VALUES[i], new RegExp('^(' + words + ')$')]); });
+  });
   function wordNum(w) {
     if (/^\d+$/.test(w)) return +w;
     for (var i = 0; i < NUMS.length; i++) if (NUMS[i][1].test(w)) return NUMS[i][0];
@@ -27,6 +42,7 @@
     ws.forEach(function (w) {
       var n = wordNum(w);
       if (n === null) { out.push(w); open = 0; return; }
+      if (w === 'hundred' && typeof out[out.length - 1] === 'number' && out[out.length - 1] < 10) { out[out.length - 1] *= 100; open = 100; return; }
       if (open && n < open && !/^\d+$/.test(w)) out[out.length - 1] += n;
       else out.push(n);
       open = /^\d+$/.test(w) ? 0 : n >= 100 ? 100 : n >= 20 && n % 10 === 0 ? 10 : 0;
@@ -45,7 +61,7 @@
   }
   function like(a, b) { return 1 - distance(a, b) / Math.max(a.length, b.length, 1); }
 
-  var FILLER = /^(розділ\w*|глав[аиіу]|вірш[а-я]*|з|із|по|та|і|й|відкрий(те)?|читаємо|прочитаємо|послання|книг[аиу]|пророка|апостола|святого|євангелі[єяї]|від|до)$/;
+  var FILLER = /^(chapter|verses?|the|book|of|gospel|epistle|letter|to|and|from|глав[аеуы]|стих[а-я]*|от|по|открой(те)?|читаем|послание|книга|евангелие|розділ\w*|глав[аиіу]|вірш[а-я]*|з|із|по|та|і|й|відкрий(те)?|читаємо|прочитаємо|послання|книг[аиу]|пророка|апостола|святого|євангелі[єяї]|від|до)$/;
   // Book whose name ends right before the first chapter number; a number before the name is its ordinal (1 Коринтян).
   function findBook(toks, B) {
     var best = null;
@@ -86,15 +102,15 @@
 
   function parseStep(text) {
     var t = norm(text);
-    if (/^(наступний|наступна|далі|дальше)( вірш| куплет| слайд)?$/.test(t)) return { type: 'next' };
-    if (/^(попередній|попередня|назад)( вірш| куплет| слайд)?$/.test(t)) return { type: 'prev' };
+    if (/^(наступний|наступна|далі|дальше|следующий|следующая|дальше|next)( вірш| куплет| слайд| стих| verse| slide)?$/.test(t)) return { type: 'next' };
+    if (/^(попередній|попередня|назад|предыдущий|предыдущая|previous|back)( вірш| куплет| слайд| стих| verse| slide)?$/.test(t)) return { type: 'prev' };
     return null;
   }
 
   // songs: [{id, n, title, first}]. Matches the title or the first line, or «пісня номер 25».
   function findSongs(text, songs) {
     var toks = tokens(text), asked = false;
-    while (toks.length && /^(пісн[яюі]|псалом|номер|співаємо|заспіваємо|відкрий(те)?)$/.test(toks[0])) { toks.shift(); asked = true; }
+    while (toks.length && /^(пісн[яюі]|псалом|номер|співаємо|заспіваємо|відкрий(те)?|песн[яюи]|поем|споем|song|hymn|number|sing)$/.test(toks[0])) { toks.shift(); asked = true; }
     if (asked && toks.length === 1 && typeof toks[0] === 'number') {
       return songs.filter(function (s) { return +s.n === toks[0]; }).map(function (s) { return { song: s, score: 1 }; });
     }
