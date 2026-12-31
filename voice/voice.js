@@ -454,7 +454,8 @@
   // what the server said about taking words
   function appHear(j) {
     if (!j || j.reason === 'stale') return; // an old message arrived late: nothing changes
-    if (j.sent === false && j.reason === 'restart') { appRestart(); return; }
+    // begin again, but never in a loop: a second «restart» within 10 s waits like any other «not now»
+    if (j.sent === false && j.reason === 'restart' && Date.now() - (app.restarted || 0) > 10000) { appRestart(); return; }
     if (j.run) app.run = j.run;
     var was = app.paused + '/' + app.closed;
     if (j.sent === false && j.reason === 'paused') app.paused = true;
@@ -465,6 +466,7 @@
   // the server asks to begin again; the person's pause stays
   function appRestart() {
     var mine = app.turn;
+    app.restarted = Date.now();
     app.run = null; app.seq = 0; app.closed = false; appDrop();
     appPost('start').then(function (j) {
       if (!app.on || app.turn !== mine || !j || !j.run) return;

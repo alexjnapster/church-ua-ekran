@@ -43,7 +43,7 @@ const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 
     try {
       if (p === '/') { r.setHeader('content-type', 'text/html; charset=utf-8'); return r.end(fs.readFileSync(WWW + '/remote.html')); }
       if (p.startsWith('/voice/')) { r.setHeader('content-type', p.endsWith('.js') ? 'text/javascript' : p.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream'); return r.end(fs.readFileSync(root + p)); }
-      if (p === '/captions') { const m = JSON.parse(body); cap.got.push(m); r.setHeader('content-type', 'application/json'); return r.end(JSON.stringify(Object.assign({ run: 'r1', sent: true }, cap.reply))); }
+      if (p === '/captions') { const m = JSON.parse(body); cap.got.push(m); r.setHeader('content-type', 'application/json'); return r.end(JSON.stringify(Object.assign({ run: 'r1', sent: true }, m.op === 'start' ? {} : cap.reply))); }
       if (p === '/books.js') return r.end(fs.readFileSync(WWW + p));
       if (p.startsWith('/fonts/')) return r.end(fs.readFileSync(WWW + p));
       if (p === '/api/shot') { shots++; r.setHeader('content-type', 'image/jpeg'); return r.end(await tv.screenshot({ type: 'jpeg', quality: 70 })); }
