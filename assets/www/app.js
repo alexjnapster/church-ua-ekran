@@ -3209,9 +3209,15 @@
   // KIOSK-UPDATE-ROW-01: the newest version by hand. By itself the app waits for a quiet moment and asks once a day.
   var UPD = { until: 0 };
   function updateStat() { try { return JSON.parse(NATIVE.updateStatus()) || {}; } catch (e) { return {}; } }
+  // the published version can be the older one: a TV that got the app by hand before churches.tools has it
+  function laterVersion(a, b) {
+    var x = String(a).split("."), y = String(b).split("."), i, d;
+    for (i = 0; i < 3; i++) { d = (parseInt(x[i], 10) || 0) - (parseInt(y[i], 10) || 0); if (d) return d > 0; }
+    return false;
+  }
   function updateRow() {
     if (!NATIVE || !NATIVE.updateNow) return "";
-    var u = updateStat(), s = String(u.state || ""), mine = (S.device || {}).version || "", newer = u.latest && u.latest !== mine, at = u.checked ? " · перевірено о " + hhmm(u.checked) : "";
+    var u = updateStat(), s = String(u.state || ""), mine = (S.device || {}).version || "", newer = u.latest && laterVersion(u.latest, mine), at = u.checked ? " · перевірено о " + hhmm(u.checked) : "";
     var t = s === "load" && UPD.until > Date.now() ? "Завантажую " + esc(u.latest) + "…" : s === "ask" ? "Підтвердіть «Встановити» на телевізорі" : /^apk-fail/.test(s) ? "Не встановилося, спробуйте ще раз" : s === "error" ? "Немає зв’язку з churches.tools" + at : newer ? "Є версія " + esc(u.latest) : "Найновіша версія вже тут" + at;
     return '<button class="row f" data-act="appupdate"><span>Оновити застосунок<small>' + t + "</small></span></button>";
   }
