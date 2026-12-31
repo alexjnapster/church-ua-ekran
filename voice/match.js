@@ -94,10 +94,13 @@
     var nums = toks.slice(book.end).filter(function (t) { return typeof t === 'number'; });
     var info = B.books.filter(function (b) { return b[0] === book.code; })[0];
     if (info[2] === 1 && nums.length === 1) nums.unshift(1);
-    var ch = nums[0], v = nums[1] || null, to = nums[2] > v ? nums[2] : null;
+    // «John 316» is heard as one number: three sixteen, when the book has no such chapter.
+    if (nums[0] > info[2] && nums[0] > 100 && nums[0] % 100) nums = [Math.floor(nums[0] / 100), nums[0] % 100];
+    var ch = nums[0], v = nums[1] || null;
     if (!ch || ch > info[2]) return null;
     var max = counts && counts[book.code] && counts[book.code][ch - 1];
     if (v && max && v > max) return null;
+    var to = nums[2] > v && !(max && nums[2] > max) ? nums[2] : null;
     return { type: 'verse', book: book.code, chapter: ch, verse: v, to: to,
       label: info[1] + ' ' + ch + (v ? ':' + v + (to ? '–' + to : '') : '') };
   }
@@ -141,6 +144,35 @@
     return found.length ? { type: 'song', matches: found } : null;
   }
 
-  var api = { parse: parse, tokens: tokens, parseVerse: parseVerse, findSongs: findSongs };
+  // Several commands said in one breath, one result each. A pause shows up as punctuation; a comma splits only before
+  // another command, so «Боже, я молю за Україну» stays one song line.
+  var COMMAND = /^(пісн|песн|псал|номер|number|song|hymn|psalm|наступн|попередн|следующ|предыдущ|next|previous|назад|далі|дальше)/;
+  function parseAll(text, data) {
+    var parts = [];
+    String(text).split(/([.!?…;,]+)(?=\s*\D)/).forEach(function (piece, i, all) {
+      if (i % 2) return;
+      var t = piece.trim(), comma = i && /^,+$/.test(all[i - 1]);
+      if (!t) return;
+      var starts = COMMAND.test(norm(t)) || parseStep(t) || parseVerse(t, data.books, data.counts);
+      if (parts.length && comma && !starts) parts[parts.length - 1] += ', ' + t;
+      else parts.push(t);
+    });
+    var out = [], pending = '';
+    parts.forEach(function (part) {
+      var t = pending ? pending + ' ' + part : part, r = parse(t, data), last = out[out.length - 1];
+      // «Івана три. Шістнадцятий вірш»: a piece that means nothing alone may finish the one before it.
+      if (!r && last) {
+        var joined = parse(last.text + ' ' + part, data);
+        if (joined && joined.type === 'verse' && JSON.stringify(joined) !== JSON.stringify(last.result)) { last.text += ' ' + part; last.result = joined; pending = ''; return; }
+      }
+      if (r) { out.push({ text: t, result: r }); pending = ''; } else pending = t;
+    });
+    var results = out.map(function (o) { return o.result; });
+    if (results.length) return results;
+    var whole = parse(text, data);
+    return whole ? [whole] : [];
+  }
+
+  var api = { parseAll: parseAll, parse: parse, tokens: tokens, parseVerse: parseVerse, findSongs: findSongs };
   if (typeof module === 'object') module.exports = api; else root.VoiceMatch = api;
 })(this);
