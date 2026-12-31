@@ -1,7 +1,7 @@
 const assert = require('assert');
 global.window = {};
 require('../assets/www/books.js');
-const { parse, parseAll, otherPsalm, findVerses } = require('./match.js');
+const { parse, parseAll, otherPsalm, findVerses, readingStep } = require('./match.js');
 require('./books-more.js')(window.BOOKS_UA);
 const songs = [
   { id: 1, n: 1, title: 'О благодать', first: 'О благодать, спасенний я' },
@@ -94,6 +94,20 @@ for (const [said, want] of [
   context = found[found.length - 1] || context;
   if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log('FAIL', said, '→', got, 'want', want); }
 }
+// Following a reading.
+const v16 = 'Так бо Бог полюбив світ, що дав Сина Свого Однородженого, щоб кожен, хто вірує в Нього, не згинув, але мав життя вічне.';
+const v17 = 'Бо Бог не послав Свого Сина на світ, щоб Він світ засудив, але щоб через Нього світ спасся.';
+for (const [heard, want] of [
+  ['так бо бог полюбив світ', false],
+  ['що дав сина свого однородженого щоб кожен', false],
+  ['хто вірує в нього не згинув але мав життя вічне', true],
+  ['не згинув але мав життя вичне', true],
+  ['бо бог не послав свого сина', true],
+  ['дорогі друзі подумаймо про це разом', false],
+  ['мав життя вічне і це дуже важливо для кожного з нас сьогодні', false],
+]) if (readingStep(heard, v16, v17) !== want) { bad++; console.log('FAIL reading', heard, 'want', want); }
+assert.strictEqual(readingStep('блаженні убогі духом', 'Блаженні убогі духом, бо їхнє Царство Небесне.', 'Блаженні засмучені, бо вони будуть утішені.'), false);
+assert.strictEqual(readingStep('тиха ніч свята ніч', 'Тиха ніч, свята ніч! Усе спить, тиха ніч, свята ніч!', 'Ангели співають хвалу'), false);
 for (const [said, want] of many) {
   const got = sayAll(said);
   if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log('FAIL', said, '→', got, 'want', want); }
