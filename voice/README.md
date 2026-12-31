@@ -9,6 +9,9 @@ tinyasr and its models are GPL-3.0-or-later, so this repository is public under 
 
 ## The button on the phone remote
 
+Hold and speak = a command. Tap = follow the sermon: the microphone stays on until the next tap and offers every
+passage named (`VoiceMatch.findVerses`). Nothing reaches the screen without a touch.
+
 `remote.html` loads `voice/voice.js` only over https (the Android app does not carry `voice/`: its Wi-Fi remote is
 plain http). `publish-web.sh` copies the scripts to Church UA `/ekran/voice/`. The model (37 MB, not committed) is
 published to GitHub Pages by `.github/workflows/voice-model.yml`, checked against `model.sha256`; the phone downloads
