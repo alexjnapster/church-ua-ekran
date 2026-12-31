@@ -16,8 +16,9 @@ a passage or song already on the screen turns by itself when its end (or the nex
 While the sermon is followed, what is said is also kept as text on the phone (`localStorage`, the last four), with the
 passages named; «Зупинити» offers to copy it, save a file or delete it. Nothing said in prayer or silence marked on the
 screen is written down.
-«Субтитри на екрані» (off at every start) sends the words being heard to a strip under the page (`{cmd:'sub'}`); the
-screen keeps them nowhere and drops them after 7 s of silence.
+«Субтитри» (off at every start) picks where the words being heard go: the hall screen (a strip under the page,
+`{cmd:'sub'}`), this phone, both, or nowhere. With the phone only, nothing is sent. The screen keeps them nowhere and
+drops them after 7 s of silence; prayer and silence hide them in both places.
 
 `remote.html` loads `voice/voice.js` only over https (the Android app does not carry `voice/`: its Wi-Fi remote is
 plain http). `publish-web.sh` copies the scripts to Church UA `/ekran/voice/`. The model (37 MB, not committed) is

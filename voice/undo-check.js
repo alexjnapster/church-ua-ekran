@@ -35,7 +35,7 @@ const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 
   await tv.goto('file://' + WWW + '/index.html?nosplash=1');
   await tv.waitForFunction(() => window.__S && window.__S.phase === 'active', null, { timeout: 15000 });
   await tv.evaluate(() => window.__kioskSongs.sync(false));
-  let shots = 0;
+  let shots = 0, subSent = 0;
   const srv = http.createServer(async (q, r) => {
     const p = q.url.split('?')[0]; let body = ''; for await (const c of q) body += c;
     try {
@@ -44,6 +44,7 @@ const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 
       if (p === '/books.js') return r.end(fs.readFileSync(WWW + p));
       if (p.startsWith('/fonts/')) return r.end(fs.readFileSync(WWW + p));
       if (p === '/api/shot') { shots++; r.setHeader('content-type', 'image/jpeg'); return r.end(await tv.screenshot({ type: 'jpeg', quality: 70 })); }
+      if (p === '/api/cmd' && /"cmd":"sub"/.test(body)) subSent++;
       if (p === '/api/state' || p === '/api/cmd') { r.setHeader('content-type', 'application/json'); return r.end(await tv.evaluate(x => x ? window.__kioskRemote(x) : window.__kioskState(1), body)); }
     } catch (e) { /* closing */ }
     r.statusCode = 404; r.end();
@@ -104,7 +105,22 @@ const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 
   await hear('бо так бог полюбив світ');
   await ph.waitForTimeout(1500);
   ok(await strip() === '', 'subtitles are off until switched on');
-  await card2.getByText('Субтитри на екрані: ні').click();
+  // phone only: the words are shown here and nothing at all goes to the screen
+  const place = n => card2.getByRole('button', { name: n, exact: true }).click(), words = () => ph.locator('.vx-sub').textContent();
+  await place('Телефон');
+  subSent = 0;
+  await hear('на телефоні бачу слова');
+  await ph.waitForTimeout(1500);
+  ok(/бачу слова/.test(await words()) && await strip() === '' && subSent === 0, 'phone only: «' + await words() + '», sent ' + subSent);
+  if (SH) await ph.screenshot({ path: SH + '/voice-subs-phone.png' });
+  await tv.evaluate(() => window.__kioskRemote({ cmd: 'cover', c: 'prayer' }));
+  await ph.waitForTimeout(2600);
+  await hear('тихо молимось');
+  ok(await words() === '', 'the prayer shows on the phone: «' + await words() + '»');
+  // leaving the cover goes back to the song under it: the strip is for the hall
+  await tv.evaluate(() => { window.__kioskRemote({ cmd: 'cover', c: 'auto' }); window.__kioskRemote({ cmd: 'hall' }); });
+  await ph.waitForTimeout(2600);
+  await place('Екран')
   await hear('дорогі друзі мир вам');
   for (let i = 0; i < 30 && !/мир вам/.test(await strip()); i++) await tv.waitForTimeout(100);
   ok(/мир вам/.test(await strip()), 'subtitles on the hall screen: «' + await strip() + '»');
