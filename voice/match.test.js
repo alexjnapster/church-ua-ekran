@@ -1,7 +1,7 @@
 const assert = require('assert');
 global.window = {};
 require('../assets/www/books.js');
-const { parse, parseAll, otherPsalm, findVerses, readingStep } = require('./match.js');
+const { parse, parseAll, otherPsalm, findVerses, readingStep, findLine } = require('./match.js');
 require('./books-more.js')(window.BOOKS_UA);
 const songs = [
   { id: 1, n: 1, title: 'О благодать', first: 'О благодать, спасенний я' },
@@ -115,6 +115,26 @@ assert.strictEqual(readingStep('тиха ніч свята ніч', 'Тиха н
 for (const [said, want] of many) {
   const got = sayAll(said);
   if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log('FAIL', said, '→', got, 'want', want); }
+}
+// A sung verse turns at its last word; a reading may turn a word earlier.
+const sv = 'Нехай пісня лине, нехай дзвенить понад садом.', sn = 'Росяний ранок прийшов у долину';
+assert.strictEqual(readingStep('нехай пісня лине нехай дзвенить понад', sv, sn, true), false);
+assert.strictEqual(readingStep('лине нехай дзвенить понад садом', sv, sn, true), true);
+assert.strictEqual(readingStep('росяний ранок прийшов у долину', sv, sn, true), true);
+// Singing: the words find the song and the lines, from the start or from the middle. Invented words.
+const verse = ['Тихий вечір над рікою знову,', 'Зорі світять понад полем.', 'Я співаю пісню про дорогу,', 'Про дорогу в рідний дім.'];
+const sung = [{ n: 1, title: 'Інша', lines: ['Ранкове світло, ласка нова щодня', 'Вечірня тиша, мир серцю даруєш'] },
+  { n: null, title: 'Копія', lines: verse }, { n: 46, title: 'Тихий вечір', lines: verse }];
+for (const [said, want] of [
+  ['Тихий вечір над рікою, над тихою рікою, я співаю пісню про дорогу, про дорогу в рідний дім.', [46, 0]],
+  ['я співаю пісню про дорогу про дорогу в рідний дім', [46, 2]],
+  ['мир серцю даруєш вечірня тиша мир серцю даруєш', [1, 1]],
+  ['дорогі друзі сьогодні ми поговоримо про інше', null],
+  ['то тихий вечір був колись давно', null],
+  ['та тихий вечір над водою плине', [46, 0]],
+]) {
+  const r = findLine(said, sung), got = r && [r.song.n, r.from];
+  if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log('FAIL singing', said, '→', got, 'want', want); }
 }
 console.log(bad ? `${bad} failed` : `${many.length}/${many.length} multi-command passed`);
 assert.strictEqual(bad, 0);
