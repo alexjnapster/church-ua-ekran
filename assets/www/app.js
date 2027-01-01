@@ -2505,18 +2505,24 @@
   }
   // Songs that may begin with words a phone heard sung: those sharing at least two of them (by their first four letters)
   // with the title or the first words. The phone, which knows how mistakes sound, picks among these.
+  // Each song's beginning is prepared once: during a sermon the phone asks after every phrase, and old TVs are slow.
+  var HEADS = {};
+  function stems(s) { return songNorm(s).split(" ").filter(function (w) { return w.length >= 3; }).map(function (w) { return w.slice(0, 4); }); }
+  function songHead(m) {
+    var so = S.songs.all[m.id], c = HEADS[m.id], open = "";
+    if (c && c.so === so && c.ti === m.title) return c;
+    if (so && so.lyrics_allowed) { var sec = so.sections || []; for (var i = 0; i < sec.length && open.length < 160; i++) open += (sec[i].lines || []).join(" ") + " "; }
+    open = open.replace(/\s+/g, " ").trim().slice(0, 160);
+    return (HEADS[m.id] = { so: so, ti: m.title, open: open, w: stems(open).slice(0, 10).concat(stems(m.title)) });
+  }
   function findSung(q) {
     loadSongsCache();
-    function stems(s) { return songNorm(s).split(" ").filter(function (w) { return w.length >= 3; }).map(function (w) { return w.slice(0, 4); }); }
-    var heard = stems(q).slice(0, 30), seen = {}, out = [], bk = books();
+    var heard = stems(q).slice(0, 30).filter(function (w, k, l) { return l.indexOf(w) === k; }), seen = {}, out = [], bk = books();
     if (heard.length < 2) return [];
     for (var b = 0; b < bk.length; b++) for (var j = 0; j < bk[b].songs.length; j++) {
       var m = bk[b].songs[j]; if (seen[m.id]) continue; seen[m.id] = 1;
-      var so = S.songs.all[m.id], open = "";
-      if (so && so.lyrics_allowed) { var sec = so.sections || []; for (var i = 0; i < sec.length && open.length < 160; i++) open += (sec[i].lines || []).join(" ") + " "; }
-      open = open.replace(/\s+/g, " ").trim().slice(0, 160);
-      var head = stems(open).slice(0, 10).concat(stems(m.title)), n = heard.filter(function (w, k) { return head.indexOf(w) >= 0 && heard.indexOf(w) === k; }).length;
-      if (n >= 2) out.push({ id: m.id, no: m.number, title: m.title, open: open, n: n });
+      var hd = songHead(m), n = 0; for (var k = 0; k < heard.length; k++) if (hd.w.indexOf(heard[k]) >= 0) n++;
+      if (n >= 2) out.push({ id: m.id, no: m.number, title: m.title, open: hd.open, n: n });
     }
     out.sort(function (a, b) { return b.n - a.n || (a.no || 9999) - (b.no || 9999); });
     return out.slice(0, 20).map(function (x) { delete x.n; return x; });
