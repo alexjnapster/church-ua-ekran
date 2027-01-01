@@ -220,8 +220,14 @@
   }
 
   // The screen's own songbooks, asked once: titles are matched on the phone, so a misheard word still finds the song.
+  var asking = null;
   function loadSongs() {
     if (songs) return Promise.resolve(songs);
+    if (asking) return asking;
+    asking = askSongs().then(function (l) { asking = null; return l; }, function (e) { asking = null; throw e; });
+    return asking;
+  }
+  function askSongs() {
     var all = [], seen = {};
     function add(list) { (list && list.songs || []).forEach(function (x) { if (!seen[x[0]]) { seen[x[0]] = 1; all.push({ id: x[0], n: x[1], title: x[2] }); } }); }
     return R.api('/api/cmd', { cmd: 'lists' }).then(function (s) {
@@ -333,7 +339,7 @@
   // ------------------------------------------------ following the sermon: the microphone stays on
   var commandId = 0;
   // what the voice may do by itself; each choice is kept on this phone
-  var opts = { bible: true, songs: true, phrases: true, now: false };
+  var opts = { bible: true, songs: true, phrases: true, now: false, small: false };
   try { var kept = JSON.parse(localStorage.getItem('voice.opts')); for (var kk in opts) if (kept && typeof kept[kk] === 'boolean') opts[kk] = kept[kk]; } catch (e) { /* private window */ }
   function setOpt(changes) {
     for (var k in changes) opts[k] = changes[k];
@@ -385,7 +391,13 @@
     });
     if (read.paused) action('Гортати далі', function () { read.paused = false; quiet(); });
     action('Зупинити', stop);
+    action(opts.small ? 'Налаштування' : 'Згорнути', function () {
+      opts.small = !opts.small;
+      try { localStorage.setItem('voice.opts', JSON.stringify(opts)); } catch (e) { /* private window */ }
+      quiet();
+    });
     card.appendChild(row);
+    var fold = card.children.length;
     if (read.shown) card.appendChild(el('small', 'Погортав за голосом: ' + read.shown));
     card.appendChild(el('small', 'Гортати за голосом'));
     var turns = el('div', '');
@@ -420,6 +432,8 @@
     if (R.captions) appRows();
     card.appendChild(el('small', 'Текст проповіді зберігається на цьому телефоні. Молитву, позначену на екрані, не записуємо.'));
     card.appendChild(langButton());
+    // folded: only what is heard, the passages, the buttons and the subtitles on this phone
+    if (opts.small) for (var i = fold; i < card.children.length; i++) if (card.children[i].className !== 'vx-sub') card.children[i].style.display = 'none';
   }
 
   // ------------------------------------------------ live subtitles: off until a place is chosen, each time the mic is
@@ -634,8 +648,7 @@
     R.send({ cmd: 'scripture', ref: ref });
   }
   // «Вірші одразу»: the newest passage of the sermon goes up by itself, except in a prayer or while the screen says hush
-  function atOnce() {
-    var r = sermon.list[0];
+  function atOnce(r) {
     if (opts.now && r && r.label !== sermon.shownNow && !appHush()) { sermon.shownNow = r.label; showRef(r.label); }
   }
   function act(cmds, name, back) {
@@ -663,6 +676,7 @@
   function run(c) {
     var st = R.state() || {}, song = st.screen === 'song' && st.song, moves = song || st.scripture || (st.screen === 'hall' && st.cover === 'ann');
     if (c.type === 'quit') { stop(); return true; }
+    if (c.type === 'nosong') { tellCard('Такої пісні в збірнику немає'); return true; }
     if (c.type === 'song') {
       if (c.sure) { sermon.choose = null; act([{ cmd: 'song', id: c.matches[0].song.id }], songName(c.matches[0].song)); }
       else { sermon.choose = c.matches; tellCard('Яку пісню відкрити?'); }
@@ -698,6 +712,7 @@
   }
   // a whole phrase on its own, not words of the open verse or song
   function phrase(text) {
+    if (!songs) loadSongs().catch(function () {});
     if (!opts.phrases || !text) return false;
     var c = window.VoiceMatch.command(text, { songs: songs || [] }), p = page();
     if (!c || (p && window.VoiceMatch.inText(text, p.cur + ' ' + p.next))) return false;
@@ -730,7 +745,10 @@
     jot(doc, text, found);
     found.forEach(function (r) { added = note(r) || added; });
     if (found.length) sermon.context = found[found.length - 1];
-    if (added) { atOnce(); quiet(); }
+    // the passage named last, also when it was already on the list (the preacher came back to it)
+    if (found.length) atOnce(found[found.length - 1]);
+    sermon.shownNow = ''; // «once» is for one phrase only: naming it again later shows it again
+    if (added || found.length) quiet();
     reader(text, rec ? rec.clock : 0, true);
   }
   function listenOn() {
@@ -826,7 +844,7 @@
       if (m.at - since > 1.2) added = note(r) || added;
     });
     rec.pending = seen;
-    if (added) { atOnce(); quiet(); }
+    if (added) { atOnce(sermon.list[0]); quiet(); }
     reader(m.text, m.at, false);
     // a pause closes the phrase; so does half a minute without one, to keep the recogniser quick
     if (rec.last && (m.at - rec.changed > 1.3 || m.at - rec.from > 30)) {
@@ -848,13 +866,17 @@
     var Ctx = window.AudioContext || window.webkitAudioContext, ctx = made || new Ctx(); // made inside the press: iOS needs that
     var r = rec = { ctx: ctx, down: true, at: Date.now(), last: '', changed: 0, clock: 0, pend: [], n: 0 };
     mic.classList.add('on');
-    say('Слухаю…', '');
+    say('Зачекайте…', '');
     navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
       if (rec !== r) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
       var node = ctx.createScriptProcessor(4096, 1, 1);
       r.stream = stream;
       r.node = node;
-      node.onaudioprocess = function (e) { if (rec === r) feed(r, e.inputBuffer.getChannelData(0), ctx.sampleRate); };
+      node.onaudioprocess = function (e) {
+        if (rec !== r) return;
+        if (!r.open) { r.open = true; if (!r.live) say('Слухаю…', 'Кажіть'); }
+        feed(r, e.inputBuffer.getChannelData(0), ctx.sampleRate);
+      };
       ctx.createMediaStreamSource(stream).connect(node);
       node.connect(ctx.destination);
       ctx.resume();

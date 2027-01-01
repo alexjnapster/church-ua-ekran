@@ -144,7 +144,7 @@ for (const [said, want, hold] of [
   ['Ще раз.', 'again'], ['Давайте ще раз', 'again'], ['One more time', 'again'], ['Спочатку', 'restart'], ['Приспів', 'chorus'], ['Стоп', 'stop'],
   ['Наступна пісня', 'nextsong'], ['Відкриймо пісню 25', 'song 25'], ['Let’s open song number 58', 'song 58'], ['Заспіваємо пісню вечірня тиша', 'song 58'], ['Пісня номер двадцять п’ять', 'song 25'],
   ['Далі.', null], ['Далі.', 'next', true], ['Назад', 'prev', true],
-  ['І далі апостол пише про любов', null], ['Ми ще раз прочитаємо це місце', null], ['Наступний куплет ми заспіваємо стоячи', null], ['Спочатку було Слово', null], ['Пісня номер 300', null],
+  ['І далі апостол пише про любов', null], ['Ми ще раз прочитаємо це місце', null], ['Наступний куплет ми заспіваємо стоячи', null], ['Спочатку було Слово', null], ['Пісня номер 300', 'nosong'],
 ]) {
   const r = command(said, { songs: book, hold }), got = r ? (r.type === 'song' ? 'song ' + r.matches[0].song.n : r.type) : null;
   if (got !== want) { bad++; console.log('FAIL phrase', said, '→', got, 'want', want); }
