@@ -104,6 +104,13 @@ window.DEMO = (function () {
       if (/pollq=1/.test(location.search)) { r.poll.kind = "questions"; r.poll.title = "Запитання до вивчення"; r.poll.questions = [{ text: "Як молитися, коли немає слів?", votes: 12 }, { text: "Що означає «носити тягарі одне одного» сьогодні?", votes: 7 }, { text: "Як читати Біблію з дітьми щодня?", votes: 4 }]; }
       return r; }
     if (kind === "silence") return { rev: "d4", kind: "silence", mode: "live", title: "Хвилина тиші", reference: null, lyrics: null, sub_index: 0, verse_plan: null, body: null, poll: null };
+    // ?live=deck: a «Презентація» slide, a finished picture; &deck=43 for a 4:3 one, &deck=gone for one that cannot be fetched
+    if (kind === "deck") {
+      var four = /deck=43/.test(location.search), w = four ? 1440 : 1920;
+      var pic = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="1080" viewBox="0 0 ' + w + ' 1080"><rect width="100%" height="100%" fill="#1d2a52"/><rect x="24" y="24" width="' + (w - 48) + '" height="1032" fill="none" stroke="#f7e2ae" stroke-width="8"/><text x="50%" y="500" text-anchor="middle" font-family="sans-serif" font-size="104" font-weight="700" fill="#fff">Надія, що не засоромить</text><text x="50%" y="660" text-anchor="middle" font-family="sans-serif" font-size="56" fill="#c9d2ee">Римлян 5:1–5</text></svg>');
+      if (/deck=gone/.test(location.search)) pic = "data:image/png;base64,AAAA";
+      return { rev: "d6", kind: "slide", item_kind: "presentation", mode: "live", title: "Надія, що не засоромить", reference: null, lyrics: null, sub_index: 2, verse_plan: null, body: "Римлян 5:1–5", poll: null, image: pic, count: 12, deck: [pic] };
+    }
     if (kind === "logo") return { rev: "d5", kind: "slide", mode: "logo", title: null, reference: null, lyrics: null, sub_index: 0, verse_plan: null, body: null, poll: null };
     return null;
   }

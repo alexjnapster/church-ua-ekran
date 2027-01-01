@@ -11,6 +11,7 @@ Package `ua.church.kiosk`. The version lives in `AndroidManifest.xml` (versionCo
   current item during it, then a rotation of the week schedule, events, announcements, verse, giving (QR +
   campaign progress), birthdays, prayers, newcomer info, manager items and polls — in the order the manager
   set for this screen in Church UA.
+- **Presentation**: a slide of «Презентація» in the order of service arrives as a picture and fills any screen whole.
 - **Live**: song lyrics follow the worship leader stanza by stanza (refrain after each verse), scripture
   reference, silence, slides, polls/questions with live bars and a join QR, «Чорний» and «Логотип».
 - **Songbook**: number pad (remote digits work anywhere), songbooks, «Сьогодні» set, full-screen presenter

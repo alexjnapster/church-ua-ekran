@@ -42,6 +42,7 @@ if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/bible-tv-check.js assets/www 
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/church-link-check.js assets/www || { echo "Church UA link check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/subs-check.js assets/www || { echo "subtitles in prayer check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/moved-check.js assets/www || { echo "moved slide text check failed"; exit 1; }; fi
+if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/deck-check.js assets/www || { echo "presentation slide check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/listen-check.js assets/www || { echo "listen button check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/session-check.js assets/www || { echo "remote session check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/steady-check.js assets/www || { echo "steady screen check failed"; exit 1; }; fi

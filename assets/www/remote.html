@@ -506,7 +506,7 @@ body.leader { overflow: hidden; }
     if (!v.on) return '<div class="card"><div class="eb">Служіння</div><button class="pick" id="svc" data-pick="svc"><span><b>' + esc(v.title) + "</b><small>Пунктів: " + v.n + ". Почати з будь-якого</small></span>" + RIGHT + "</button></div>";
     var wait = !v.here || v.mode !== "live";
     return '<div class="card"><div class="eb">' + (wait ? "Служіння чекає" : "Служіння триває") + "</div>" + line + '<div class="ttl">' + esc(v.now) + (v.kind && v.kind !== v.now ? ' <span class="muted">· ' + esc(v.kind) + "</span>" : "") + "</div>" +
-      (wait ? '<button class="back" data-c=\'{"cmd":"svback"}\'>Повернутися до служіння<small>на тому самому місці</small></button>' : '<div class="muted" style="margin-top:6px">' + (v.next ? "Далі: " + esc(v.next) : "Це останній пункт") + "</div>") + "</div>";
+      (wait ? '<button class="back" data-c=\'{"cmd":"svback"}\'>Повернутися до служіння<small>на тому самому місці</small></button>' : '<div class="muted" style="margin-top:6px">' + (v.slides ? "Слайд " + (v.sub + 1) + " із " + v.slides + " · " : "") + (v.next ? "Далі: " + esc(v.next) : "Це останній пункт") + "</div>") + "</div>";
   }
   function scrCard() {
     return '<div class="card"><div class="eb">Писання</div><div class="duo"><button class="pick" id="pick" data-pick="1"><span><b>Вибрати уривок</b><small>Книга, розділ, вірш' + (ST.tr && !hasTr() ? " · " + esc(ST.tr) : "") + "</small></span>" + RIGHT + "</button>" + trRow() + "</div>" +
@@ -564,7 +564,7 @@ body.leader { overflow: hidden; }
     var rx = Array.prototype.map.call(app.querySelectorAll(".rec"), function (x) { return x.scrollLeft; });
     app.innerHTML = h; placeShot();
     Array.prototype.forEach.call(app.querySelectorAll(".rec"), function (x, k) { x.scrollLeft = rx[k] || 0; });
-    var dk = document.getElementById("dock"), sub = s ? (s.cur && s.cur.label ? s.cur.label : "Куплет " + (s.i + 1)) + " із " + s.n : scr ? "Писання" : led ? sv.title : "Екран зали";
+    var dk = document.getElementById("dock"), sub = s ? (s.cur && s.cur.label ? s.cur.label : "Куплет " + (s.i + 1)) + " із " + s.n : scr ? "Писання" : led ? (sv.slides ? "Слайд " + (sv.sub + 1) + " із " + sv.slides : sv.title) : "Екран зали";
     if (s) sub = (s.i + 1) + " із " + s.n + (ST.col ? " · " + ST.col.title : "");
     if (ann) { now = ann.list[ann.i] || "Оголошення"; sub = "Оголошення" + (ann.list.length > 1 ? " · " + (ann.i + 1) + " із " + ann.list.length : ""); }
     var dh = '<button class="d" aria-label="Назад" data-c=\'{"cmd":"prev"}\'>' + LEFT + '</button><button class="t" id="dtop" aria-label="Угору"><b>' + esc(led && !s && !scr ? sv.now : now) + "</b><small>" + esc(sub) + '</small></button><button class="d pri" aria-label="Далі" data-c=\'{"cmd":"next"}\'>' + RIGHT + "</button>";

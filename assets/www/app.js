@@ -382,10 +382,12 @@
           var lv = b.live ? parseLive(b.live) : null;
           var before = JSON.stringify(S.live);
           S.live = lv; S.liveRev = lv ? lv.rev : null; S.liveAt = Date.now(); S.liveLost = false;
+          if (lv && lv.image) delete DECK.bad[lv.image]; // a new answer is a new chance for a picture that failed
           store.set("live", { token: S.token, live: lv, at: S.liveAt });
-          if (JSON.stringify(lv) !== before) { S.liveCh = Date.now(); renderHall(true); if (S.phoneAt && Date.now() - S.phoneAt < 15000 || S.screen === "order") svLoad(0); }
+          if (JSON.stringify(lv) !== before) { S.liveCh = Date.now(); renderHall(true); if (S.phoneAt && Date.now() - S.phoneAt < 15000 || S.screen === "order" || (lv && lv.item_kind === "presentation")) { SV.at = 0; svLoad(0); } }
         }
         next = S.live ? LIVE_FAST_MS : liveIdleMs();
+        if (S.live && S.live.item_kind === "presentation" && !svNow()) svLoad(5000); // also when the feed came after the first slide
       } else if (r.net && S.live && Date.now() - S.liveAt > LIVE_STALE_MS) {
         S.live = null; S.liveRev = null; S.liveLost = true; renderHall(true);
         next = 10000;
@@ -412,8 +414,31 @@
       sub_index: typeof v.sub_index === "number" ? Math.max(0, Math.floor(v.sub_index)) : 0,
       verse_plan: Array.isArray(v.verse_plan) ? v.verse_plan.slice(0, 40) : null,
       body: typeof v.body === "string" ? v.body.slice(0, 1500) : null,
-      poll: isObj(v.poll) ? v.poll : null
+      poll: isObj(v.poll) ? v.poll : null,
+      image: pictureUrl(v.image_url), count: typeof v.count === "number" ? Math.max(0, Math.floor(v.count)) : 0,
+      next: pictureUrl(v.next_image_url), deck_rev: typeof v.deck_rev === "string" ? v.deck_rev.slice(0, 64) : null
     };
+  }
+
+  // KIOSK-DECK-01: «Презентація» in the order of service. Church UA sends every slide as one finished picture, shown whole on any
+  // screen shape. The pictures around the current one are fetched ahead; one that cannot be fetched gives way to the slide's words.
+  var DECK = { img: {}, bad: {}, rev: null, urls: [], wait: 0, busy: false };
+  function pictureUrl(u) { return typeof u === "string" && u.length <= 2000 && /^(https?:\/\/|data:image\/)/.test(u) ? u.replace(/["'\\\n\r]/g, function (c) { return "%" + ("0" + c.charCodeAt(0).toString(16)).slice(-2); }) : null; }
+  function deckOn(lv) { return !!(lv && lv.kind === "slide" && lv.mode === "live" && lv.image); }
+  function deckLoad(u) {
+    if (!u || DECK.img[u] || DECK.bad[u]) return;
+    var im = DECK.img[u] = new Image();
+    im.onload = function () { delete DECK.bad[u]; };
+    im.onerror = function () { DECK.bad[u] = 1; delete DECK.img[u]; if (S.live && S.live.image === u) renderHall(true); };
+    im.src = u;
+  }
+  // one behind and two ahead: a talk of 200 pictures must not fill the memory of a small TV
+  function deckReady(lv) {
+    if (!deckOn(lv)) return;
+    deckList(lv);
+    var list = DECK.rev === lv.deck_rev ? DECK.urls : [], i = lv.sub_index || 0, want = [lv.image, lv.next || list[i + 1], list[i + 2], list[i - 1]], u;
+    for (u in DECK.img) if (want.indexOf(u) < 0) delete DECK.img[u];
+    want.forEach(deckLoad);
   }
 
   function unpair() {
@@ -826,7 +851,7 @@
     if (S.phase === "revoked") { renderRevoked(); return; }
     if (!f) { renderPair(); return; }
     if (tourOn()) {
-      document.body.classList.remove("s-calm", "s-pres", "s-presfull", "s-quiz");
+      document.body.classList.remove("s-calm", "s-pres", "s-presfull", "s-quiz", "s-deck");
       renderChrome();
       if (H.sig !== "tour") { H.sig = "tour"; showSlide(tourHtml(f), "tour", true); }
       setH($("foot"), '<div class="dots"></div><div class="hint"><span class="key">OK</span>Почати</div>');
@@ -878,7 +903,7 @@
     renderDots();
   }
   function nextSlide(dir) {
-    if (!H.deck.length || !H.turns) return;
+    if (!H.deck.length || !H.turns || deckOn(S.live)) return;
     H.idx = (H.idx + (dir || 1) + H.deck.length) % H.deck.length;
     H.until = now() + H.deck[H.idx].ms; H.key = H.deck[H.idx].key;
     var ph = phaseInfo(S.feed, now());
@@ -932,6 +957,7 @@
   var PAR = 0;
   function showSlide(html, key, force) {
     document.body.classList.toggle("s-presmove", /^<div class="pm /.test(html));
+    document.body.classList.toggle("s-deck", /^<div class="deck"/.test(html));
     // KIOSK-SLIDE-RACE-01: the page that counts is the newest one, also in the two frames before it fades in. Looking only at the page already
     // visible put a second page of the same verse on top, and when the text came in just then, the empty one stayed on the screen.
     var main = $("main"), all = main.querySelectorAll(".slide"), cur = all.length ? all[all.length - 1] : null;
@@ -1295,6 +1321,19 @@
     } catch (e) { return ""; }
   }
 
+  // the addresses of all slides, asked for when the deck changed; they only serve to load ahead, so a refusal costs nothing
+  function deckList(lv) {
+    if (S.demo || !lv.deck_rev || lv.deck_rev === DECK.rev || DECK.busy || Date.now() < DECK.wait) return;
+    DECK.busy = true; var token = S.token;
+    rpc("get_screen_deck").then(function (r) {
+      DECK.busy = false; var b = r.ok ? r.body : null;
+      if (token !== S.token) return;
+      if (!isObj(b) || !Array.isArray(b.urls) || typeof b.deck_rev !== "string") { DECK.wait = Date.now() + 60000; return; }
+      DECK.rev = b.deck_rev.slice(0, 64); DECK.urls = b.urls.slice(0, 200).map(pictureUrl); DECK.wait = Date.now() + 5000;
+      if (deckOn(S.live)) deckReady(S.live);
+    });
+  }
+
   function liveHtml(lv) {
     if (lv.kind === "song") {
       var st = sungFromSections(sections(wordsOnly(lv.lyrics || "")), lv.verse_plan);
@@ -1307,6 +1346,11 @@
     if (lv.kind === "scripture") return scriptureHtml(lv.reference || lv.title || "", "Читаємо Писання");
     if (lv.kind === "silence") return '<div class="live silence"><div class="glow"></div><div class="h2 serif" style="margin-top:20px;font-weight:500;font-style:italic">' + esc(lv.title || "Хвилина тиші") + "</div></div>";
     if (lv.kind === "poll" && lv.poll) return pollHtml(lv.poll);
+    if (deckOn(lv)) {
+      deckReady(lv);
+      if (!DECK.bad[lv.image]) return '<div class="deck" style="background-image:url(\'' + esc(lv.image) + '\')"></div>';
+      if (!lv.title && !lv.body) return '<div class="live"><div class="eyebrow">Презентація</div><div class="h2">Слайд ' + ((lv.sub_index || 0) + 1) + (lv.count ? " із " + lv.count : "") + "</div></div>";
+    }
     return '<div class="live">' + (lv.title ? '<div class="eyebrow">' + esc(lv.title) + "</div>" : "") + '<div class="lyr" style="font-family:var(--ui);font-weight:650" data-fit="84" data-min="40" data-h="700" data-w="1700">' + esc(lv.body || "") + "</div></div>";
   }
 
@@ -3351,7 +3395,7 @@
   function svNow() { return svAllowed() && SV.data && SV.data.allowed !== false && SV.data.service && SV.data.service.items && SV.data.service.items.length ? SV.data.service : null; }
   function svLed() { var v = svNow(); return v && v.place && /^(live|blackout|logo)$/.test(v.mode || "") ? v : null; }
   // the service is what the hall shows now: no cover, song or page of this screen is over it
-  function svHere() { return S.screen === "hall" && !S.cover && !S.dimOn && !!svLed() && !(S.live && (S.live.kind === "poll" || S.live.kind === "slide")); }
+  function svHere() { return S.screen === "hall" && !S.cover && !S.dimOn && !!svLed() && !(S.live && (S.live.kind === "poll" || (S.live.kind === "slide" && S.live.item_kind !== "presentation"))); }
   function svLabel(it) { return it.title || it.reference || SV_KIND[it.kind] || SV_KIND.custom; }
   function svTake(r) {
     SV.at = Date.now(); if (r.status !== 200) return null;
@@ -3392,7 +3436,7 @@
   function svState() {
     var v = svNow(); if (!v) return null;
     var p = v.mode ? v.place : null, it = p && v.items[p.index], nx = p && v.items[p.index + 1];
-    return { title: v.title || "Служіння", n: v.items.length, i: p ? p.index : -1, sub: p ? p.sub : 0, on: !!svLed(), here: svHere(), off: SV.data.shown === false, now: it ? svLabel(it) : "", kind: it ? SV_KIND[it.kind] || "" : "", next: nx ? svLabel(nx) : "", mode: v.mode };
+    return { title: v.title || "Служіння", n: v.items.length, i: p ? p.index : -1, sub: p ? p.sub : 0, slides: it && it.kind === "presentation" ? it.n || 0 : 0, on: !!svLed(), here: svHere(), off: SV.data.shown === false, now: it ? svLabel(it) : "", kind: it ? SV_KIND[it.kind] || "" : "", next: nx ? svLabel(nx) : "", mode: v.mode };
   }
   // «Порядок служіння» on the TV itself (Android and MSX): the same list, OK starts from any item
   function svPage(v) {
@@ -3628,7 +3672,7 @@
   var SCREENS = { hall: "Зал", order: "Порядок служіння", songs: "Збірник", bible: "Біблія", week: "Розклад", events: "Події", give: "Пожертва", poll: "Опитування", remote: "Пульт з телефону", settings: "Налаштування" };
   function go(screen) {
     if (screen !== "remote" || !S.micOpening) S.micPage = null;
-    S.screen = screen; if (screen !== "hall") { document.body.classList.remove("s-calm"); document.body.classList.remove("s-pres"); document.body.classList.remove("s-presfull"); document.body.classList.remove("s-quiz"); } closeMenu(true);
+    S.screen = screen; if (screen !== "hall") { document.body.classList.remove("s-calm"); document.body.classList.remove("s-pres"); document.body.classList.remove("s-presfull"); document.body.classList.remove("s-quiz"); document.body.classList.remove("s-deck"); } closeMenu(true);
     $("urgent").hidden = true;
     renderScreen(true);
   }
