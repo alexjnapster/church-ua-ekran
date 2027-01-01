@@ -13,7 +13,7 @@ const N = 4, URLS = Array.from({ length: N }, (_, i) => `https://slides.test/s${
 const IT = [{ id: 'i0', kind: 'presentation', title: null, reference: null, n: N }, { id: 'i1', kind: 'prayer', title: null, reference: null, n: 0 }];
 let place = { index: 0, sub: 0 }, rev = 1; const gone = 3; const asked = []; let decks = 0;
 const live = () => place.index ? { rev: 'r' + rev, source: 'service', mode: 'live', kind: 'other', item_kind: 'prayer' }
-  : { rev: 'r' + rev, source: 'service', mode: 'live', kind: 'slide', item_kind: 'presentation', sub_index: place.sub, count: N, image_url: URLS[place.sub], next_image_url: URLS[place.sub + 1] || null, deck_rev: 'd1', title: 'Слайд ' + (place.sub + 1), body: 'слова слайда' };
+  : { rev: 'r' + rev, source: 'service', mode: 'live', kind: 'slide', item_kind: 'presentation', sub_index: place.sub, count: N, image_url: URLS[place.sub], next_image_url: URLS[place.sub + 1] || null, deck_rev: 'd1', deck_id: 'p1', title: 'Слайд ' + (place.sub + 1), body: 'слова слайда' };
 const service = c => { let moved, reason;
   if (c) { moved = true; const n = IT[place.index].n, z = place.sub + c.delta;
     if (c.type === 'item') place = { index: IT.findIndex(x => x.id === c.id), sub: c.sub || 0 };
@@ -33,7 +33,7 @@ const service = c => { let moved, reason;
     if (fn === 'touch_screen') return r.fulfill({ headers: H, json: { status: 'active' } });
     if (fn === 'get_screen_feed') return r.fulfill({ headers: H, json: { status: 'active', feed: await tv.evaluate(() => { const f = window.DEMO.feed(Date.now(), 'weekday'); f.screen.look = Object.assign({}, f.screen.look, { kiosk: { service: true } }); return f; }) } });
     if (fn === 'get_screen_live') return r.fulfill({ headers: H, json: { status: 'active', live: live() } });
-    if (fn === 'get_screen_deck') { decks++; return r.fulfill({ headers: H, json: { deck_rev: 'd1', urls: URLS } }); }
+    if (fn === 'get_screen_deck') { decks++; return r.fulfill({ headers: H, json: { status: 'active', deck_rev: 'd1', urls: URLS.map((u, i) => i === 2 && decks === 1 ? null : u) } }); }
     return r.fulfill({ status: 404, headers: H, json: {} });
   });
   await tv.route('https://churches.tools/**', r => {
@@ -47,7 +47,7 @@ const service = c => { let moved, reason;
   let step = 0; const on = i => { const n = ++step; return tv.waitForFunction(x => { const d = document.querySelector('.slide.on .deck'); return d && d.style.backgroundImage.indexOf('s' + x + '.png') > 0; }, i + 1, { timeout: 15000 }).catch(async () => fail.push('check ' + n + ': not on slide ' + (i + 1) + ', Church UA ' + JSON.stringify(place) + ', ' + JSON.stringify(await tv.evaluate(() => JSON.parse(window.__kioskState()))).slice(0, 600))); };
   const st = () => tv.evaluate(() => JSON.parse(window.__kioskState(1))), cmd = c => tv.evaluate(x => window.__kioskRemote(x), c);
   await on(0); await tv.waitForTimeout(700);
-  ok(asked.includes(1) && asked.includes(2), 'the next slides are not fetched ahead'); ok(decks === 1, 'the list of slides was asked for ' + decks + ' times');
+  ok(asked.includes(1), 'the next slide is not fetched ahead'); ok(decks === 1, 'the list of slides was asked for ' + decks + ' times');
   const box = await tv.evaluate(() => { const r = document.querySelector('.slide.on .deck').getBoundingClientRect(), s = document.getElementById('stage').getBoundingClientRect(); return [r.left - s.left, r.top - s.top, s.width - r.width, s.height - r.height]; });
   ok(box.every(v => Math.abs(v) < 1.5), 'the picture does not fill the screen: ' + box);
   ok(await tv.evaluate(() => getComputedStyle(document.getElementById('top')).opacity === '0'), 'the header lies over the slide');
@@ -57,6 +57,9 @@ const service = c => { let moved, reason;
   await cmd({ cmd: 'next' }); await on(1); await cmd({ cmd: 'next' }); await on(2); await cmd({ cmd: 'prev' }); await on(1);
   await tv.keyboard.press('ArrowRight'); await on(2); await tv.keyboard.press('ArrowLeft'); await on(1);
   if (SH) await tv.screenshot({ path: SH + '/deck-tv.png' });
+  // one address came back null: the list is asked for again half a minute later, at the next turn of a slide
+  await tv.waitForTimeout(31000); await cmd({ cmd: 'prev' }); await on(0); await cmd({ cmd: 'next' }); await on(1); await tv.waitForTimeout(800);
+  ok(decks === 2, 'a list with a null address was asked for ' + decks + ' times');
   // a picture that cannot be fetched: the words of the slide, never a black hall
   await cmd({ cmd: 'next' }); await on(2); await cmd({ cmd: 'next' });
   await tv.waitForFunction(() => /слова слайда/.test((document.querySelector('.slide.on') || {}).textContent || ''), null, { timeout: 15000 }).catch(() => fail.push('a missing picture leaves no words'));

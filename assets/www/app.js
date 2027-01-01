@@ -416,13 +416,14 @@
       body: typeof v.body === "string" ? v.body.slice(0, 1500) : null,
       poll: isObj(v.poll) ? v.poll : null,
       image: pictureUrl(v.image_url), count: typeof v.count === "number" ? Math.max(0, Math.floor(v.count)) : 0,
-      next: pictureUrl(v.next_image_url), deck_rev: typeof v.deck_rev === "string" ? v.deck_rev.slice(0, 64) : null
+      next: pictureUrl(v.next_image_url), deck_rev: typeof v.deck_rev === "string" ? v.deck_rev.slice(0, 64) : null,
+      deck_id: typeof v.deck_id === "string" ? v.deck_id.slice(0, 64) : ""
     };
   }
 
   // KIOSK-DECK-01: «Презентація» in the order of service. Church UA sends every slide as one finished picture, shown whole on any
   // screen shape. The pictures around the current one are fetched ahead; one that cannot be fetched gives way to the slide's words.
-  var DECK = { img: {}, bad: {}, rev: null, urls: [], wait: 0, busy: false };
+  var DECK = { img: {}, bad: {}, key: null, urls: [], holes: false, wait: 0, busy: false };
   function pictureUrl(u) { return typeof u === "string" && u.length <= 2000 && /^(https?:\/\/|data:image\/)/.test(u) ? u.replace(/["'\\\n\r]/g, function (c) { return "%" + ("0" + c.charCodeAt(0).toString(16)).slice(-2); }) : null; }
   function deckOn(lv) { return !!(lv && lv.kind === "slide" && lv.mode === "live" && lv.image); }
   function deckLoad(u) {
@@ -436,7 +437,7 @@
   function deckReady(lv) {
     if (!deckOn(lv)) return;
     deckList(lv);
-    var list = DECK.rev === lv.deck_rev ? DECK.urls : [], i = lv.sub_index || 0, want = [lv.image, lv.next || list[i + 1], list[i + 2], list[i - 1]], u;
+    var list = DECK.key === lv.deck_id + ":" + lv.deck_rev ? DECK.urls : [], i = lv.sub_index || 0, want = [lv.image, lv.next || list[i + 1], list[i + 2], list[i - 1]], u;
     for (u in DECK.img) if (want.indexOf(u) < 0) delete DECK.img[u];
     want.forEach(deckLoad);
   }
@@ -1321,15 +1322,19 @@
     } catch (e) { return ""; }
   }
 
-  // the addresses of all slides, asked for when the deck changed; they only serve to load ahead, so a refusal costs nothing
+  // the addresses of all slides, asked for when the deck changed; they only serve to load ahead, so a refusal costs nothing.
+  // One that is null (no picture yet, or its link ran out) is asked for again, and the one known before stays meanwhile.
   function deckList(lv) {
-    if (S.demo || !lv.deck_rev || lv.deck_rev === DECK.rev || DECK.busy || Date.now() < DECK.wait) return;
+    if (S.demo || !lv.deck_rev || (lv.deck_id + ":" + lv.deck_rev === DECK.key && !DECK.holes) || DECK.busy || Date.now() < DECK.wait) return;
     DECK.busy = true; var token = S.token;
     rpc("get_screen_deck").then(function (r) {
       DECK.busy = false; var b = r.ok ? r.body : null;
       if (token !== S.token) return;
       if (!isObj(b) || !Array.isArray(b.urls) || typeof b.deck_rev !== "string") { DECK.wait = Date.now() + 60000; return; }
-      DECK.rev = b.deck_rev.slice(0, 64); DECK.urls = b.urls.slice(0, 200).map(pictureUrl); DECK.wait = Date.now() + 5000;
+      var key = lv.deck_id + ":" + b.deck_rev.slice(0, 64), had = DECK.key === key ? DECK.urls : [];
+      DECK.holes = false;
+      DECK.urls = b.urls.slice(0, 200).map(function (u, i) { var x = pictureUrl(u); if (!x) DECK.holes = true; return x || had[i] || null; });
+      DECK.key = key; DECK.wait = Date.now() + (DECK.holes ? 30000 : 5000);
       if (deckOn(S.live)) deckReady(S.live);
     });
   }
