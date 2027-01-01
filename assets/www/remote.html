@@ -563,6 +563,7 @@ body.leader { overflow: hidden; }
     if (a === "no" || a === "ref") { lastDraw = ""; var fd = document.getElementById("found"); if (fd) fd.innerHTML = foundHtml(); return; } // do not redraw under a thumb that is typing
     var rx = Array.prototype.map.call(app.querySelectorAll(".rec"), function (x) { return x.scrollLeft; });
     app.innerHTML = h; placeShot();
+    if (a) { var back = document.getElementById(a); if (back && document.activeElement !== back) back.focus({ preventScroll: true }); } // the redraw took the focus away from a button
     Array.prototype.forEach.call(app.querySelectorAll(".rec"), function (x, k) { x.scrollLeft = rx[k] || 0; });
     var dk = document.getElementById("dock"), sub = s ? (s.cur && s.cur.label ? s.cur.label : "Куплет " + (s.i + 1)) + " із " + s.n : scr ? "Писання" : led ? (sv.slides ? "Слайд " + (sv.sub + 1) + " із " + sv.slides : sv.title) : "Екран зали";
     if (s) sub = (s.i + 1) + " із " + s.n + (ST.col ? " · " + ST.col.title : "");
