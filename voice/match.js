@@ -139,9 +139,8 @@
     for (var i = 0; i < PHRASES.length; i++) if (PHRASES[i][1].test(t) || (data && data.hold && PHRASES[i][2] && PHRASES[i][2].test(t))) return { type: PHRASES[i][0] };
     var m = OPEN.exec(t);
     if (!m) return null;
-    var found = findSongs('пісня ' + m[1], (data && data.songs) || []);
-    if (!found.length) return null;
-    var numbered = /^\d+$/.test(tokens(m[1]).join(' '));
+    var found = findSongs('пісня ' + m[1], (data && data.songs) || []), numbered = /^\d+$/.test(tokens(m[1]).join(' '));
+    if (!found.length) return numbered && data && data.songs && data.songs.length ? { type: 'nosong' } : null;
     return { type: 'song', matches: found, sure: found.length === 1 ? found[0].score >= 0.75 : !numbered && found[0].score >= 0.85 && found[0].score - found[1].score >= 0.15 };
   }
   // the words are in the verse on the screen or the next one: that is reading or singing, not a command

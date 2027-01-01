@@ -187,6 +187,19 @@ const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 
   await card2.getByRole('button', { name: 'Вірші одразу: так' }).click();
   await card2.getByText('Повернути').click();
   await say('відкрий пісню 5', 'song 5 verse 0');
+  // a passage the preacher comes back to goes up again
+  await card2.getByRole('button', { name: 'Вірші одразу: ні' }).click();
+  await say('від івана третій розділ шістнадцятий вірш', 'Івана 3:16');
+  await say('до римлян восьмий розділ двадцять восьмий вірш', 'Римлян 8:28');
+  await say('знову від івана третій розділ шістнадцятий вірш', 'Івана 3:16');
+  await card2.getByRole('button', { name: 'Вірші одразу: так' }).click();
+  // folded, the card keeps its buttons and hides the settings
+  await card2.getByRole('button', { name: 'Згорнути' }).click();
+  ok(!(await card2.getByRole('button', { name: 'Авто' }).isVisible()) && await card2.getByRole('button', { name: 'Зупинити' }).isVisible(), 'folded card');
+  if (SH) await ph.screenshot({ path: SH + '/voice-folded.png' });
+  await card2.getByRole('button', { name: 'Налаштування' }).click();
+  await card2.getByRole('button', { name: 'Авто' }).waitFor();
+  await say('відкрий пісню 5', 'song 5 verse 0');
   // captions in the app: nothing without the key from Church UA, then only while the server takes words
   const ops = () => cap.got.map(m => m.op), texts = () => cap.got.filter(m => m.op === 'text').map(m => m.text);
   ok(await card2.getByText('Субтитри в застосунку').count() === 0, 'the app choice shows without a caption key');
