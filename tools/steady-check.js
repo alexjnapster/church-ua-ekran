@@ -31,6 +31,7 @@ const WWW = path.resolve(process.argv[2] || 'assets/www'), H = { 'access-control
     if (n) fail.push(name + ': the picture was replaced ' + n + ' times in 10 minutes: ' + JSON.stringify(r.seen).slice(0, 300));
     if (!keep.test(r.main) || r.dim) fail.push(name + ': not on the screen after 10 minutes');
     if (!/demo/.test(qs) && polls < 3) fail.push(name + ': the feed did not refresh (' + polls + ')');
+    await p.unrouteAll({ behavior: 'ignoreErrors' }); // a feed request may still be on its way
     await p.close();
   };
   const word = () => window.__kioskRemote({ cmd: 'scripture', ref: 'Буття 4:15' });
