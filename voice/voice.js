@@ -344,7 +344,7 @@
   var commandId = 0;
   // what the voice may do by itself; each choice is kept on this phone
   var VERSES = { open: 'після «відкрийте»', all: 'усі названі', off: 'ні' };
-  var opts = { bible: true, songs: true, phrases: true, verses: 'open', songNow: false, small: false };
+  var opts = { bible: true, songs: true, phrases: true, verses: 'open', songNow: false, precise: false, small: false };
   try { var kept = JSON.parse(localStorage.getItem('voice.opts')); for (var kk in opts) if (kept && typeof kept[kk] === 'boolean') opts[kk] = kept[kk]; } catch (e) { /* private window */ }
   function setOpt(changes) {
     for (var k in changes) opts[k] = changes[k];
@@ -417,6 +417,7 @@
     // which named passages go up without a tap: those the speaker opens, every one named, or none
     toggle(more, 'Вірші самі: ' + VERSES[opts.verses], opts.verses !== 'off', function () { setOpt({ verses: { open: 'all', all: 'off', off: 'open' }[opts.verses] }); });
     toggle(more, 'Пісню одразу: ' + (opts.songNow ? 'так' : 'ні'), opts.songNow, function () { setOpt({ songNow: !opts.songNow }); });
+    toggle(more, 'Точніше: ' + (opts.precise ? 'так' : 'ні'), opts.precise, function () { setOpt({ precise: !opts.precise }); leanOn(page(), true); });
     card.appendChild(more);
     var screen = !!(R.state() || {}).subs; // an older screen app cannot show them; the phone always can
     card.appendChild(el('small', 'Субтитри'));
@@ -645,8 +646,17 @@
     var j = M.backTo(heard, p.i, p.slides, p.cur, p.next);
     return j < 0 ? null : { cmd: { cmd: 'stanza', i: j }, label: 'куплет ' + (j + 1) + ' з ' + p.n };
   }
+  // «Точніше»: the recogniser is told which words are on the screen and which come next
+  var leaning = '';
+  function leanOn(p, now) {
+    var text = p && opts.precise ? p.cur + ' ' + (p.next || '') : '', mark = (opts.precise ? '1' : '0') + text;
+    if (!worker || (!now && mark === leaning)) return;
+    leaning = mark;
+    worker.postMessage({ type: 'context', precise: opts.precise, text: text });
+  }
   function reader(text, at, ended) {
     var p = page(), words = String(text || '').split(/\s+/).filter(Boolean);
+    leanOn(p);
     if (p) {
       if (p.key !== read.key) {
         // a hand on ‹ › or another passage: it wins, what was heard before it is forgotten and the voice waits a little
@@ -904,6 +914,8 @@
     sermon = { list: [], context: null, sent: null, undo: null, said: '', heard: '', choose: null, shownNow: '' };
     loadSongs().catch(function () {});
     loadBible();
+    leaning = '';
+    leanOn(page());
     // stopped and started again within half an hour: the same sermon goes on
     var last = docs().pop();
     doc = last && Date.now() - last.end < 30 * 60000 ? last : { at: Date.now(), end: Date.now(), lines: [], refs: [] };

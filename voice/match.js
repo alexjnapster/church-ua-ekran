@@ -288,7 +288,8 @@
   // misheard words near the start cannot turn the page half way through.
   function ending(heard, cur, all) {
     var said = readWords(heard).slice(-9), since = all === undefined ? null : readWords(all), now = readWords(cur), tail = now.slice(-4);
-    function has(want) { return want.length >= 2 && inOrder(want, said) >= Math.min(3, want.length); }
+    // close together among the latest words: words scattered over the whole slide say nothing about where the singer is
+    function has(want) { return want.length >= 2 && inOrder(want, said.slice(-6)) >= Math.min(3, want.length); }
     if (said.length < 2) return false;
     if (has(tail) && inOrder(tail.slice(-1), said.slice(-3)) > 0) return true;
     // one or two words before the end; a short slide only one, or it would turn half way through
