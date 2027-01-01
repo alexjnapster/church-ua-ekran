@@ -268,8 +268,12 @@
       if (c && held(c, st, text)) return;
       var found = window.VoiceMatch.parseAll(text, { books: window.BOOKS_UA, counts: window.BIBLE_COUNTS, songs: list, translations: st.trs });
       var head = 'Почув: ' + text;
-      if (!found.length) { say(head, numbered ? 'Такого номера немає' : 'Не впізнав'); return; }
-      offer(head, found);
+      if (found.length) { offer(head, found); return; }
+      if (numbered) { say(head, 'Такого номера немає'); return; }
+      bySinging([text]).then(function (hits) {
+        if (hits.length) offer(head, [{ type: 'song', matches: hits }]);
+        else say(head, 'Не впізнав');
+      });
     });
   }
 
@@ -339,7 +343,7 @@
   // ------------------------------------------------ following the sermon: the microphone stays on
   var commandId = 0;
   // what the voice may do by itself; each choice is kept on this phone
-  var opts = { bible: true, songs: true, phrases: true, now: false, small: false };
+  var opts = { bible: true, songs: true, phrases: true, now: false, songNow: false, small: false };
   try { var kept = JSON.parse(localStorage.getItem('voice.opts')); for (var kk in opts) if (kept && typeof kept[kk] === 'boolean') opts[kk] = kept[kk]; } catch (e) { /* private window */ }
   function setOpt(changes) {
     for (var k in changes) opts[k] = changes[k];
@@ -410,6 +414,7 @@
     var more = el('div', '');
     toggle(more, 'Фрази: ' + (opts.phrases ? 'так' : 'ні'), opts.phrases, function () { setOpt({ phrases: !opts.phrases }); });
     toggle(more, 'Вірші одразу: ' + (opts.now ? 'так' : 'ні'), opts.now, function () { setOpt({ now: !opts.now }); });
+    toggle(more, 'Пісню одразу: ' + (opts.songNow ? 'так' : 'ні'), opts.songNow, function () { setOpt({ songNow: !opts.songNow }); });
     card.appendChild(more);
     var screen = !!(R.state() || {}).subs; // an older screen app cannot show them; the phone always can
     card.appendChild(el('small', 'Субтитри'));
@@ -649,6 +654,8 @@
         read.sent = '';
         read.count = {};
       }
+      // turning by voice is off or stopped: what is said meanwhile must not turn anything when it comes back
+      if (!(p.sung ? opts.songs : opts.bible) || read.paused) { read.skip = words.length; read.tail = []; }
       var heard = read.tail.concat(words.slice(read.skip));
       var step = null;
       if ((p.sung ? opts.songs : opts.bible) && !read.paused && p.key !== read.sent && at >= read.wait) {
@@ -672,7 +679,7 @@
       }
     } else read.key = '';
     // the next phrase goes on from the end of this one
-    if (ended) { read.tail = read.tail.concat(words.slice(read.skip)).slice(-6); read.skip = 0; }
+    if (ended) { read.tail = p && (!(p.sung ? opts.songs : opts.bible) || read.paused) ? [] : read.tail.concat(words.slice(read.skip)).slice(-6); read.skip = 0; }
   }
   // ------------------------------------------------ spoken phrases, and what goes on the screen without a tap
   function showRef(ref) {
@@ -682,14 +689,19 @@
     if (doc) pick(doc, ref);
     R.send({ cmd: 'scripture', ref: ref });
   }
-  // «Вірші одразу»: the newest passage of the sermon goes up by itself, except in a prayer or while the screen says hush
-  function atOnce(r) {
-    if (opts.now && r && r.label !== sermon.shownNow && !appHush()) { sermon.shownNow = r.label; showRef(r.label); }
+  // «Вірші одразу»: a passage the speaker opens («відкриймо», «читаємо», or the reference alone) goes up by itself,
+  // except in a prayer or while the screen says hush. One mentioned in passing stays a suggestion.
+  function atOnce(r, text) {
+    // «Відкриймо.» … «Івана 3:16»: the opening word may come a phrase earlier
+    var open = window.VoiceMatch.opens(text, window.BOOKS_UA) || Date.now() - (sermon.openedAt || 0) < 12000;
+    if (opts.now && r && open && r.label !== sermon.shownNow && !appHush()) {
+      sermon.openedAt = 0; sermon.shownNow = r.label; showRef(r.label); }
   }
   function act(cmds, name, back) {
     var was = R.state() || {};
     sermon.undo = back || undoFor(was, cmds);
     sermon.sent = null;
+    sermon.choose = null;
     sermon.said = 'Виконано: ' + name;
     cmds.forEach(function (c) { R.send(c); });
     quiet();
@@ -745,6 +757,53 @@
     }
     return false;
   }
+  // ------------------------------------------------ the first line, sung: offers the song (or opens it, if chosen)
+  // Asks the screen, which holds the lyrics, and keeps what really begins with the words heard. Best first.
+  function bySinging(texts) {
+    var found = {};
+    function take(id, no, title, open) {
+      texts.forEach(function (text) {
+        var score = Math.max(window.VoiceMatch.openingScore(text, open || ''), window.VoiceMatch.openingScore(text, title));
+        if (score && (!found[id] || found[id].score < score)) found[id] = { song: { id: id, n: no, title: title }, score: score };
+      });
+    }
+    (songs || []).forEach(function (s) { take(s.id, s.n, s.title); });
+    // the screen has the lyrics; an older one cannot be asked quietly, then only titles are compared
+    var ask = (R.state() || {}).sings ? R.api('/api/cmd', { cmd: 'sung', q: texts[0].slice(0, 200) }) : Promise.resolve(null);
+    return ask.then(function (s) { (s && s.sung || []).forEach(function (m) { take(m.id, m.no, m.title, m.open); }); }).catch(function () {}).then(function () {
+      return Object.keys(found).map(function (k) { return found[k]; }).sort(function (a, b) { return b.score - a.score || (a.song.n || 9999) - (b.song.n || 9999); }).slice(0, 3);
+    });
+  }
+  // The first line comes in pieces, with breaths between them: the last three phrases close together, joined, longest first.
+  // The phrase still being said (`partly`) is looked at but not kept.
+  function sungSoFar(text, partly) {
+    var now = Date.now(), had = (sermon.sung || []).filter(function (x) { return now - x.at < 25000; });
+    var all = had.concat({ text: text, at: now }).slice(-3);
+    if (!partly) sermon.sung = all;
+    return all.map(function (x, i) { return all.slice(i).map(function (y) { return y.text; }).join(' '); });
+  }
+  // only while no song is on the screen, and not for words of the passage that is there
+  function singing(texts) {
+    var st = R.state() || {};
+    if (!opts.songs || !sermon || st.screen === 'song' || praying()) return;
+    if (st.scripture && window.VoiceMatch.inText(texts[texts.length - 1], [st.scripture.cur || ''])) return;
+    var mine = sermon;
+    if (mine.searching) { mine.later = texts; return; } // the newest words are looked up after these
+    mine.searching = true;
+    bySinging(texts).then(function (hits) {
+      mine.searching = false;
+      var later = mine.later;
+      mine.later = null;
+      if (later && sermon === mine && !hits.length) singing(later);
+      var now = R.state() || {};
+      if (sermon !== mine || !hits.length || now.screen === 'song' || praying()) return;
+      mine.sung = [];
+      // at once only when five words fit one song and no other comes close
+      var sure = hits[0].score >= 5 && (!hits[1] || hits[0].score - hits[1].score >= 1);
+      if (opts.songNow && sure && !appHush()) { sermon.choose = null; act([{ cmd: 'song', id: hits[0].song.id }], songName(hits[0].song)); }
+      else { sermon.choose = hits; tellCard('Схоже, співають. Відкрити пісню?'); }
+    });
+  }
   // a whole phrase on its own, not words of the open verse or song
   function phrase(text) {
     if (!songs) loadSongs().catch(function () {});
@@ -781,10 +840,14 @@
     found.forEach(function (r) { added = note(r) || added; });
     if (found.length) sermon.context = found[found.length - 1];
     // the passage named last, also when it was already on the list (the preacher came back to it)
-    if (found.length) atOnce(found[found.length - 1]);
+    if (found.length) atOnce(found[found.length - 1], text);
+    else if (window.VoiceMatch.asksToOpen(text)) sermon.openedAt = Date.now();
     sermon.shownNow = ''; // «once» is for one phrase only: naming it again later shows it again
     if (added || found.length) quiet();
     reader(text, rec ? rec.clock : 0, true);
+    // words sung with a song on the screen are no part of the next song's beginning
+    if (!found.length && text && (R.state() || {}).screen !== 'song') singing(sungSoFar(text));
+    else sermon.sung = [];
   }
   function listenOn() {
     var r = rec;
@@ -879,13 +942,15 @@
       if (m.at - since > 1.2) added = note(r) || added;
     });
     rec.pending = seen;
-    if (added) { atOnce(sermon.list[0]); quiet(); }
+    if (!rec.looked && m.text && m.text.split(/\s+/).length >= 6 && !Object.keys(seen).length) { rec.looked = true; singing(sungSoFar(m.text, true)); }
+    if (added) { atOnce(sermon.list[0], m.text); quiet(); }
     reader(m.text, m.at, false);
     // a pause closes the phrase; so does half a minute without one, to keep the recogniser quick
     if (rec.last && (m.at - rec.changed > 1.3 || m.at - rec.from > 30)) {
       if (m.at - rec.changed <= 1.3) rec.cut = rec.cutNext = true; else { rec.cut = !!rec.cutNext; rec.cutNext = false; }
       rec.from = rec.clock;
       rec.last = '';
+      rec.looked = false;
       rec.pending = {};
       worker.postMessage({ type: 'end', id: ++ids });
     }

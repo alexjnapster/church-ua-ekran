@@ -179,5 +179,16 @@ for (const [said, want, hold] of [
   if (got !== want) { bad++; console.log('FAIL phrase', said, '→', got, 'want', want); }
 }
 assert.ok(inText('ще раз', 'і я скажу це ще раз тобі') && !inText('наступний куплет', 'ранкове світло'));
+// the first lines, sung (invented words)
+const { openingScore } = require('./match.js');
+const opening = 'Тихий вечір над рікою лягає на поля і гаї';
+assert.ok(openingScore('тихий вечір над рікою лягає на поля', opening) >= 5);
+assert.ok(openingScore('тихи вечір буль рікою лягає', opening) > 0);
+assert.strictEqual(openingScore('сьогодні ми поговоримо про тихий вечір над рікою', opening), 0);
+assert.strictEqual(openingScore('тихий вечір', opening), 0);
+// opening a passage against mentioning it
+const { opens } = require('./match.js');
+for (const t of ['відкриймо івана три шістнадцять', 'Прочитаємо Римлян 8:28', 'давайте подивимось у буття 1 розділ', 'Івана 3:16', 'Євангелія від Івана 3 розділ 16 вірш', 'а тепер Матвія 5:9', 'откроем от Иоанна 3:16', 'turn to John 3:16']) assert.ok(opens(t, window.BOOKS_UA), 'opens: ' + t);
+for (const t of ['як написано в Івана 3:16', 'ми вже читали минулого тижня Римлян 8:28', 'пам\'ятаєте що сказано в Матвія 5:9', 'про це говорить Буття 1:1 і багато інших місць']) assert.ok(!opens(t, window.BOOKS_UA), 'mention: ' + t);
 console.log(bad ? `${bad} failed` : `${many.length}/${many.length} multi-command passed`);
 assert.strictEqual(bad, 0);
