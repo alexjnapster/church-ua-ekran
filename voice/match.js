@@ -196,7 +196,8 @@
     });
     return row[heard.length];
   }
-  // `sung`: a held line runs long, so the verse turns at its very last word, not on the way to it.
+  // `sung`: a held line runs long and the next words must be up before it ends, so the verse also turns as soon as the
+  // word before the last one is heard: by then the singer is on the last.
   function readingStep(heard, cur, next, sung) {
     var said = readWords(heard).slice(-9), now = readWords(cur), then = readWords(next);
     if (!then.length || said.length < 2) return false;
@@ -207,7 +208,13 @@
     var tail = now.slice(-4);
     // a line sung twice over would turn the page at its first time through
     if (now.length > tail.length + 1 && inOrder(tail, now.slice(0, -tail.length)) >= Math.min(3, tail.length)) return false;
-    return !!reached(tail) && inOrder(tail.slice(sung ? -1 : -2), said.slice(-3)) > 0;
+    if (reached(tail) && inOrder(tail.slice(-2), said.slice(-3)) > 0) return !sung || inOrder(tail.slice(-1), said.slice(-3)) > 0 || closing();
+    return !!sung && closing();
+    function closing() {
+      var front = now.slice(-5, -1), need = Math.min(3, front.length);
+      if (front.length < 3 || inOrder(front, now.slice(0, -(front.length + 1))) >= need) return false;
+      return inOrder(front, said) >= need && inOrder(front.slice(-1), said.slice(-2)) > 0;
+    }
   }
 
   // Sung words → the song and its lines. songs carry `lines`. A phrase may start anywhere in the song.

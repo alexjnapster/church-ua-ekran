@@ -116,9 +116,13 @@ for (const [said, want] of many) {
   const got = sayAll(said);
   if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log('FAIL', said, '→', got, 'want', want); }
 }
-// A sung verse turns at its last word; a reading may turn a word earlier.
+// A sung verse turns while its last word is still being sung: the word before it is enough.
 const sv = 'Нехай пісня лине, нехай дзвенить понад садом.', sn = 'Росяний ранок прийшов у долину';
-assert.strictEqual(readingStep('нехай пісня лине нехай дзвенить понад', sv, sn, true), false);
+assert.strictEqual(readingStep('нехай пісня лине нехай дзвенить понад', sv, sn, true), true);
+assert.strictEqual(readingStep('нехай пісня лине нехай дзвенить', sv, sn, true), false);
+assert.strictEqual(readingStep('пісня лине понад', sv, sn, true), false);
+// two lines that differ only in their last word: not at the first of them
+assert.strictEqual(readingStep('святий святий наш добрий пастир', 'Святий святий наш добрий пастир вічний, святий святий наш добрий пастир правди', sn, true), false);
 assert.strictEqual(readingStep('лине нехай дзвенить понад садом', sv, sn, true), true);
 assert.strictEqual(readingStep('росяний ранок прийшов у долину', sv, sn, true), true);
 // Singing: the words find the song and the lines, from the start or from the middle. Invented words.
