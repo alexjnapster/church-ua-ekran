@@ -298,6 +298,43 @@
     return (before[0] || hits[0]).i;
   }
 
+  // ------------------------------------------------ a verse quoted without saying where it is from
+  // `rows`: [book, chapter, verse, text] of one translation. Words are compared by their first five letters, so endings
+  // and many recognition mistakes do not matter, and a rare word weighs more than a common one.
+  function stems(s) { return readWords(s).map(function (w) { return w.slice(0, 5); }); }
+  function quoteIndex(rows) {
+    var words = rows.map(function (r) { return stems(r[3]); }), at = Object.create(null);
+    words.forEach(function (w, i) { w.forEach(function (s) { var l = at[s] || (at[s] = []); if (l[l.length - 1] !== i) l.push(i); }); });
+    return { rows: rows, words: words, at: at };
+  }
+  // The verse the words come from, best first. Four words or more of it, close together and in order, rare enough
+  // between them that everyday talk does not find one.
+  function findQuote(text, index) {
+    var said = stems(text).slice(-16), seen = {}, sum = {}, N = index.rows.length;
+    function weight(s) { return Math.log(N / ((index.at[s] || []).length || 1)); }
+    if (said.length < 4) return [];
+    said.forEach(function (s) {
+      var list = index.at[s];
+      if (seen[s] || !list || list.length > N / 20) return; // words found everywhere do not point anywhere
+      seen[s] = true;
+      list.forEach(function (i) { sum[i] = (sum[i] || 0) + weight(s); });
+    });
+    var best = Object.keys(sum).sort(function (a, b) { return sum[b] - sum[a]; }).slice(0, 60), out = [];
+    best.forEach(function (i) {
+      var verse = index.words[i], grid = [], a, b;
+      for (a = 0; a <= said.length; a++) { grid.push([]); for (b = 0; b <= verse.length; b++) grid[a].push(0); }
+      for (a = 1; a <= said.length; a++) for (b = 1; b <= verse.length; b++)
+        grid[a][b] = said[a - 1] === verse[b - 1] ? grid[a - 1][b - 1] + weight(said[a - 1]) : Math.max(grid[a - 1][b], grid[a][b - 1]);
+      var n = 0, a0 = 0, a1 = 0, b0 = 0, b1 = 0;
+      for (a = said.length, b = verse.length; a && b;) {
+        if (said[a - 1] === verse[b - 1]) { if (!n) { a1 = a; b1 = b; } a0 = a; b0 = b; n++; a--; b--; } else if (grid[a - 1][b] >= grid[a][b - 1]) a--; else b--;
+      }
+      var wide = Math.max(a1 - a0, b1 - b0) + 1, got = grid[said.length][verse.length];
+      if (n >= 4 && got >= 20 && n >= 0.65 * wide) { var r = index.rows[i]; out.push({ book: r[0], chapter: r[1], verse: r[2], score: got * n / wide }); }
+    });
+    return out.sort(function (x, y) { return y.score - x.score; }).slice(0, 2);
+  }
+
   // Sung words → the song and its lines. songs carry `lines`. A phrase may start anywhere in the song.
   function findLine(text, songs) {
     var heard = readWords(text);
@@ -428,6 +465,6 @@
     return whole ? [whole] : [];
   }
 
-  var api = { slideText: slideText, begun: begun, ending: ending, backTo: backTo, opens: opens, asksToOpen: asksToOpen, openingScore: openingScore, command: command, inText: inText, findLine: findLine, readingStep: readingStep, findVerses: findVerses, otherPsalm: otherPsalm, parseAll: parseAll, parse: parse, tokens: tokens, parseVerse: parseVerse, findSongs: findSongs };
+  var api = { quoteIndex: quoteIndex, findQuote: findQuote, passage: passage, slideText: slideText, begun: begun, ending: ending, backTo: backTo, opens: opens, asksToOpen: asksToOpen, openingScore: openingScore, command: command, inText: inText, findLine: findLine, readingStep: readingStep, findVerses: findVerses, otherPsalm: otherPsalm, parseAll: parseAll, parse: parse, tokens: tokens, parseVerse: parseVerse, findSongs: findSongs };
   if (typeof module === 'object') module.exports = api; else root.VoiceMatch = api;
 })(this);

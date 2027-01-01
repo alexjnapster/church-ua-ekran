@@ -150,6 +150,15 @@ assert.strictEqual(backTo('ранкове світло', 4, slides, 'Дорог�
 assert.strictEqual(backTo('ранкове світло ласка', 4, slides, 'І знову ранкове світло ласка приходить', ''), -1);
 assert.strictEqual(backTo('ранкове світло ласка', 4, slides, 'Дорога веде', 'Ранкове світло ласка нова'), -1);
 assert.strictEqual(backTo('ранкове світло ласка', 4, { 0: slides[0], 2: 'Ранкове світло ласка для всіх людей' }, 'Дорога веде', ''), -1);
+// A quoted verse, found among many. Invented verses stand in for the Bible.
+const { quoteIndex, findQuote } = require('./match.js');
+const words = n => ['к' + String.fromCharCode(1072 + n % 31, 1072 + (n / 31 | 0) % 31, 1072 + (n / 961 | 0) % 31) + 'ат'];
+const rows = Array.from({ length: 3000 }, (_, i) => ['GEN', 1, i + 1, [0, 1, 2, 3, 4].map(k => words(i * 5 + k)).join(' ')]);
+rows.push(['JHN', 3, 16, 'Садівник посадив молоду яблуню біля старого колодязя навесні']);
+const idx = quoteIndex(rows);
+assert.deepStrictEqual(findQuote('як сказано садівник посадив молоду яблуню біля колодязя', idx).map(h => h.book + ' ' + h.verse), ['JHN 16']);
+assert.strictEqual(findQuote('садівник посадив яблуню', idx).length, 0);
+assert.strictEqual(findQuote('сьогодні ми поговоримо про те як ми живемо разом', idx).length, 0);
 // Singing: the words find the song and the lines, from the start or from the middle. Invented words.
 const verse = ['Тихий вечір над рікою знову,', 'Зорі світять понад полем.', 'Я співаю пісню про дорогу,', 'Про дорогу в рідний дім.'];
 const sung = [{ n: 1, title: 'Інша', lines: ['Ранкове світло, ласка нова щодня', 'Вечірня тиша, мир серцю даруєш'] },
