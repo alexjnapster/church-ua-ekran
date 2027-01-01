@@ -61,6 +61,12 @@ const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 
   const where = s => s.screen === 'song' && s.song ? 'song ' + s.song.no + ' verse ' + s.song.i : s.scripture ? s.scripture.ref : s.screen + ' ' + s.cover;
   const until = async (want, what) => { let got; for (let i = 0; i < 50; i++) { got = where(await tvState()); if (got === want) return; await tv.waitForTimeout(100); } fail.push(what + ': «' + got + '» instead of «' + want + '»'); };
   await tv.evaluate(() => window.__kioskRemote({ cmd: 'hall' }));
+  await ph.route('**/rest/v1/bible_verses**', r => {
+    const word = n => 'к' + String.fromCharCode(1072 + n % 31, 1072 + (n / 31 | 0) % 31) + 'ат';
+    const rows = Array.from({ length: 900 }, (_, i) => ({ book_code: 'GEN', chapter: 1, verse: i + 1, text: [0, 1, 2, 3].map(k => word(i * 4 + k)).join(' ') }));
+    rows.push({ book_code: 'MAT', chapter: 7, verse: 9, text: 'Садівник посадив молоду яблуню біля старого колодязя' });
+    return r.fulfill({ headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, json: r.request().method() === 'OPTIONS' ? {} : rows });
+  });
   await ph.goto(`http://localhost:${srv.address().port}/?k=123456`);
   await ph.locator('.vx-mic').waitFor();
   const card = ph.locator('.vx-card');
@@ -236,6 +242,15 @@ const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 
   await ph.waitForTimeout(3000);
   await say('тиха ріка несе мене додому де чекає мир', 'song 9 verse 0');
   await card2.getByRole('button', { name: 'Пісню одразу: так' }).click();
+  // a verse quoted without its reference is offered, never put up by itself
+  await tv.evaluate(() => window.__kioskRemote({ cmd: 'hall' }));
+  await ph.waitForTimeout(3000);
+  await card2.getByRole('button', { name: 'Вірші одразу: ні' }).click();
+  await hear('садівник посадив молоду яблуню біля старого колодязя');
+  await card2.getByText('Схоже на цитату: Матвія 7:9').waitFor();
+  await ph.waitForTimeout(1500);
+  ok(where(await tvState()) === 'hall auto', 'a quote went up by itself');
+  await card2.getByRole('button', { name: 'Вірші одразу: так' }).click();
   // folded, the card keeps its buttons and hides the settings
   await card2.getByRole('button', { name: 'Згорнути' }).click();
   ok(!(await card2.getByRole('button', { name: 'Авто' }).isVisible()) && await card2.getByRole('button', { name: 'Зупинити' }).isVisible(), 'folded card');

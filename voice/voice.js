@@ -681,6 +681,46 @@
     // the next phrase goes on from the end of this one
     if (ended) { read.tail = p && (!(p.sung ? opts.songs : opts.bible) || read.paused) ? [] : read.tail.concat(words.slice(read.skip)).slice(-6); read.skip = 0; }
   }
+  // ------------------------------------------------ a quoted verse: found in the translation on the screen
+  // The whole translation is fetched once (about 2 MB on the way) and kept on the phone; nothing said leaves it.
+  var SUPA = 'https://gjiadsltclozsvtffaay.supabase.co/rest/v1/bible_verses', SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdqaWFkc2x0Y2xvenN2dGZmYWF5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg2NjYzNjQsImV4cCI6MjA5NDI0MjM2NH0.WeLdGs0ZxojCZ27Ghu4_qvo6LyWbT35uBowU4KJj9jg';
+  var bible = { id: '', index: null, loading: '' };
+  function translation() { return (R.state() || {}).trid || 'UBIO'; }
+  function loadBible() {
+    var id = translation(), name = '/voice-bible/' + id;
+    if (bible.id === id || bible.loading === id || !opts.bible) return;
+    bible.loading = id;
+    var kept = window.caches ? caches.open('voice-bible') : Promise.resolve(null);
+    kept.then(function (cache) {
+      return (cache ? cache.match(name) : Promise.resolve(null)).then(function (hit) {
+        if (hit) return hit.json();
+        var rows = [];
+        function page(from) {
+          return fetch(SUPA + '?translation_id=eq.' + encodeURIComponent(id) + '&select=book_code,chapter,verse,text&order=book_code,chapter,verse&limit=1000&offset=' + from,
+            { headers: { apikey: SUPA_KEY, Authorization: 'Bearer ' + SUPA_KEY } }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }).then(function (got) {
+              got.forEach(function (v) { rows.push([v.book_code, v.chapter, v.verse, v.text]); });
+              return got.length < 1000 ? rows : page(from + 1000);
+            });
+        }
+        return page(0).then(function (all) { if (cache && all.length) cache.put(name, new Response(JSON.stringify(all))).catch(function () {}); return all; });
+      });
+    }).then(function (rows) {
+      bible = { id: id, index: rows.length ? window.VoiceMatch.quoteIndex(rows) : null, loading: '' };
+    }).catch(function () { bible.loading = ''; });
+  }
+  // Only ever offered: a tap puts it up, whatever «Вірші одразу» says.
+  function quoted(text) {
+    if (!opts.bible || praying() || (R.state() || {}).screen === 'song') return;
+    loadBible();
+    var now = Date.now(), had = sermon.said_before && now - sermon.said_before.at < 8000 ? sermon.said_before.text + ' ' : '';
+    sermon.said_before = { text: text, at: now };
+    if (!bible.index || bible.id !== translation()) return;
+    var hit = window.VoiceMatch.findQuote(had + text, bible.index)[0];
+    if (!hit) return;
+    var r = window.VoiceMatch.passage(hit.book, [hit.chapter, hit.verse], window.BOOKS_UA, window.BIBLE_COUNTS), sc = (R.state() || {}).scripture;
+    if (!r || (sc && sc.ref === r.label)) return;
+    if (note(r)) { sermon.said = 'Схоже на цитату: ' + r.label; quiet(); }
+  }
   // ------------------------------------------------ spoken phrases, and what goes on the screen without a tap
   function showRef(ref) {
     sermon.undo = undoFor(R.state() || {}, [{ cmd: 'scripture' }]);
@@ -845,6 +885,7 @@
     sermon.shownNow = ''; // «once» is for one phrase only: naming it again later shows it again
     if (added || found.length) quiet();
     reader(text, rec ? rec.clock : 0, true);
+    if (!found.length && text) quoted(text);
     // words sung with a song on the screen are no part of the next song's beginning
     if (!found.length && text && (R.state() || {}).screen !== 'song') singing(sungSoFar(text));
     else sermon.sung = [];
@@ -858,6 +899,7 @@
     r.limit = setTimeout(stop, 2 * 3600000); // nobody listens for two hours by intention
     sermon = { list: [], context: null, sent: null, undo: null, said: '', heard: '', choose: null, shownNow: '' };
     loadSongs().catch(function () {});
+    loadBible();
     // stopped and started again within half an hour: the same sermon goes on
     var last = docs().pop();
     doc = last && Date.now() - last.end < 30 * 60000 ? last : { at: Date.now(), end: Date.now(), lines: [], refs: [] };
