@@ -23,7 +23,7 @@ const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 
   });
   const id = n => '11111111-1111-4111-8111-1111111111' + String(n).padStart(2, '0');
   const song = n => ({ id: id(n), title: 'Пісня ' + n, author: null, credit_line: null, key: null, language: 'uk', rights_state: 'public_domain', lyrics_allowed: true, sung_order: [],
-    sections: n === 12 ? ['Чиста криниця чекає мандрівника (вся пісня двічі)', 'Золоте колосся гнеться до землі'].map((l, k) => ({ label: String(k + 1), is_chorus: false, lines: [l] })) : n === 11 ? ['Веселий струмок біжить у долину (х2)', 'Високі гори стоять навколо села', 'Доросла береза шумить край дороги'].map((l, k) => ({ label: String(k + 1), is_chorus: false, lines: [l] })) : [['Ранкове світло', 'ласка нова щодня'], ['Вечірня тиша', 'мир серцю даруєш'], ['Довіку славлю', 'Тебе мій Боже']].map((lines, k) => ({ label: String(k + 1), is_chorus: false, lines })) });
+    sections: n === 9 ? [{ label: '1', is_chorus: false, lines: ['Тиха ріка несе мене додому,', 'де чекає мир'] }] : n === 12 ? ['Чиста криниця чекає мандрівника (вся пісня двічі)', 'Золоте колосся гнеться до землі'].map((l, k) => ({ label: String(k + 1), is_chorus: false, lines: [l] })) : n === 11 ? ['Веселий струмок біжить у долину (х2)', 'Високі гори стоять навколо села', 'Доросла береза шумить край дороги'].map((l, k) => ({ label: String(k + 1), is_chorus: false, lines: [l] })) : [['Ранкове світло', 'ласка нова щодня'], ['Вечірня тиша', 'мир серцю даруєш'], ['Довіку славлю', 'Тебе мій Боже']].map((lines, k) => ({ label: String(k + 1), is_chorus: false, lines })) });
   await tv.route('https://churches.tools/**', r => {
     const u = new URL(r.request().url()); if (!u.pathname.endsWith('/screen-songs')) return r.fulfill({ status: 404, headers: H, json: {} });
     if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: H });
@@ -183,7 +183,10 @@ const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 
   await card2.getByRole('button', { name: 'Пісні: так' }).waitFor();
   // «Вірші одразу»: a passage named in the sermon goes up without a tap, and can be taken back
   await card2.getByRole('button', { name: 'Вірші одразу: ні' }).click();
-  await say('як написано в євангелії від івана третій розділ шістнадцятий вірш', 'Івана 3:16');
+  const before = where(await tvState());
+  await say('як написано в євангелії від івана третій розділ шістнадцятий вірш', before);
+  ok(before !== 'Івана 3:16', 'the mention check starts on the passage it names');
+  await say('відкриймо євангелію від івана третій розділ шістнадцятий вірш', 'Івана 3:16');
   await card2.getByRole('button', { name: 'Вірші одразу: так' }).click();
   await card2.getByText('Повернути').click();
   await say('відкрий пісню 5', 'song 5 verse 0');
@@ -217,6 +220,22 @@ const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 
   await ph.waitForTimeout(6000);
   await hear('золоте колосся гнеться до землі');
   await until('song 12 verse 0', 'from the beginning again');
+  // somebody begins to sing with no song on the screen: the song is offered, one touch opens it
+  await tv.evaluate(() => window.__kioskRemote({ cmd: 'hall' }));
+  await ph.waitForTimeout(3000);
+  await say('сьогодні ми поговоримо про інше', 'hall auto');
+  ok(await card2.getByText('Відкрити пісню?').count() === 0, 'talk offers a song');
+  await hear('тиха ріка несе мене додому де чекає мир');
+  await card2.getByText('Схоже, співають. Відкрити пісню?').waitFor();
+  ok(where(await tvState()) === 'hall auto', 'a sung line opened a song by itself');
+  await card2.getByRole('button', { name: '№ 9 · Пісня 9' }).click();
+  await until('song 9 verse 0', 'the offered song');
+  // «Пісню одразу»: one clear match goes up by itself
+  await tv.evaluate(() => window.__kioskRemote({ cmd: 'hall' }));
+  await card2.getByRole('button', { name: 'Пісню одразу: ні' }).click();
+  await ph.waitForTimeout(3000);
+  await say('тиха ріка несе мене додому де чекає мир', 'song 9 verse 0');
+  await card2.getByRole('button', { name: 'Пісню одразу: так' }).click();
   // folded, the card keeps its buttons and hides the settings
   await card2.getByRole('button', { name: 'Згорнути' }).click();
   ok(!(await card2.getByRole('button', { name: 'Авто' }).isVisible()) && await card2.getByRole('button', { name: 'Зупинити' }).isVisible(), 'folded card');

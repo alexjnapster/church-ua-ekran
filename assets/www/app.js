@@ -2481,6 +2481,7 @@
     if (S.sendBooks) { S.sendBooks = false; out.books = BK.books; }
     out.sermon = sermonRef(f);
     out.subs = 1; // this screen can show subtitles (never their text)
+    out.sings = 1; // this screen can say which song begins with given words
     if (subHush()) out.hush = 1; // and the phone must not send any now
     if (micCan()) out.mics = 1; // this screen has «Слухати»: a phone with a microphone may tell about itself
     if (MIC.ask && Date.now() - MIC.ask < 120000) out.mic = { ask: MIC.ask, on: MIC.want ? 1 : 0, to: MIC.to };
@@ -2501,6 +2502,24 @@
     if ($("main").querySelector(".yt-f")) out.video = { sound: !!S.ytSound };
     if ($("main").querySelector(".pres")) out.pres = { full: !!S.prefs.presFull };
     return out;
+  }
+  // Songs that may begin with words a phone heard sung: those sharing at least two of them (by their first four letters)
+  // with the title or the first words. The phone, which knows how mistakes sound, picks among these.
+  function findSung(q) {
+    loadSongsCache();
+    function stems(s) { return songNorm(s).split(" ").filter(function (w) { return w.length >= 3; }).map(function (w) { return w.slice(0, 4); }); }
+    var heard = stems(q).slice(0, 30), seen = {}, out = [], bk = books();
+    if (heard.length < 2) return [];
+    for (var b = 0; b < bk.length; b++) for (var j = 0; j < bk[b].songs.length; j++) {
+      var m = bk[b].songs[j]; if (seen[m.id]) continue; seen[m.id] = 1;
+      var so = S.songs.all[m.id], open = "";
+      if (so && so.lyrics_allowed) { var sec = so.sections || []; for (var i = 0; i < sec.length && open.length < 160; i++) open += (sec[i].lines || []).join(" ") + " "; }
+      open = open.replace(/\s+/g, " ").trim().slice(0, 160);
+      var head = stems(open).slice(0, 10).concat(stems(m.title)), n = heard.filter(function (w, k) { return head.indexOf(w) >= 0 && heard.indexOf(w) === k; }).length;
+      if (n >= 2) out.push({ id: m.id, no: m.number, title: m.title, open: open, n: n });
+    }
+    out.sort(function (a, b) { return b.n - a.n || (a.no || 9999) - (b.no || 9999); });
+    return out.slice(0, 20).map(function (x) { delete x.n; return x; });
   }
   // the phone remote finds a song by any words of its title or lyrics (offline, in the songs this screen keeps)
   // search folds look-alike letters, so a title is found from a Russian keyboard or a hurried spelling too
@@ -2582,6 +2601,7 @@
   function remoteCmd(c) {
     if (!isObj(c)) return;
     if (c.cmd === "mic") { micHello(c); return; } // told every 20 s: it must not keep the screen awake
+    if (c.cmd === "sung") return; // a phone asks which song begins with words it hears: answered below, nothing changes on the screen
     wake();
     if (c.cmd === "sub") { subtitle(c.t); return; }
     if (c.cmd === "next" || c.cmd === "prev") {
@@ -2634,6 +2654,7 @@
   window.__kioskRemote = function (json) {
     var c = null; try { c = typeof json === "string" ? JSON.parse(json) : json; remoteCmd(c); } catch (e) { /* ignore a bad command */ }
     // subtitles come about once a second while someone speaks, a microphone tells about itself every 20 s: no screen state goes back for each
+    if (isObj(c) && c.cmd === "sung") { try { return JSON.stringify({ sung: findSung(String(c.q || "").slice(0, 200)) }); } catch (e) { return "{}"; } }
     return isObj(c) && (c.cmd === "sub" || c.cmd === "mic") ? "{}" : window.__kioskState();
   };
   function remoteInfo() { try { return NATIVE && NATIVE.remoteInfo ? JSON.parse(NATIVE.remoteInfo()) : (S.demo || Q.remote ? { on: true, url: "http://192.168.1.24:8765/?k=481937", pin: "481937", host: "192.168.1.24:8765" } : null); } catch (e) { return null; } }

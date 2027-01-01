@@ -116,6 +116,18 @@
     return null;
   }
 
+  // Somebody began to sing: are these the first words of a song? `open` is how the song begins (its first lines).
+  // Singing comes in pieces and with mistakes, so words are counted in order rather than line by line: the beginning
+  // must be among the first words heard, and four of the song's first words (or all of a shorter opening) must be there.
+  // 0: no. Otherwise the more words fit, the higher; 5 and more is a clear match.
+  function openingScore(text, open) {
+    var heard = readWords(text).slice(0, 14), want = readWords(open).slice(0, 9);
+    if (heard.length < 3 || want.length < 3) return 0;
+    var n = inOrder(want, heard);
+    if (n < Math.min(4, want.length) || n < heard.length * 0.4 || !inOrder(want.slice(0, 3), heard.slice(0, 3))) return 0;
+    return n + n / heard.length;
+  }
+
   // A spoken phrase that moves what is on the screen. The whole phrase must be the command: the same words inside a
   // sentence are only talk. `hold` (the microphone is held, so it is surely a command) also takes the bare words.
   var PRE = '^(?:(?:а|ну|так|тепер|теперь|давайте|давай|будь ласка|прошу|пожалуйста|lets|now|please) )*';
@@ -178,6 +190,18 @@
     }
     scan(tokens(text));
     return out;
+  }
+
+  // Did the speaker open the passage, or only mention it? Open: asks to open, read or look, or says the reference alone.
+  var ASKS = /(^| )(в[іи]дкр[иі](й|єм|вай|ваєм)|(про|за)?чита(єм|йте|ймо|ємо)|прочита[юєи]|зачитаю|подив[іи](м|ться)|погляньмо|погляньте|знайд(іть|и|емо|імо|ім)|звернем|откро(й|ем)|открывай|(про|за)?чита(ем|йте)|прочт(ем|ите)|посмотрим|обратимся|open|turn|read|look)/;
+  function asksToOpen(text) { return ASKS.test(fold(String(text || ''))); }
+  var AROUND = /^(знову|ще|опять|снова|а|і|и|й|та|так|же|ж|отже|ну|от|вот|ось|тепер|теперь|далі|дальше|до|від|от|из|з|в|у|на|й|перш|друг|трет|євангел|евангел|благовіст|послан|книг|розділ|глав|chapter|вірш|стих|verse|псал|the|of|and|gospel|book)/;
+  function opens(text, books) {
+    if (asksToOpen(text)) return true;
+    var toks = tokens(text), book = findBook(toks, books);
+    if (!book) return false;
+    var rest = toks.slice(0, book.start).concat(toks.slice(book.end)).filter(function (t) { return typeof t === 'string' && !AROUND.test(t); });
+    return !rest.length;
   }
 
   // Following a reading: has the reader reached the end of what is on the screen, or begun what comes next?
@@ -404,6 +428,6 @@
     return whole ? [whole] : [];
   }
 
-  var api = { slideText: slideText, begun: begun, ending: ending, backTo: backTo, command: command, inText: inText, findLine: findLine, readingStep: readingStep, findVerses: findVerses, otherPsalm: otherPsalm, parseAll: parseAll, parse: parse, tokens: tokens, parseVerse: parseVerse, findSongs: findSongs };
+  var api = { slideText: slideText, begun: begun, ending: ending, backTo: backTo, opens: opens, asksToOpen: asksToOpen, openingScore: openingScore, command: command, inText: inText, findLine: findLine, readingStep: readingStep, findVerses: findVerses, otherPsalm: otherPsalm, parseAll: parseAll, parse: parse, tokens: tokens, parseVerse: parseVerse, findSongs: findSongs };
   if (typeof module === 'object') module.exports = api; else root.VoiceMatch = api;
 })(this);
