@@ -124,19 +124,20 @@
     var heard = readWords(text).slice(0, 14), want = readWords(open).slice(0, 9);
     if (heard.length < 3 || want.length < 3) return 0;
     var n = inOrder(want, heard);
-    if (n < Math.min(4, want.length) || n < heard.length * 0.4 || !inOrder(want.slice(0, 3), heard.slice(0, 3))) return 0;
+    var first = n === 3 && inOrder(want.slice(0, 3), heard.slice(0, 4)) === 3;
+    if ((n < Math.min(4, want.length) && !first) || n < heard.length * 0.4 || !inOrder(want.slice(0, 3), heard.slice(0, 3))) return 0;
     return n + n / heard.length;
   }
 
   // A spoken phrase that moves what is on the screen. The whole phrase must be the command: the same words inside a
   // sentence are only talk. `hold` (the microphone is held, so it is surely a command) also takes the bare words.
-  var PRE = '^(?:(?:а|ну|так|тепер|теперь|давайте|давай|будь ласка|прошу|пожалуйста|lets|now|please) )*';
-  var UNIT = '(?:куплет|вірш|слайд|стих|verse|slide)';
+  var PRE = '^(?:(?:а|і|и|ну|так|тепер|теперь|давайте|давай|будь ласка|прошу|пожалуйста|брати|сестри|друзі|покажи|покажіть|увімкни|включи|гортай|перегорни|перейдемо|переходимо|перейдіть|до|на|lets|go to|show|now|please) )*';
+  var UNIT = '(?:куплет|куплета|куплету|вірш|вірша|віршу|слайд|слайда|слайду|стих|стиха|verse|slide)';
   var SONGW = '(?:пісню|пісня|пісні|песню|песня|song|hymn)';
   var PHRASES = [
-    ['nextsong', '(?:наступну|наступна|следующую|следующая|next) ' + SONGW],
+    ['nextsong', '(?:наступну|наступна|наступної|следующую|следующая|next) ' + SONGW],
     ['prevsong', '(?:попередню|попередня|предыдущую|предыдущая|previous) ' + SONGW],
-    ['next', '(?:наступний|наступна|следующий|next) ' + UNIT + '|' + UNIT + ' далі|(?:далі|дальше) ' + UNIT, 'далі|дальше|next|наступний|следующий'],
+    ['next', '(?:наступний|наступна|наступне|наступного|наступному|следующий|next) ' + UNIT + '|' + UNIT + ' далі|(?:далі|дальше) ' + UNIT, 'далі|дальше|next|наступний|следующий'],
     ['prev', '(?:попередній|предыдущий|previous) ' + UNIT + '|' + UNIT + ' назад|назад ' + UNIT + '|(?:повернись|поверніться|повернімося|вернись|вернемся|go) (?:назад|back)(?: ' + UNIT + ')?', 'назад|back|previous|попередній'],
     ['again', '(?:ще|еще) (?:раз|разок|разочок|один раз)(?: ' + UNIT + ')?|один раз ще|повторимо(?: ' + UNIT + ')?|повторим(?: ' + UNIT + ')?|one more time|once more', 'again|повторити'],
     ['restart', '(?:з|с) (?:самого )?(?:початку|начала)|спочатку|сначала|from the (?:beginning|start|top)'],
@@ -145,15 +146,23 @@
     ['stop', '(?:стоп|зупинись|не гортай|stop|стой)(?: гортати)?']
   ].map(function (p) { return [p[0], new RegExp(PRE + '(?:' + p[1] + ')$'), p[2] ? new RegExp(PRE + '(?:' + p[2] + ')$') : null]; });
   var OPEN = new RegExp(PRE + '(?:(?:відкрий|відкрийте|відкриймо|відкриємо|відкриваємо|заспіваймо|заспіваємо|співаємо|увімкни|включи|открой|откройте|откроем|споем|open|sing) )?(?:' + SONGW + '(?: номер| number)?|номер|number) (.+)$');
+  var VERB = new RegExp(PRE + '(?:відкрий|відкрийте|відкриймо|відкриємо|відкриваємо|заспіваймо|заспіваємо|співаємо|увімкни|включи|открой|откройте|откроем|споем|open|sing) ');
   function command(text, data) {
     var t = norm(text).replace(/^let s /, 'lets ');
-    if (!t || t.split(' ').length > 9) return null;
+    if (!t) return null;
+    // «… пісня номер 25», «… песня номер двадцать пять»: clear enough to count at the end of a longer sentence
+    var tail = new RegExp('(?:^| )' + SONGW + ' (?:номер|number) (.+)$').exec(t);
+    if (tail && !/(?:співали|співав|співала|пели|пел|пела|sang|минул|прошл)/.test(t) && /^\d+$/.test(tokens(tail[1]).join(' '))) t = tail[0].trim();
+    if (t.split(' ').length > 9) return null;
     for (var i = 0; i < PHRASES.length; i++) if (PHRASES[i][1].test(t) || (data && data.hold && PHRASES[i][2] && PHRASES[i][2].test(t))) return { type: PHRASES[i][0] };
     var m = OPEN.exec(t);
     if (!m) return null;
+    var asked = VERB.test(t) || !!(data && data.hold);
+    if (!asked && new RegExp(PRE + '(?:номер|number) ').test(t)) return null;
     var found = findSongs('пісня ' + m[1], (data && data.songs) || []), numbered = /^\d+$/.test(tokens(m[1]).join(' '));
     if (!found.length) return numbered && data && data.songs && data.songs.length ? { type: 'nosong' } : null;
-    return { type: 'song', matches: found, sure: found.length === 1 ? found[0].score >= 0.75 : !numbered && found[0].score >= 0.85 && found[0].score - found[1].score >= 0.15 };
+    var clear = found.length === 1 ? found[0].score >= 0.75 : !numbered && found[0].score >= 0.85 && found[0].score - found[1].score >= 0.15;
+    return { type: 'song', matches: found, sure: clear && (numbered || asked) };
   }
   // the words are in the verse on the screen or the next one: that is reading or singing, not a command
   function inText(text, lines) {
@@ -185,7 +194,7 @@
       for (var k = book.end; k < toks.length && k - last <= 4 && nums.length < 3; k++) if (typeof toks[k] === 'number') { nums.push(toks[k]); last = k; }
       var said = toks.slice(Math.max(0, book.start - 3), last + 3).some(function (t) { return typeof t === 'string' && CHAPTER.test(t); });
       var r = nums.length ? passage(book.code, nums, data.books, data.counts) : null;
-      if (r && (r.verse || said || r.book === 'PSA')) out.push(r);
+      if (r && (r.verse || said || r.book === 'PSA' || asksToOpen(text))) out.push(r);
       scan(toks.slice(last + 1));
     }
     scan(tokens(text));
@@ -193,7 +202,7 @@
   }
 
   // Did the speaker open the passage, or only mention it? Open: asks to open, read or look, or says the reference alone.
-  var ASKS = /(^| )(в[іи]дкр[иі](й|єм|вай|ваєм)|(про|за)?чита(єм|йте|ймо|ємо)|прочита[юєи]|зачитаю|подив[іи](м|ться)|погляньмо|погляньте|знайд(іть|и|емо|імо|ім)|звернем|откро(й|ем)|открывай|(про|за)?чита(ем|йте)|прочт(ем|ите)|посмотрим|обратимся|open|turn|read|look)/;
+  var ASKS = /(^| )(в[іи]дкр[иі](й|єм|вай|ваєм)|(про|за)?чита(єм|йте|ймо|ємо)|прочита[юєи]|зачитаю|подив[іи](м|ть|в[іи]м|ться)|див[іи](ться|мось|мо)|глянь|гляньмо|гляньте|пошука(й|єм)|перейд(ем|іть|имо)|відкриєте|открыва(ем|йте|ете)|погляньмо|погляньте|знайд(іть|и|емо|імо|ім)|звернем|откро(й|ем)|открывай|(про|за)?чита(ем|йте)|прочт(ем|ите)|посмотрим|обратимся|open|turn|read|look)/;
   function asksToOpen(text) { return ASKS.test(fold(String(text || ''))); }
   var AROUND = /^(знову|ще|опять|снова|а|і|и|й|та|так|же|ж|отже|ну|от|вот|ось|тепер|теперь|далі|дальше|до|від|от|из|з|в|у|на|й|перш|друг|трет|євангел|евангел|благовіст|послан|книг|розділ|глав|chapter|вірш|стих|verse|псал|the|of|and|gospel|book)/;
   function opens(text, books) {
@@ -273,13 +282,24 @@
     var said = readWords(heard).slice(-9), want = readWords(next).slice(0, 4), n = inOrder(want, said);
     return want.length >= 2 && n >= Math.min(3, want.length) && n > inOrder(readWords(cur).slice(0, 4), said);
   }
-  // the end of a sung slide is being sung: its last words, or those just before its last word, were heard
-  function ending(heard, cur) {
-    var said = readWords(heard).slice(-9), now = readWords(cur), tail = now.slice(-4), front = now.slice(-5, -1);
+  // the end of a sung slide is near: the next slide must be up before the last word is sung, and words are heard a
+  // moment after they are sung, so hearing the third word from the end is enough
+  // `all`: everything heard since this slide came up. Turning early needs half of the slide among it, so a few
+  // misheard words near the start cannot turn the page half way through.
+  function ending(heard, cur, all) {
+    var said = readWords(heard).slice(-9), since = all === undefined ? null : readWords(all), now = readWords(cur), tail = now.slice(-4);
     function has(want) { return want.length >= 2 && inOrder(want, said) >= Math.min(3, want.length); }
     if (said.length < 2) return false;
     if (has(tail) && inOrder(tail.slice(-1), said.slice(-3)) > 0) return true;
-    return front.length >= 3 && has(front) && inOrder(front.slice(-1), said.slice(-2)) > 0;
+    // one or two words before the end; a short slide only one, or it would turn half way through
+    function near(k) {
+      var front = now.slice(-4 - k, -k), need = Math.min(3, front.length);
+      if (front.length < 3 || (k > 1 && now.length < 7) || !has(front) || !inOrder(front.slice(-1), said.slice(-2))) return false;
+      if (since && inOrder(now.slice(0, -k), since) * 2 < now.length - k) return false;
+      // the same words earlier in the slide, with another ending: not there yet
+      return inOrder(front, now.slice(0, -front.length - k)) < need || inOrder(tail, now.slice(0, -tail.length)) >= 3;
+    }
+    return near(1) || near(2);
   }
   // The people have gone back: the words just sung open a slide shown before (`slides`: its number → its words). Never
   // when they could belong to the slide on the screen or the one after it, or open two different slides.

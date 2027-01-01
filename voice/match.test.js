@@ -142,6 +142,11 @@ for (const [lines, times, whole] of [
   assert.ok(!/[хx]\d|\dр|двічі$|\|/.test(got.text.replace('Я двічі', '')), 'note left in: ' + got.text);
 }
 assert.ok(ending('зорі світять понад', 'Тихий вечір над рікою, зорі світять понад полем'));
+// a word earlier still: the third from the end is enough in a long slide, not in a short one, nor half way through
+assert.ok(ending('рікою зорі світять', 'Тихий вечір над рікою, зорі світять понад полем'));
+assert.ok(!ending('тихий вечір над', 'Тихий вечір над рікою, зорі світять понад полем'));
+assert.ok(!ending('ранкове світло ласка', 'Ранкове світло ласка нова щодня'));
+assert.ok(!ending('святий наш добрий', 'Святий наш добрий пастир вічний, святий наш добрий друг завжди'));
 assert.ok(begun('росяний ранок прийшов', 'тихий вечір над рікою', 'росяний ранок прийшов у долину'));
 const slides = { 0: 'Ранкове світло ласка нова щодня', 1: 'Славлю Тебе мій вірний Боже повік', 2: 'Вечірня тиша мир серцю даруєш', 3: 'Славлю Тебе мій вірний Боже повік' };
 assert.strictEqual(backTo('даруєш славлю тебе мій вірний', 4, slides, 'Дорога веде мене додому', ''), 3);
@@ -150,6 +155,12 @@ assert.strictEqual(backTo('ранкове світло', 4, slides, 'Дорог�
 assert.strictEqual(backTo('ранкове світло ласка', 4, slides, 'І знову ранкове світло ласка приходить', ''), -1);
 assert.strictEqual(backTo('ранкове світло ласка', 4, slides, 'Дорога веде', 'Ранкове світло ласка нова'), -1);
 assert.strictEqual(backTo('ранкове світло ласка', 4, { 0: slides[0], 2: 'Ранкове світло ласка для всіх людей' }, 'Дорога веде', ''), -1);
+// «пісня номер …» at the end of a sentence opens the song; talk about an earlier one does not
+const ask = require('./match.js').command;
+for (const t of ['пісня номер 25', 'песня номер двадцать пять', 'а зараз ми всі разом з вами заспіваємо пісню номер двадцять п’ять', 'давайте все вместе встанем и споем песню номер 25'])
+  assert.deepStrictEqual([ask(t, { songs }).type, ask(t, { songs }).sure], ['song', true], t);
+assert.strictEqual(ask('минулої неділі ми всі разом співали пісню номер 25', { songs }), null);
+assert.strictEqual(ask('номер 25', { songs }), null);
 // A quoted verse, found among many. Invented verses stand in for the Bible.
 const { quoteIndex, findQuote } = require('./match.js');
 const words = n => ['к' + String.fromCharCode(1072 + n % 31, 1072 + (n / 31 | 0) % 31, 1072 + (n / 961 | 0) % 31) + 'ат'];

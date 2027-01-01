@@ -279,7 +279,7 @@
 
   // The microphone was held, so this is surely a command; only «Повернути» is left on the card.
   function held(c, st, text) {
-    var song = st.screen === 'song' && st.song, moves = song || st.scripture || (st.screen === 'hall' && st.cover === 'ann');
+    var song = st.screen === 'song' && st.song, moves = song || st.scripture || (st.screen === 'hall' && st.cover === 'ann') || !!(st.svc && st.svc.on && st.svc.kind === 'Презентація');
     function done(cmds, name, back) {
       back = back || undoFor(st, cmds);
       cmds.forEach(function (x) { R.send(x); });
@@ -343,7 +343,8 @@
   // ------------------------------------------------ following the sermon: the microphone stays on
   var commandId = 0;
   // what the voice may do by itself; each choice is kept on this phone
-  var opts = { bible: true, songs: true, phrases: true, now: false, songNow: false, small: false };
+  var VERSES = { open: 'після «відкрийте»', all: 'усі названі', off: 'ні' };
+  var opts = { bible: true, songs: true, phrases: true, verses: 'open', songNow: false, small: false };
   try { var kept = JSON.parse(localStorage.getItem('voice.opts')); for (var kk in opts) if (kept && typeof kept[kk] === 'boolean') opts[kk] = kept[kk]; } catch (e) { /* private window */ }
   function setOpt(changes) {
     for (var k in changes) opts[k] = changes[k];
@@ -413,7 +414,8 @@
     card.appendChild(turns);
     var more = el('div', '');
     toggle(more, 'Фрази: ' + (opts.phrases ? 'так' : 'ні'), opts.phrases, function () { setOpt({ phrases: !opts.phrases }); });
-    toggle(more, 'Вірші одразу: ' + (opts.now ? 'так' : 'ні'), opts.now, function () { setOpt({ now: !opts.now }); });
+    // which named passages go up without a tap: those the speaker opens, every one named, or none
+    toggle(more, 'Вірші самі: ' + VERSES[opts.verses], opts.verses !== 'off', function () { setOpt({ verses: { open: 'all', all: 'off', off: 'open' }[opts.verses] }); });
     toggle(more, 'Пісню одразу: ' + (opts.songNow ? 'так' : 'ні'), opts.songNow, function () { setOpt({ songNow: !opts.songNow }); });
     card.appendChild(more);
     var screen = !!(R.state() || {}).subs; // an older screen app cannot show them; the phone always can
@@ -635,7 +637,7 @@
     var M = window.VoiceMatch;
     if (p.next) {
       if (M.begun(heard, p.cur, p.next)) return p;
-      if (p.times && M.ending(heard, p.cur)) {
+      if (p.times && M.ending(heard, p.cur, read.since.concat(read.now).join(' '))) {
         if (read.count.key !== p.key) read.count = { key: p.key, n: 0 };
         return ++read.count.n >= p.times ? p : 'again';
       }
@@ -653,17 +655,19 @@
         read.key = p.key;
         read.sent = '';
         read.count = {};
+        read.since = [];
       }
       // turning by voice is off or stopped: what is said meanwhile must not turn anything when it comes back
       if (!(p.sung ? opts.songs : opts.bible) || read.paused) { read.skip = words.length; read.tail = []; }
       var heard = read.tail.concat(words.slice(read.skip));
+      read.now = words.slice(read.skip);
       var step = null;
       if ((p.sung ? opts.songs : opts.bible) && !read.paused && p.key !== read.sent && at >= read.wait) {
         if (p.sung) step = sungStep(heard.join(' '), p, at);
-        else if (window.VoiceMatch.readingStep(heard.join(' '), p.cur, p.next)) step = { cmd: { cmd: 'next' }, label: p.label };
+        else if (window.VoiceMatch.begun(heard.join(' '), p.cur, p.next) || window.VoiceMatch.ending(heard.join(' '), p.cur, read.since.concat(read.now).join(' '))) step = { cmd: { cmd: 'next' }, label: p.label };
       }
       // sung once, and written to be sung again: wait for the next time through
-      if (step === 'again') { read.skip = words.length; read.tail = []; read.wait = at + 3; step = null; }
+      if (step === 'again') { read.skip = words.length; read.tail = []; read.since = []; read.now = []; read.wait = at + 3; step = null; }
       if (step) {
         // «ще раз» was said for this verse: stay once, and turn when it ends the second time
         if (read.stay === p.key) { read.stay = ''; read.skip = words.length; read.tail = []; read.wait = at + 5; return; }
@@ -679,7 +683,7 @@
       }
     } else read.key = '';
     // the next phrase goes on from the end of this one
-    if (ended) { read.tail = p && (!(p.sung ? opts.songs : opts.bible) || read.paused) ? [] : read.tail.concat(words.slice(read.skip)).slice(-6); read.skip = 0; }
+    if (ended) { read.since = read.since.concat(words.slice(read.skip)).slice(-80); read.now = []; read.tail = p && (!(p.sung ? opts.songs : opts.bible) || read.paused) ? [] : read.tail.concat(words.slice(read.skip)).slice(-6); read.skip = 0; }
   }
   // ------------------------------------------------ a quoted verse: found in the translation on the screen
   // The whole translation is fetched once (about 2 MB on the way) and kept on the phone; nothing said leaves it.
@@ -729,12 +733,12 @@
     if (doc) pick(doc, ref);
     R.send({ cmd: 'scripture', ref: ref });
   }
-  // «Вірші одразу»: a passage the speaker opens («відкриймо», «читаємо», or the reference alone) goes up by itself,
+  // «Вірші самі»: a passage the speaker opens («відкриймо», «читаємо», or the reference alone) goes up by itself,
   // except in a prayer or while the screen says hush. One mentioned in passing stays a suggestion.
   function atOnce(r, text) {
     // «Відкриймо.» … «Івана 3:16»: the opening word may come a phrase earlier
-    var open = window.VoiceMatch.opens(text, window.BOOKS_UA) || Date.now() - (sermon.openedAt || 0) < 12000;
-    if (opts.now && r && open && r.label !== sermon.shownNow && !appHush()) {
+    var open = opts.verses === 'all' || window.VoiceMatch.opens(text, window.BOOKS_UA) || Date.now() - (sermon.openedAt || 0) < 12000;
+    if (opts.verses !== 'off' && r && open && r.label !== sermon.shownNow && !appHush()) {
       sermon.openedAt = 0; sermon.shownNow = r.label; showRef(r.label); }
   }
   function act(cmds, name, back) {
@@ -761,7 +765,7 @@
   }
   // Does what the phrase asks, if it makes sense for what is on the screen; false: it was not a command after all.
   function run(c) {
-    var st = R.state() || {}, song = st.screen === 'song' && st.song, moves = song || st.scripture || (st.screen === 'hall' && st.cover === 'ann');
+    var st = R.state() || {}, song = st.screen === 'song' && st.song, moves = song || st.scripture || (st.screen === 'hall' && st.cover === 'ann') || !!(st.svc && st.svc.on && st.svc.kind === 'Презентація');
     if (c.type === 'quit') { stop(); return true; }
     if (c.type === 'nosong') { tellCard('Такої пісні в збірнику немає'); return true; }
     if (c.type === 'song') {
@@ -905,7 +909,7 @@
     doc = last && Date.now() - last.end < 30 * 60000 ? last : { at: Date.now(), end: Date.now(), lines: [], refs: [] };
     tail = null;
     prayed = false;
-    read = { key: '', sent: '', skip: 0, tail: [], wait: 0, shown: '', paused: false, stay: '', turned: 0, count: {}, song: null };
+    read = { key: '', sent: '', skip: 0, tail: [], wait: 0, shown: '', paused: false, stay: '', turned: 0, count: {}, song: null, since: [], now: [] };
     // a remote session that has ended has no state any more
     r.watch = setInterval(function () { if (R.state() === null) stop(); }, 1000);
     wake();
@@ -984,7 +988,8 @@
       if (m.at - since > 1.2) added = note(r) || added;
     });
     rec.pending = seen;
-    if (!rec.looked && m.text && m.text.split(/\s+/).length >= 6 && !Object.keys(seen).length) { rec.looked = true; singing(sungSoFar(m.text, true)); }
+    var count = m.text ? m.text.split(/\s+/).length : 0;
+    if (count >= (rec.looked ? rec.looked + 3 : 4) && !Object.keys(seen).length && (R.state() || {}).screen !== 'song') { rec.looked = count; singing(sungSoFar(m.text, true)); }
     if (added) { atOnce(sermon.list[0], m.text); quiet(); }
     reader(m.text, m.at, false);
     // a pause closes the phrase; so does half a minute without one, to keep the recogniser quick
@@ -992,7 +997,7 @@
       if (m.at - rec.changed <= 1.3) rec.cut = rec.cutNext = true; else { rec.cut = !!rec.cutNext; rec.cutNext = false; }
       rec.from = rec.clock;
       rec.last = '';
-      rec.looked = false;
+      rec.looked = 0;
       rec.pending = {};
       worker.postMessage({ type: 'end', id: ++ids });
     }
