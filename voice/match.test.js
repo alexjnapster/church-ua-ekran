@@ -170,6 +170,8 @@ const idx = quoteIndex(rows);
 assert.deepStrictEqual(findQuote('як сказано садівник посадив молоду яблуню біля колодязя', idx).map(h => h.book + ' ' + h.verse), ['JHN 16']);
 assert.strictEqual(findQuote('садівник посадив яблуню', idx).length, 0);
 assert.strictEqual(findQuote('сьогодні ми поговоримо про те як ми живемо разом', idx).length, 0);
+// words from the start of a slide and one recent word must not add up to its end
+assert.ok(!ending('садом ніч тиха зорі поле ріка буде садом', 'Буду садом тиха ніч садом квітне'));
 // Singing: the words find the song and the lines, from the start or from the middle. Invented words.
 const verse = ['Тихий вечір над рікою знову,', 'Зорі світять понад полем.', 'Я співаю пісню про дорогу,', 'Про дорогу в рідний дім.'];
 const sung = [{ n: 1, title: 'Інша', lines: ['Ранкове світло, ласка нова щодня', 'Вечірня тиша, мир серцю даруєш'] },

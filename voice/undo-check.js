@@ -246,6 +246,11 @@ const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 
   await card2.getByText('Схоже на цитату: Матвія 7:9').waitFor();
   await ph.waitForTimeout(1500);
   ok(where(await tvState()) === 'hall auto', 'a quote went up by itself');
+  // «Точніше» switches on and off without upsetting the recogniser
+  await card2.getByRole('button', { name: 'Точніше: ні' }).click();
+  await ph.waitForTimeout(2500);
+  ok(await card2.getByText(/помилка|Error/i).count() === 0, 'the recogniser failed with «Точніше»');
+  await card2.getByRole('button', { name: 'Точніше: так' }).click();
   // folded, the card keeps its buttons and hides the settings
   await card2.getByRole('button', { name: 'Згорнути' }).click();
   ok(!(await card2.getByRole('button', { name: 'Авто' }).isVisible()) && await card2.getByRole('button', { name: 'Зупинити' }).isVisible(), 'folded card');

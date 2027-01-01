@@ -41,3 +41,6 @@ https://alexjnapster.github.io/church-ua-ekran/model/vad.bin answers.
 
 Tests: `node voice/match.test.js`; with the model (`voice/fetch-model.sh`), `node voice/remote-voice-check.js` and
 `node voice/undo-check.js` (the real screen page: what a tap shows and that «Повернути» puts it back).
+
+«Точніше» (off at first): a wider search that leans towards the words on the screen and the next ones. Slower.
+`node tools/voice-score.js` measures how well a recording is heard (see its header; recordings are never committed).

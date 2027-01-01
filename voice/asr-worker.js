@@ -4,6 +4,14 @@ const mem = () => new Uint8Array(x.memory.buffer);
 const str = p => { if (!p) return ''; const m = mem(); let e = p; while (m[e]) e++; return new TextDecoder().decode(m.slice(p, e)); };
 const put = b => { const p = x.tinyasr_alloc(b.length); mem().set(b, p); return [p, b.length]; };
 let words = [], open = [], lang = 'uk';
+// «Точніше»: a wider second pass that also leans towards the words on the screen (context), at some cost in speed
+let beam = 1, context = '';
+function lean() {
+  if (!S || !x.tinyasr_session_set_context) return;
+  const c = context ? put(new TextEncoder().encode(context + '\0')) : null;
+  x.tinyasr_session_set_context(S, 0, c ? c[0] : 0, 0, 3);
+  if (c) x.tinyasr_dealloc(c[0], c[1]);
+}
 function take(r) {
   for (const e of JSON.parse(str(r) || '[]')) {
     if (e.type === 'commit') { words.push(...e.words); open = []; }
@@ -14,9 +22,10 @@ function take(r) {
 }
 function start() {
   const l = put(new TextEncoder().encode(lang + '\0')), err = x.tinyasr_alloc(512);
-  S = x.tinyasr_session_new(M, l[0], x.tinyasr_clock(), 1, 0, err, 512);
+  S = x.tinyasr_session_new(M, l[0], x.tinyasr_clock(), beam, 0, err, 512);
   if (!S) throw new Error(str(err));
   x.tinyasr_dealloc(l[0], l[1]); x.tinyasr_dealloc(err, 512); words = []; open = [];
+  if (context) lean();
 }
 function push(a) {
   const p = x.tinyasr_alloc(a.length * 4);
@@ -39,6 +48,10 @@ onmessage = async ev => {
       if (!M) throw new Error(str(err));
       x.tinyasr_dealloc(a[0], a[1]); x.tinyasr_dealloc(v[0], v[1]); x.tinyasr_dealloc(err, 512);
       postMessage({ type: 'ready' });
+    } else if (m.type === 'context') {
+      const b = m.precise ? 4 : 1;
+      context = m.precise ? String(m.text || '').slice(0, 600) : '';
+      if (b !== beam) { beam = b; finish(); } else lean();
     } else if (m.type === 'lang') {
       finish(); lang = m.lang;
     } else if (m.type === 'audio') {
