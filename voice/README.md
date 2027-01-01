@@ -17,7 +17,7 @@ A whole phrase on its own is a command (`VoiceMatch.command`): next or previous 
 chorus, stop, next or previous song, «відкрий пісню 25» or a title. The same words inside a sentence, or words of the
 open verse or song, are not. A held microphone also takes the bare words («далі», «назад»).
 The card's switches are kept on the phone: turning for the Bible and for songs, «Авто» (all on or off), phrases, and
-«Вірші одразу» (a passage named in the sermon goes on the screen without a tap; off at first).
+«Вірші самі»: which named passages go up without a tap: those opened («відкрийте …», or the reference alone; the default), every one named, or none.
 While the sermon is followed, what is said is also kept as text on the phone (`localStorage`, the last four), with the
 passages named; «Зупинити» offers to copy it, save a file or delete it. Nothing said in prayer or silence marked on the
 screen is written down.

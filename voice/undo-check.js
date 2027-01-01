@@ -187,21 +187,18 @@ const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 
   ok(/"songs":false/.test(await ph.evaluate(() => localStorage.getItem('voice.opts'))), 'the choice is not kept');
   await card2.getByRole('button', { name: 'Авто' }).click();
   await card2.getByRole('button', { name: 'Пісні: так' }).waitFor();
-  // «Вірші одразу»: a passage named in the sermon goes up without a tap, and can be taken back
-  await card2.getByRole('button', { name: 'Вірші одразу: ні' }).click();
+  // «Вірші самі» (on at first): a passage that is opened goes up without a tap, one mentioned stays a card
+  await card2.getByRole('button', { name: 'Вірші самі: після «відкрийте»' }).waitFor();
   const before = where(await tvState());
   await say('як написано в євангелії від івана третій розділ шістнадцятий вірш', before);
   ok(before !== 'Івана 3:16', 'the mention check starts on the passage it names');
   await say('відкриймо євангелію від івана третій розділ шістнадцятий вірш', 'Івана 3:16');
-  await card2.getByRole('button', { name: 'Вірші одразу: так' }).click();
   await card2.getByText('Повернути').click();
   await say('відкрий пісню 5', 'song 5 verse 0');
   // a passage the preacher comes back to goes up again
-  await card2.getByRole('button', { name: 'Вірші одразу: ні' }).click();
   await say('від івана третій розділ шістнадцятий вірш', 'Івана 3:16');
   await say('до римлян восьмий розділ двадцять восьмий вірш', 'Римлян 8:28');
   await say('знову від івана третій розділ шістнадцятий вірш', 'Івана 3:16');
-  await card2.getByRole('button', { name: 'Вірші одразу: так' }).click();
   // singing: a line written «х2» turns the slide only after the second time, and going back is followed
   await tv.evaluate(() => window.__kioskRemote({ cmd: 'song', no: 11 }));
   await until('song 11 verse 0', 'the repeated song');
@@ -245,12 +242,10 @@ const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 
   // a verse quoted without its reference is offered, never put up by itself
   await tv.evaluate(() => window.__kioskRemote({ cmd: 'hall' }));
   await ph.waitForTimeout(3000);
-  await card2.getByRole('button', { name: 'Вірші одразу: ні' }).click();
   await hear('садівник посадив молоду яблуню біля старого колодязя');
   await card2.getByText('Схоже на цитату: Матвія 7:9').waitFor();
   await ph.waitForTimeout(1500);
   ok(where(await tvState()) === 'hall auto', 'a quote went up by itself');
-  await card2.getByRole('button', { name: 'Вірші одразу: так' }).click();
   // folded, the card keeps its buttons and hides the settings
   await card2.getByRole('button', { name: 'Згорнути' }).click();
   ok(!(await card2.getByRole('button', { name: 'Авто' }).isVisible()) && await card2.getByRole('button', { name: 'Зупинити' }).isVisible(), 'folded card');
