@@ -23,7 +23,7 @@ const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 
   });
   const id = n => '11111111-1111-4111-8111-1111111111' + String(n).padStart(2, '0');
   const song = n => ({ id: id(n), title: 'Пісня ' + n, author: null, credit_line: null, key: null, language: 'uk', rights_state: 'public_domain', lyrics_allowed: true, sung_order: [],
-    sections: [['Ранкове світло', 'ласка нова щодня'], ['Вечірня тиша', 'мир серцю даруєш'], ['Довіку славлю', 'Тебе мій Боже']].map((lines, k) => ({ label: String(k + 1), is_chorus: false, lines })) });
+    sections: n === 12 ? ['Чиста криниця чекає мандрівника (вся пісня двічі)', 'Золоте колосся гнеться до землі'].map((l, k) => ({ label: String(k + 1), is_chorus: false, lines: [l] })) : n === 11 ? ['Веселий струмок біжить у долину (х2)', 'Високі гори стоять навколо села', 'Доросла береза шумить край дороги'].map((l, k) => ({ label: String(k + 1), is_chorus: false, lines: [l] })) : [['Ранкове світло', 'ласка нова щодня'], ['Вечірня тиша', 'мир серцю даруєш'], ['Довіку славлю', 'Тебе мій Боже']].map((lines, k) => ({ label: String(k + 1), is_chorus: false, lines })) });
   await tv.route('https://churches.tools/**', r => {
     const u = new URL(r.request().url()); if (!u.pathname.endsWith('/screen-songs')) return r.fulfill({ status: 404, headers: H, json: {} });
     if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: H });
@@ -193,6 +193,30 @@ const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 
   await say('до римлян восьмий розділ двадцять восьмий вірш', 'Римлян 8:28');
   await say('знову від івана третій розділ шістнадцятий вірш', 'Івана 3:16');
   await card2.getByRole('button', { name: 'Вірші одразу: так' }).click();
+  // singing: a line written «х2» turns the slide only after the second time, and going back is followed
+  await tv.evaluate(() => window.__kioskRemote({ cmd: 'song', no: 11 }));
+  await until('song 11 verse 0', 'the repeated song');
+  await ph.waitForTimeout(6000);
+  await hear('веселий струмок біжить у долину');
+  ok(where(await tvState()) === 'song 11 verse 0', 'turned after the first time of a line sung twice');
+  await ph.waitForTimeout(3500);
+  await hear('веселий струмок біжить у долину');
+  await until('song 11 verse 1', 'the second time turns');
+  await ph.waitForTimeout(6000);
+  await hear('високі гори стоять навколо села');
+  await until('song 11 verse 2', 'the next verse');
+  await ph.waitForTimeout(6000);
+  await hear('веселий струмок біжить');
+  await until('song 11 verse 0', 'the beginning sung again');
+  // «вся пісня двічі»: after the last slide the first one comes back, once
+  await tv.evaluate(() => window.__kioskRemote({ cmd: 'song', no: 12 }));
+  await until('song 12 verse 0', 'the song sung twice');
+  await ph.waitForTimeout(6000);
+  await hear('чиста криниця чекає мандрівника');
+  await until('song 12 verse 1', 'its second slide');
+  await ph.waitForTimeout(6000);
+  await hear('золоте колосся гнеться до землі');
+  await until('song 12 verse 0', 'from the beginning again');
   // folded, the card keeps its buttons and hides the settings
   await card2.getByRole('button', { name: 'Згорнути' }).click();
   ok(!(await card2.getByRole('button', { name: 'Авто' }).isVisible()) && await card2.getByRole('button', { name: 'Зупинити' }).isVisible(), 'folded card');

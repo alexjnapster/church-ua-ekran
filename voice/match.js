@@ -217,6 +217,63 @@
     }
   }
 
+  // ------------------------------------------------ singing: repeats written into the songbook, and going back
+  // «(х2)», «2х», «- 2 р.», «3р», «|х3», «– двічі» say how often a line (or, on «Приспів», the slide) is sung; they are not
+  // sung themselves. «Вся пісня двічі» is about the whole song.
+  var WHOLE = /\(?\s*вс[яю]\s+п[іi]сн\S*\s+(двіч[іi]|тричі|\d\s*р\.?)\s*\)?/i;
+  var NOTE = /\(?\s*(?:[хx]\s*(\d+)|(\d+)\s*[хx](?![а-яіїєґ])|(\d+)\s*р(?:аз[аиіу]?)?(?![а-яіїєґ])\.?)\s*\)?|(?:[-–—(/]\s*|^\s*)(двічі|тричі)\s*\)?\.?/i;
+  function slideText(lines) {
+    var words = [], whole = false, all = 0, last = 1;
+    (lines || []).forEach(function (line) {
+      var s = String(line || '');
+      if (WHOLE.test(s)) { whole = true; s = s.replace(WHOLE, ' '); }
+      var m = NOTE.exec(s), n = m ? (m[4] ? (/^д/i.test(m[4]) ? 2 : 3) : +(m[1] || m[2] || m[3])) : 1;
+      s = s.replace(new RegExp(NOTE.source, 'gi'), ' ').replace(/[|{}\\\/]/g, ' ').trim();
+      // «Приспів (х2):» on its own line: the whole slide
+      if (/^приспів[\s:.\-–]*$/i.test(s)) { if (n > 1) all = n; return; }
+      // a note alone on its line speaks of what stands above it
+      if (!readWords(s).length) { if (n > 1) last = n; return; }
+      words.push(s);
+      last = n;
+    });
+    var text = words.join(' '), w = readWords(text), tail = w.slice(-4), seen = 1;
+    // the same ending written earlier in the slide is sung that many times too
+    for (var i = 0; tail.length >= 3 && i + tail.length <= w.length - tail.length; i++)
+      if (inOrder(tail, w.slice(i, i + tail.length)) >= 3) { seen++; i += tail.length - 1; }
+    var times = seen * (all || last);
+    // more than four times cannot be counted by ear with any trust: such a slide waits for what comes after it
+    return { text: text, times: times > 4 ? 0 : times, whole: whole };
+  }
+  // the next slide has been begun
+  function begun(heard, cur, next) {
+    var said = readWords(heard).slice(-9), want = readWords(next).slice(0, 4), n = inOrder(want, said);
+    return want.length >= 2 && n >= Math.min(3, want.length) && n > inOrder(readWords(cur).slice(0, 4), said);
+  }
+  // the end of a sung slide is being sung: its last words, or those just before its last word, were heard
+  function ending(heard, cur) {
+    var said = readWords(heard).slice(-9), now = readWords(cur), tail = now.slice(-4), front = now.slice(-5, -1);
+    function has(want) { return want.length >= 2 && inOrder(want, said) >= Math.min(3, want.length); }
+    if (said.length < 2) return false;
+    if (has(tail) && inOrder(tail.slice(-1), said.slice(-3)) > 0) return true;
+    return front.length >= 3 && has(front) && inOrder(front.slice(-1), said.slice(-2)) > 0;
+  }
+  // The people have gone back: the words just sung open a slide shown before (`slides`: its number → its words). Never
+  // when they could belong to the slide on the screen or the one after it, or open two different slides.
+  function backTo(heard, i, slides, cur, next) {
+    var said = readWords(heard).slice(-7), here = readWords(cur), after = readWords(next).slice(0, 6), hits = [];
+    if (said.length < 3) return -1;
+    Object.keys(slides).forEach(function (k) {
+      var all = readWords(slides[k]), want = all.slice(0, 4);
+      if (+k === i || want.length < 3 || inOrder(want, said) < 3 || !inOrder(want.slice(-2), said.slice(-2))) return;
+      if (inOrder(want, here) >= 3 || inOrder(want, after) >= 3) return;
+      hits.push({ i: +k, text: all.join(' ') });
+    });
+    if (!hits.length || hits.some(function (h) { return h.text !== hits[0].text; })) return -1;
+    // the same refrain written several times: the nearest one before
+    var before = hits.filter(function (h) { return h.i < i; }).sort(function (a, b) { return b.i - a.i; });
+    return (before[0] || hits[0]).i;
+  }
+
   // Sung words → the song and its lines. songs carry `lines`. A phrase may start anywhere in the song.
   function findLine(text, songs) {
     var heard = readWords(text);
@@ -347,6 +404,6 @@
     return whole ? [whole] : [];
   }
 
-  var api = { command: command, inText: inText, findLine: findLine, readingStep: readingStep, findVerses: findVerses, otherPsalm: otherPsalm, parseAll: parseAll, parse: parse, tokens: tokens, parseVerse: parseVerse, findSongs: findSongs };
+  var api = { slideText: slideText, begun: begun, ending: ending, backTo: backTo, command: command, inText: inText, findLine: findLine, readingStep: readingStep, findVerses: findVerses, otherPsalm: otherPsalm, parseAll: parseAll, parse: parse, tokens: tokens, parseVerse: parseVerse, findSongs: findSongs };
   if (typeof module === 'object') module.exports = api; else root.VoiceMatch = api;
 })(this);
