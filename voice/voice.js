@@ -611,8 +611,32 @@
   function page() {
     var st = R.state() || {}, sc = st.scripture, song = st.screen === 'song' && st.song;
     if (sc && sc.cur && sc.nx && sc.nx.text) return { key: sc.ref + '|' + sc.cur, cur: sc.cur, next: sc.nx.text, label: sc.nx.ref };
-    if (song && song.id && song.cur && song.next) return { key: song.id + '|' + song.i, cur: song.cur.lines.join(' '), next: song.next.lines.join(' '), sung: true, label: 'куплет ' + (song.i + 2) + ' з ' + song.n };
+    if (song && song.id && song.cur) return songPage(song);
     return null;
+  }
+  // The slide of a song as it is sung, and the slides seen so far: going back needs their words.
+  function songPage(song) {
+    var M = window.VoiceMatch, mine = read.song && read.song.id === song.id ? read.song : (read.song = { id: song.id, slides: {}, twice: false, again: false });
+    var cur = M.slideText(song.cur.lines), next = song.next ? M.slideText(song.next.lines) : null;
+    mine.slides[song.i] = cur.text;
+    if (cur.whole || (next && next.whole)) mine.twice = true;
+    var p = { key: song.id + '|' + song.i, i: song.i, n: song.n, cur: cur.text, times: cur.times, slides: mine.slides, sung: true, next: next ? next.text : '', cmd: { cmd: 'next' }, label: 'куплет ' + (song.i + 2) + ' з ' + song.n };
+    // «вся пісня двічі»: after the last slide, once, from the beginning
+    if (!next && mine.twice && !mine.again && mine.slides[0] && song.i) { p.next = mine.slides[0]; p.cmd = { cmd: 'stanza', i: 0 }; p.label = 'пісня спочатку'; p.last = true; }
+    return p;
+  }
+  // What the words call for on a sung slide: the next one, an earlier one, or nothing yet.
+  function sungStep(heard, p, at) {
+    var M = window.VoiceMatch;
+    if (p.next) {
+      if (M.begun(heard, p.cur, p.next)) return p;
+      if (p.times && M.ending(heard, p.cur)) {
+        if (read.count.key !== p.key) read.count = { key: p.key, n: 0 };
+        return ++read.count.n >= p.times ? p : 'again';
+      }
+    }
+    var j = M.backTo(heard, p.i, p.slides, p.cur, p.next);
+    return j < 0 ? null : { cmd: { cmd: 'stanza', i: j }, label: 'куплет ' + (j + 1) + ' з ' + p.n };
   }
   function reader(text, at, ended) {
     var p = page(), words = String(text || '').split(/\s+/).filter(Boolean);
@@ -620,10 +644,20 @@
       if (p.key !== read.key) {
         // a hand on ‹ › or another passage: it wins, what was heard before it is forgotten and the voice waits a little
         if (read.key && read.sent !== read.key) { read.skip = words.length; read.tail = []; read.wait = at + 5; read.shown = ''; quiet(); }
+        // a slide come back to is turned again like any other
         read.key = p.key;
+        read.sent = '';
+        read.count = {};
       }
       var heard = read.tail.concat(words.slice(read.skip));
-      if ((p.sung ? opts.songs : opts.bible) && !read.paused && p.key !== read.sent && at >= read.wait && window.VoiceMatch.readingStep(heard.join(' '), p.cur, p.next, p.sung)) {
+      var step = null;
+      if ((p.sung ? opts.songs : opts.bible) && !read.paused && p.key !== read.sent && at >= read.wait) {
+        if (p.sung) step = sungStep(heard.join(' '), p, at);
+        else if (window.VoiceMatch.readingStep(heard.join(' '), p.cur, p.next)) step = { cmd: { cmd: 'next' }, label: p.label };
+      }
+      // sung once, and written to be sung again: wait for the next time through
+      if (step === 'again') { read.skip = words.length; read.tail = []; read.wait = at + 3; step = null; }
+      if (step) {
         // «ще раз» was said for this verse: stay once, and turn when it ends the second time
         if (read.stay === p.key) { read.stay = ''; read.skip = words.length; read.tail = []; read.wait = at + 5; return; }
         read.turned = Date.now();
@@ -631,8 +665,9 @@
         read.skip = words.length;
         read.tail = [];
         read.wait = at + 1.5;
-        read.shown = p.label;
-        R.send({ cmd: 'next' });
+        read.shown = step.label;
+        if (p.last && step === p) read.song.again = true;
+        R.send(step.cmd);
         quiet();
       }
     } else read.key = '';
@@ -765,7 +800,7 @@
     doc = last && Date.now() - last.end < 30 * 60000 ? last : { at: Date.now(), end: Date.now(), lines: [], refs: [] };
     tail = null;
     prayed = false;
-    read = { key: '', sent: '', skip: 0, tail: [], wait: 0, shown: '', paused: false, stay: '', turned: 0 };
+    read = { key: '', sent: '', skip: 0, tail: [], wait: 0, shown: '', paused: false, stay: '', turned: 0, count: {}, song: null };
     // a remote session that has ended has no state any more
     r.watch = setInterval(function () { if (R.state() === null) stop(); }, 1000);
     wake();
