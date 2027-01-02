@@ -702,7 +702,9 @@
   // The whole translation is fetched once (about 2 MB on the way) and kept on the phone; nothing said leaves it.
   var SUPA = 'https://gjiadsltclozsvtffaay.supabase.co/rest/v1/bible_verses', SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdqaWFkc2x0Y2xvenN2dGZmYWF5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg2NjYzNjQsImV4cCI6MjA5NDI0MjM2NH0.WeLdGs0ZxojCZ27Ghu4_qvo6LyWbT35uBowU4KJj9jg';
   var bible = { id: '', index: null, loading: '' };
-  function translation() { return (R.state() || {}).trid || 'UBIO'; }
+  // people speak Ukrainian: with an English or Russian edition on the screen the quotation is looked for in Огієнко
+  function otherLang() { var s = R.state() || {}; return (s.trs || []).some(function (x) { return x[0] === s.trid && x[3]; }); }
+  function translation() { return otherLang() ? 'UBIO' : (R.state() || {}).trid || 'UBIO'; }
   function loadBible() {
     var id = translation(), name = '/voice-bible/' + id;
     if (bible.id === id || bible.loading === id || !opts.bible) return;
@@ -733,7 +735,7 @@
     sermon.said_before = { text: text, at: now };
     if (!bible.index || bible.id !== translation()) return;
     var hit = window.VoiceMatch.findQuote(had + text, bible.index)[0];
-    if (!hit) return;
+    if (!hit || (hit.book === 'PSA' && otherLang())) return; // the psalms are numbered otherwise there
     var r = window.VoiceMatch.passage(hit.book, [hit.chapter, hit.verse], window.BOOKS_UA, window.BIBLE_COUNTS), sc = (R.state() || {}).scripture;
     if (!r || (sc && sc.ref === r.label)) return;
     if (note(r)) { sermon.said = 'Схоже на цитату: ' + r.label; quiet(); }
