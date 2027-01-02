@@ -8,8 +8,8 @@
   var BASE = (document.currentScript && document.currentScript.src || 'voice/voice.js').replace(/[^/]*$/, '');
   // The 37 MB model lives on GitHub Pages (.github/workflows/voice-model.yml), not in Church UA; the check points it at a local copy.
   var MODEL = window.VOICE_MODEL || 'https://alexjnapster.github.io/church-ua-ekran/model/';
-  var CACHE = 'voice-model-1'; // change when the model files change
-  var SIZES = { 'tinyasr.wasm': 885977, 'tinyasr-relaxed.wasm': 881201, 'model.bin': 33400935, 'vad.bin': 1936861 };
+  var CACHE = 'voice-model-1'; // a kept file whose size is no longer in SIZES is fetched again
+  var SIZES = { 'tinyasr.wasm': 1087561, 'tinyasr-relaxed.wasm': 1082719, 'model.bin': 33400935, 'vad.bin': 1936861 };
   var worker = null, ready = false, loading = null, rec = null, songs = null, ids = 0, sermon = null;
 
   var css = document.createElement('style');
@@ -166,8 +166,11 @@
     var store = window.caches ? caches.open(CACHE).catch(function () { return null; }) : Promise.resolve(null);
     return store.then(function (c) {
       return (c ? c.match(url) : Promise.resolve(null)).then(function (hit) {
-        if (hit) return hit.arrayBuffer().then(function (b) { step(b.byteLength); return b; });
-        return fetch(url).then(function (r) {
+        return (hit ? hit.arrayBuffer() : Promise.resolve(null)).then(function (b) {
+          if (b && b.byteLength === SIZES[name]) { step(b.byteLength); return b; }
+          return download();
+        });
+        function download() { return fetch(url, { cache: 'no-cache' }).then(function (r) {
           if (!r.ok) throw new Error(name + ' ' + r.status);
           var reader = r.body.getReader(), parts = [];
           return reader.read().then(function next(x) {
@@ -176,7 +179,7 @@
             if (c && blob.size === SIZES[name]) c.put(url, new Response(blob)).catch(function () {});
             return blob.arrayBuffer();
           });
-        });
+        }); }
       });
     });
   }
