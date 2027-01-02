@@ -38,6 +38,8 @@ if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/dock-check.js assets/www || {
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/ann-check.js assets/www || { echo "announcements check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/web-remote-check.js assets/www || { echo "web phone remote check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/choices-check.js assets/www || { echo "choices check failed (text size, translation, songbook, settings page)"; exit 1; }; fi
+if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/langs-check.js assets/www || { echo "Bible languages check failed"; exit 1; }; fi
+node tools/numbering-check.js assets/www || { echo "Bible numbering check failed"; exit 1; }
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/bible-tv-check.js assets/www || { echo "TV Bible picker check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/church-link-check.js assets/www || { echo "Church UA link check failed"; exit 1; }; fi
 if [[ "${SKIP_LAYOUT:-0}" != 1 ]]; then node tools/subs-check.js assets/www || { echo "subtitles in prayer check failed"; exit 1; }; fi

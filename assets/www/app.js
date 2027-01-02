@@ -1348,7 +1348,7 @@
         (s ? (s.label ? '<div class="lyr-l">' + esc(s.label) + "</div>" : "") + '<div class="lyr" data-fit="150" data-min="44" data-h="' + (document.body.classList.contains("s-live") ? 760 : 600) + '" data-w="1700">' + linesHtml(s.lines) + "</div>" : '<div class="h2">' + esc(lv.title || "") + "</div>") +
         '<div class="pips">' + pips + "</div></div>";
     }
-    if (lv.kind === "scripture") return scriptureHtml(lv.reference || lv.title || "", "Читаємо Писання");
+    if (lv.kind === "scripture") return scriptureHtml(churchRef(lv.reference || lv.title || ""), "Читаємо Писання");
     if (lv.kind === "silence") return '<div class="live silence"><div class="glow"></div><div class="h2 serif" style="margin-top:20px;font-weight:500;font-style:italic">' + esc(lv.title || "Хвилина тиші") + "</div></div>";
     if (lv.kind === "poll" && lv.poll) return pollHtml(lv.poll);
     if (deckOn(lv)) {
@@ -1379,7 +1379,7 @@
       if (isObj(b) && b.status === "active" && isObj(b.extras)) {
         var before = JSON.stringify(S.extras), previousBirthdays = birthdaysInExtras(S.extras);
         var extras = revision === birthdayRevision ? b.extras : withoutExtraBirthdays(b.extras);
-        S.extras = extras; S.extrasAt = Date.now();
+        S.extras = extras; S.extrasAt = Date.now(); takeLangs(extras);
         if (JSON.stringify(extras) !== before) {
           store.set("extras", { token: S.token, extras: extras, at: S.extrasAt });
           if (previousBirthdays.length && JSON.stringify(previousBirthdays) !== JSON.stringify(birthdaysInExtras(extras))) refreshBirthdaySlides();
@@ -1710,7 +1710,7 @@
     if (c === "supper") return supperHtml(f);
     if (c === "ann") return annCover(f);
     if (c === "offering") return offeringHtml(f);
-    if (c === "word") { var wr = S.wordRef || sermonRef(f); return wr ? scriptureHtml(wr, S.wordRef ? "Писання" : "Текст проповіді") : '<div class="state"><div class="eyebrow">Писання</div><div class="h1">Текст ще не вибрано</div><div class="lead">Додайте посилання до проповіді в порядку служіння в Church UA або надішліть його з телефону через «Пульт».</div></div>'; }
+    if (c === "word") { var wr = wordRef(); return wr ? scriptureHtml(wr, S.wordRef ? "Писання" : "Текст проповіді") : '<div class="state"><div class="eyebrow">Писання</div><div class="h1">Текст ще не вибрано</div><div class="lead">Додайте посилання до проповіді в порядку служіння в Church UA або надішліть його з телефону через «Пульт».</div></div>'; }
     if (c === "prayer") return '<div class="live cov silence"><div class="glow"></div><div class="h1 serif" style="font-size:120px;font-weight:500;font-style:italic;margin-top:10px">Помолимось разом</div><div class="lead" style="margin-top:28px">Молитва</div></div>';
     var nxt = nextServiceText(f, t);
     return '<div class="live cov">' + logoHtml("logo-big") + '<div class="h1" style="margin-top:56px;font-size:104px">' + esc(f.congregation.name) + '</div><div class="lead" style="margin-top:22px">' + esc(nxt || "Ласкаво просимо!") + "</div></div>";
@@ -2096,10 +2096,79 @@
     var from = m[3] ? +m[3] : 1, to = m[4] ? +m[4] : m[3] ? +m[3] : 0;
     return { book: code, chapter: +m[2], from: from, to: to, label: String(s).trim().replace(/-/g, "–") };
   }
-  function trId() { return S.prefs.bible || (store.get("bibletr") || {}).def || "UBIO"; }
+  // KIOSK-BIBLE-LANGS-01: editions in the other languages a church has turned on in Church UA (extras.bible_langs: «en», «ru»). Nothing
+  // turned on: the list is the Ukrainian one, as before. Texts: King James is a file on churches.tools, the rest come through Church UA's Bible proxy.
+  var TR_MORE = [
+    ["local-kjv", "KJV", "King James Version", "en"], ["web", "WEB", "World English Bible", "en"], ["bbe", "BBE", "Bible in Basic English", "en"],
+    ["SYNOD", "Синодальный", "Синодальный перевод", "ru"], ["NRT", "НРП", "Новый русский перевод", "ru"], ["RBS2", "Современный", "Современный русский перевод (2015)", "ru"],
+    ["BTI", "Кулаков", "Перевод Кулакова (2015)", "ru"], ["DESN", "Десницкий (НЗ)", "Переводы Андрея Десницкого", "ru"],
+    ["JNT", "Стерн (НЗ)", "Еврейский Новый Завет, Давид Стерн", "ru"], ["TNHR", "Йосифон (СЗ)", "ТаНаХ, перевод Давида Йосифона (1975)", "ru"]
+  ];
+  var TR_LANGS = { uk: "Українською", en: "English", ru: "Русский" };
+  function trMore(id) { for (var i = 0; i < TR_MORE.length; i++) if (TR_MORE[i][0] === id) return TR_MORE[i]; return null; }
+  function trLangs() { var k = store.get("trlangs"); return S.demo ? (Q.langs || "").split(",") : k && k.token === S.token && Array.isArray(k.list) ? k.list : []; }
+  function takeLangs(x) {
+    var l = Array.isArray(x.bible_langs) ? x.bible_langs.filter(function (v) { return v === "en" || v === "ru"; }) : [];
+    if (l.join() === trLangs().join()) return;
+    store.set("trlangs", { token: S.token, list: l }); H.sig = ""; if (S.screen === "settings" && !S.menu) renderSettings();
+  }
+  // a language turned off in Church UA later: back to the Ukrainian default, and the choice waits in case it is turned on again
+  function trId() { var id = S.prefs.bible, m = id && trMore(id); return id && (!m || trLangs().indexOf(m[3]) >= 0) ? id : (store.get("bibletr") || {}).def || "UBIO"; }
+  // KIOSK-BIBLE-NUMBERS-01: the same words stand under other numbers in other editions (the Synodal Psalm 22 is Огієнко's 23). Same rules
+  // as Church UA src/lib/bible/translation-numbering.ts; tools/numbering-check.js compares the two.
+  var NUM = { kjv: "|local-kjv|web|bbe|", syn: "|SYNOD|NRT|RBS2|BTI|PHIL|GYZ|", sept: "|UTT|TUB|", s43: "|UKRK|PHIL|GYZ|SYNOD|NRT|RBS2|BTI|DESN|", s42: "|local-kjv|web|bbe|UMT|",
+    one: "|3|4|5|6|7|8|9|12|13|18|19|20|21|22|30|31|34|36|38|39|40|41|42|44|45|46|47|48|49|53|55|56|57|58|59|61|62|63|64|65|67|68|69|70|75|76|77|80|81|83|84|85|88|89|92|102|108|140|142|", two: "|51|52|54|60|",
+    joined: { HOM: { 13: 6, 83: 18, 89: 52 }, CUV23: { 13: 6 }, UMT: { 9: 19, 98: 8 } },
+    syno: [["ROM", 16, 25, 27, 14, 24], ["DAN", 3, 24, 30, 3, 91], ["DAN", 4, 1, 3, 3, 98], ["DAN", 4, 4, 37, 4, 1], ["JOB", 40, 1, 5, 39, 31], ["JOB", 40, 6, 24, 40, 1], ["JOB", 41, 1, 8, 40, 20], ["JOB", 41, 9, 34, 41, 1]] };
+  function inSet(k, v) { return NUM[k].indexOf("|" + v + "|") >= 0; }
+  function titleShift(t, ps) { var n = inSet("two", ps) ? 2 : inSet("one", ps) ? 1 : 0; return inSet("kjv", t) || (t === "UKRK" && ps !== 60) || (t === "UMT" && ps === 108) ? n : 0; }
+  function toCommon(t, b, c, v) {
+    var i, x, syn = inSet("syn", t);
+    if (b === "PSA") {
+      x = [c, v]; var j = (NUM.joined[t] || {})[c];
+      if (syn && c === 141) x = [142, v + 1];
+      else if (syn || inSet("sept", t)) x = c === 9 ? (v <= 21 ? [9, v] : [10, v - 21]) : c >= 10 && c <= 112 ? [c + 1, v] : c === 113 ? (v <= 8 ? [114, v] : [115, v - 8]) : c === 114 ? [116, v] : c === 115 ? [116, v + 9] : c >= 116 && c <= 145 ? [c + 1, v] : c === 146 ? [147, v] : c === 147 ? [147, v + 11] : x;
+      return [x[0], x[1] + titleShift(t, x[0]) + (j && v > j ? 1 : 0)];
+    }
+    if (b === "1SA" && (inSet("s43", t) || inSet("s42", t))) return c === 21 ? [21, v + 1] : c === 20 && v === 43 && inSet("s43", t) ? [21, 1] : [c, v];
+    if (t === "SYNOD") {
+      if (b === "DAN" && c === 3 && v >= 24 && v <= 90) return [3, 23];
+      for (i = 0; i < NUM.syno.length; i++) { x = NUM.syno[i]; var w = v - x[5] + x[2]; if (x[0] === b && c === x[4] && w >= x[2] && w <= x[3]) return [x[1], w]; }
+    }
+    return [c, v];
+  }
+  function fromCommon(t, b, c, v) {
+    var i, x, syn = inSet("syn", t);
+    if (b === "PSA") {
+      v = Math.max(1, v - titleShift(t, c)); x = [c, v];
+      if (syn && c === 13) x = [12, Math.min(v, 6)];
+      else if (syn && c === 116 && v === 9 && t !== "GYZ") x = [114, 8];
+      else if (syn && c === 142) x = [141, Math.max(1, v - 1)];
+      else if (syn || inSet("sept", t)) x = c === 10 ? [9, v + 21] : c >= 11 && c <= 113 ? [c - 1, v] : c === 114 ? [113, v] : c === 115 ? [113, v + 8] : c === 116 ? (v <= 9 ? [114, v] : [115, v - 9]) : c >= 117 && c <= 146 ? [c - 1, v] : c === 147 ? (v <= 11 ? [146, v] : [147, v - 11]) : x;
+      var j = (NUM.joined[t] || {})[x[0]]; return j && x[1] > j ? [x[0], x[1] - 1] : x;
+    }
+    if (b === "1SA" && (inSet("s43", t) || inSet("s42", t))) return c !== 21 ? [c, v] : v > 1 ? [21, v - 1] : [20, inSet("s43", t) ? 43 : 42];
+    if (b === "3JN" && v === 15 && /^(local-kjv|web|JNT)$/.test(t)) return [c, 14];
+    if (t === "SYNOD") for (i = 0; i < NUM.syno.length; i++) { x = NUM.syno[i]; if (x[0] === b && c === x[1] && v >= x[2] && v <= x[3]) return [x[4], x[5] + v - x[2]]; }
+    return [c, v];
+  }
+  function moved(from, to, b, c, v) { if (from === to) return [c, v]; var x = toCommon(from, b, c, v); return fromCommon(to, b, x[0], x[1]); }
+  // a reference written for one edition, as it stands in another; a passage that would be cut by a chapter's end stops there
+  function refIn(ref, from, to) {
+    var r = from === to ? null : parseRef(ref); if (!r || !/^(PSA|1SA|3JN|ROM|DAN|JOB)$/.test(r.book)) return ref;
+    var last = (window.BIBLE_COUNTS || {})[r.book]; last = last && last[r.chapter - 1] || 1;
+    var a = moved(from, to, r.book, r.chapter, r.from), z = moved(from, to, r.book, r.chapter, r.to || last);
+    if (a[0] === r.chapter && a[1] === r.from && z[0] === r.chapter && (!r.to || z[1] === r.to)) return ref;
+    if (!r.to && r.book === "PSA" && !/^(9|10|113|114|115|116|146|147)$/.test(String(r.chapter))) return bookLabel(r.book) + " " + a[0];
+    if (z[0] !== a[0]) { z = a; for (var v = r.from; v <= (r.to || last); v++) { var q = moved(from, to, r.book, r.chapter, v); if (q[0] !== a[0]) break; z = q; } }
+    return bookLabel(r.book) + " " + a[0] + ":" + a[1] + (z[1] > a[1] ? "–" + z[1] : "");
+  }
+  // references from Church UA carry Огієнко's numbers; for a Ukrainian edition they are shown as they came
+  function churchRef(ref) { return ref && trMore(trId()) ? refIn(ref, "UBIO", trId()) : ref; }
+  function wordRef() { return S.wordRef ? S.wordFrom ? refIn(S.wordRef, S.wordFrom, trId()) : S.wordRef : churchRef(sermonRef(S.feed)); }
   // KIOSK-BIBLE-MARKS-01: some translations (CUV23) carry footnote callers as circled Latin letters (ⓐ ⓑ) beside the verse
-  // number. Same rule as Church UA src/lib/bible/strip-note-marks.ts; verses saved by older versions are cleaned on start.
-  function verseText(t) { return String(t || "").replace(/[\u24B6-\u24E9]/g, "").replace(/\s+/g, " ").trim(); }
+  // number, others as [1]; the English Basic Bible puts a psalm's title in < >. Same rule as Church UA src/lib/bible/strip-note-marks.ts; verses saved by older versions are cleaned on start.
+  function verseText(t) { return String(t || "").replace(/[\u24B6-\u24E9<>]|\[\d+\]/g, "").replace(/\s+/g, " ").trim(); }
   var BIB = store.get("bible") || {}, bibWait = {};
   Object.keys(BIB).forEach(function (k) { if (Array.isArray(BIB[k])) BIB[k] = BIB[k].map(function (v) { return [v[0], verseText(v[1])]; }); });
   function bibKey(r) { return trId() + ":" + r.book + ":" + r.chapter + ":" + r.from + "-" + (r.to || "*"); }
@@ -2111,18 +2180,31 @@
     if (S.demo && window.DEMO && window.DEMO.bible) return window.DEMO.bible(r);
     if (!bibWait[k]) {
       bibWait[k] = 1;
+      var whole1 = function () {
+        chapterWant(r.book, r.chapter, function (rows) {
+          setTimeout(function () { delete bibWait[k]; }, rows && rows.length ? 0 : 60000);
+          var got = (rows || []).filter(function (v) { return v[0] >= r.from && (!r.to || v[0] <= r.to); }); if (!got.length) return;
+          bibKeep(k, got);
+        });
+      };
+      if (trMore(trId())) { whole1(); return null; }
       var q = "translation_id=eq." + encodeURIComponent(trId()) + "&book_code=eq." + r.book + "&chapter=eq." + r.chapter + "&verse=gte." + r.from + (r.to ? "&verse=lte." + r.to : "&verse=lte." + (r.from + 40)) + "&select=verse,text&order=verse";
       http("GET", SUPA_URL + "/rest/v1/bible_verses?" + q, { apikey: SUPA_KEY, Authorization: "Bearer " + SUPA_KEY, Accept: "application/json" }).then(function (x) {
         var rows = x.status === 200 ? parse(x) : null;
+        // an edition Church UA has not stored yet: its proxy reads it
+        if (Array.isArray(rows) && !rows.length && bibKey(r) === k) { whole1(); return; }
         setTimeout(function () { delete bibWait[k]; }, rows && rows.length ? 0 : 60000);
         if (!Array.isArray(rows) || !rows.length) return;
-        BIB[k] = rows.map(function (v) { return [v.verse, verseText(v.text)]; });
-        var keys = Object.keys(BIB); if (keys.length > 160) delete BIB[keys[0]];
-        store.set("bible", BIB);
-        if (S.screen === "hall") { H.sig = ""; renderHall(true); }
+        bibKeep(k, rows.map(function (v) { return [v.verse, verseText(v.text)]; }));
       });
     }
     return null;
+  }
+  function bibKeep(k, rows) {
+    BIB[k] = rows;
+    var keys = Object.keys(BIB); if (keys.length > 160) delete BIB[keys[0]];
+    store.set("bible", BIB);
+    if (S.screen === "hall") { H.sig = ""; renderHall(true); }
   }
   // KIOSK-BIBLE-STEP-01: the phone remote picks a book, a chapter and a verse, and steps verse by verse. The whole chapter
   // is read once and kept in memory, so the next verse is on the screen at once; its neighbours are read ahead.
@@ -2134,17 +2216,36 @@
     function say(rows) { if (!said) { said = true; if (done) done(rows); } }
     if (CHP[k]) { say(CHP[k]); return; }
     if (S.demo) { say(null); return; }
-    if (done) setTimeout(function () { say(null); }, 2500);
+    if (done) setTimeout(function () { say(null); }, trMore(trId()) ? 9000 : 2500);
+    chapterWant(book, ch, say);
+  }
+  function chapterWant(book, ch, say) {
+    var k = chapKey(book, ch), id = trId();
+    if (CHP[k]) { say(CHP[k]); return; }
     if (chapWait[k]) { chapWait[k].push(say); return; }
     chapWait[k] = [say];
-    http("GET", SUPA_URL + "/rest/v1/bible_verses?translation_id=eq." + encodeURIComponent(trId()) + "&book_code=eq." + book + "&chapter=eq." + ch + "&select=verse,text&order=verse", { apikey: SUPA_KEY, Authorization: "Bearer " + SUPA_KEY, Accept: "application/json" }).then(function (x) {
-      var rows = x.status === 200 ? parse(x) : null, w = chapWait[k]; delete chapWait[k];
-      if (Array.isArray(rows)) {
+    chapterRead(id, book, ch, function (rows) {
+      var w = chapWait[k]; delete chapWait[k];
+      if (rows) {
         var keys = Object.keys(CHP); if (keys.length > 11) delete CHP[keys[0]];
-        CHP[k] = rows.map(function (v) { return [v.verse, verseText(v.text)]; });
-        rows = CHP[k];
-      } else rows = null;
+        rows = CHP[k] = rows.map(function (v) { return [v.verse, verseText(v.text)]; });
+      }
       w.forEach(function (f) { f(rows); });
+    });
+  }
+  // back(rows): [] when the edition has no such chapter, null when there was no answer
+  function chapterRead(id, book, ch, back) {
+    var head = { apikey: SUPA_KEY, Authorization: "Bearer " + SUPA_KEY, Accept: "application/json" };
+    function verses(x) { var b = x.status === 200 ? parse(x) : null; return b && Array.isArray(b.verses) ? b.verses.filter(function (v) { return v && v.verse > 0 && v.text; }) : x.status === 404 ? [] : null; }
+    function proxy() {
+      head["Content-Type"] = "application/json";
+      http("POST", SUPA_URL + "/functions/v1/youversion-proxy", head, JSON.stringify({ action: "chapter", translation: id, book: book, chapter: ch })).then(function (x) { back(verses(x)); });
+    }
+    if (id === "local-kjv") { http("GET", (location.origin === ORIGIN ? "" : ORIGIN) + "/bible/local-kjv/" + book + "/" + ch + ".json", { Accept: "application/json" }).then(function (x) { back(verses(x)); }); return; }
+    if (id === "web" || id === "bbe") { proxy(); return; }
+    http("GET", SUPA_URL + "/rest/v1/bible_verses?translation_id=eq." + encodeURIComponent(id) + "&book_code=eq." + book + "&chapter=eq." + ch + "&select=verse,text&order=verse", head).then(function (x) {
+      var rows = x.status === 200 ? parse(x) : null;
+      if (Array.isArray(rows) && !rows.length) proxy(); else back(Array.isArray(rows) ? rows : null);
     });
   }
   function bookAt(code) { for (var i = 0; i < BK.books.length; i++) if (BK.books[i][0] === code) return i; return -1; }
@@ -2167,9 +2268,9 @@
     if (r.chapter > 1) return { book: r.book, chapter: r.chapter - 1, verse: 0 };
     return bi > 0 ? { book: BK.books[bi - 1][0], chapter: BK.books[bi - 1][2], verse: 0 } : null;
   }
-  function wordNow() { return S.cover === "word" ? S.wordRef || sermonRef(S.feed) : S.live && S.live.kind === "scripture" ? S.live.reference : null; }
+  function wordNow() { return S.cover === "word" ? wordRef() : S.live && S.live.kind === "scripture" ? churchRef(S.live.reference) : null; }
   function showWord(label) {
-    S.wordRef = label; SCR.page = 0;
+    S.wordRef = label; S.wordFrom = trId(); SCR.page = 0;
     if (S.screen === "song") S.returnSong = songCopy(SONG); // the verse is a cover too: the song waits where it stopped
     if (S.screen !== "hall") go("hall");
     if (S.cover === "word") { H.sig = ""; renderHall(true); } else setCoverTo("word", true); // no «Обкладинка» toast over the verse itself
@@ -2312,22 +2413,28 @@
   // KIOSK-BIBLE-TR-01: the translation from the phone, kept on this screen. The passage on the screen changes at once, when the
   // chapter in the new translation is here: until then the old text stays, never an empty page.
   var trWant = "";
-  function trList() { return (store.get("bibletr") || {}).list || []; }
+  function trList() {
+    var l = (store.get("bibletr") || {}).list || [], on = trLangs();
+    return on.length ? l.concat(TR_MORE.filter(function (x) { return on.indexOf(x[3]) >= 0; })) : l;
+  }
   var trAsked = 0;
   function trOffer() { var l = trList(); if (Date.now() - trAsked > (l.length && l[0].length > 2 ? 86400000 : 30000)) { trAsked = Date.now(); loadTranslations(); } return l; }
   function setTr(id) {
     if (id === trId() || !trList().some(function (x) { return x[0] === id; })) { trWant = ""; return; }
     trWant = id;
-    var old = S.prefs.bible, set = false, r = parseRef(wordNow()), fin = function () {
+    var old = S.prefs.bible, set = false, word = wordNow(), fin = function (rows) {
       set = true; if (trWant !== id) return;
-      trWant = ""; S.prefs.bible = id; savePrefs(); SCR.page = 0; H.sig = ""; if (S.pick) S.pick = null;
+      trWant = "";
+      // the words on the screen stay when an edition from the proxy does not answer
+      if (word && rows === null && trMore(id)) { toast("«" + trMore(id)[1] + "» зараз не відповідає. Лишився «" + trName() + "»"); return; }
+      S.prefs.bible = id; savePrefs(); SCR.page = 0; H.sig = ""; if (S.pick) S.pick = null;
       if (S.screen === "hall") renderHall(true); else if (S.screen === "settings") renderSettings(); else if (S.screen === "bible") renderBible(true);
       toast("Переклад: " + trName());
     };
-    if (!r) { fin(); return; }
-    S.prefs.bible = id; chapterGet(r.book, r.chapter, fin); if (!set) S.prefs.bible = old;
+    if (!parseRef(word)) { word = null; fin(); return; }
+    S.prefs.bible = id; var r = parseRef(wordNow()); chapterGet(r.book, r.chapter, fin); if (!set) S.prefs.bible = old;
   }
-  function trName() { var l = (store.get("bibletr") || {}).list || [], id = trId(); for (var i = 0; i < l.length; i++) if (l[i][0] === id) return l[i][1]; return id === "UBIO" ? "Огієнко" : id; }
+  function trName() { var l = trList(), id = trId(); for (var i = 0; i < l.length; i++) if (l[i][0] === id) return l[i][1]; return id === "UBIO" ? "Огієнко" : id; }
   // verses → pages that stay readable from the back row
   function scripturePages(verses, limit) {
     var pages = [], cur = [], len = 0;
@@ -2514,7 +2621,7 @@
       out.song = { id: null, no: null, title: S.live.title, i: li, n: lst.length, cur: stanzaOut(lst[li]), next: stanzaOut(lst[li + 1]), key: null }; out.controlled = true;
     }
     if (S.live) out.live = { kind: S.live.kind, title: S.live.title || S.live.reference || "" };
-    var sref = S.screen === "hall" && S.cover !== "ann" ? (S.cover === "word" ? (S.wordRef || sermonRef(f)) : S.live && S.live.kind === "scripture" ? S.live.reference : null) : null;
+    var sref = S.screen === "hall" && S.cover !== "ann" ? wordNow() : null;
     if (sref) {
       out.scripture = { ref: sref, page: SCR.page, pages: SCR.n };
       var sr = parseRef(sref);
@@ -2528,7 +2635,7 @@
     out.tr = trName(); out.trid = trWant || trId(); out.trs = trOffer(); var mb = myBook(); if (mb) out.book = { id: mb.id, title: mb.title }; out.title = nowTitle();
     if (S.pick && Date.now() - S.pick.at < 300000) out.pick = S.pick;
     if (S.sendBooks) { S.sendBooks = false; out.books = BK.books; }
-    out.sermon = sermonRef(f);
+    out.sermon = churchRef(sermonRef(f));
     out.subs = 1; // this screen can show subtitles (never their text)
     out.sings = 1; // this screen can say which song begins with given words
     if (subHush()) out.hush = 1; // and the phone must not send any now
@@ -3668,6 +3775,7 @@
     else if (k === "alertRegion") { S.prefs.alertRegion = nextOf([""].concat(OBLAST_STEMS.map(function (o) { return o[1]; })).concat(["м. Київ", "off"]), S.prefs.alertRegion || ""); savePrefs(); AL = { on: false }; pollAlert(); renderSettings(); return; }
     else if (k === "tz") { S.prefs.tz = nextOf(["", "Europe/Kyiv", "Europe/Warsaw", "Europe/Berlin", "Europe/London", "America/New_York", "America/Chicago", "America/Los_Angeles"], S.prefs.tz || ""); savePrefs(); renderSettings(); renderChrome(); return; }
     else if (k === "city") { S.prefs.city = nextOf([""].concat(CITIES.map(function (c) { return c[0]; })).concat(["off"]), S.prefs.city || ""); WX = null; pollWeather(); pollAlert(); }
+    else if (k === "bible" && trLangs().length && !S.demo) { openTrMenu(); return; }
     else if (k === "bible") { var l = ((store.get("bibletr") || {}).list || []).map(function (x) { return x[0]; }); if (!l.length) { loadTranslations(); toast("Потрібен інтернет, щоб отримати переклади"); return; } S.prefs.bible = nextOf(l, trId()); }
     else if (k === "songbook") { var bl = books().map(function (b) { return b.id; }); setMyBook(nextOf(bl, S.prefs.songbook)); return; }
     savePrefs(); renderSettings();
@@ -3717,10 +3825,25 @@
     var cur = m.querySelector(".mi.cur") || m.querySelector(".mi");
     setFocus(cur);
   }
+  // with other languages on, a press per edition is too many: the whole list, a column per language
+  function openTrMenu() {
+    if (S.menu) return;
+    var l = trList(), h = ["uk", "en", "ru"].map(function (g) {
+      var x = l.filter(function (t) { return (t[3] || "uk") === g; });
+      return x.length ? '<h5>' + TR_LANGS[g] + "</h5>" + x.map(function (t) { return '<button class="mi f' + (t[0] === trId() ? " cur" : "") + '" data-act="settr" data-arg="' + esc(t[0]) + '">' + esc(t[1]) + "</button>"; }).join("") : "";
+    });
+    S.menu = true; renderCover();
+    var m = $("menu"); m.className = "menu wide";
+    m.innerHTML = '<div class="h2">Переклад Біблії</div><div class="tr-c"><div>' + h[0] + "</div><div>" + h[1] + h[2] + '</div></div><div class="sp"></div><div class="menu-f">' + (MSX ? BACK_KEY + "Назад до налаштувань" : "BACK — назад до налаштувань") + "</div>";
+    m.hidden = false;
+    var scrim = document.createElement("div"); scrim.className = "scrim"; scrim.id = "scrim"; scrim.setAttribute("data-act", "closemenu");
+    $("stage").insertBefore(scrim, m);
+    setFocus(m.querySelector(".mi.cur") || m.querySelector(".mi"));
+  }
   function closeMenu(silent) {
     if (!S.menu) return;
-    S.menu = false; $("menu").hidden = true; var sc = $("scrim"); if (sc) sc.parentNode.removeChild(sc);
-    if (!silent) { renderCover(); focusFirst(); }
+    S.menu = false; var wide = $("menu").className === "menu wide"; $("menu").hidden = true; $("menu").className = "menu"; var sc = $("scrim"); if (sc) sc.parentNode.removeChild(sc);
+    if (!silent) { renderCover(); if (!(wide && restoreFocus("cycle|bible|"))) focusFirst(); }
   }
 
   // focus: one virtual focus that a TV remote moves by geometry
@@ -3750,7 +3873,11 @@
       if (!S.touch && arg && arg !== S.songs.book) chipT = setTimeout(function () { if (focused === el && S.screen === "songs") { setBook(arg); renderSongs(true); } }, 300);
     }
     var sc = el.parentNode; while (sc && sc.classList && !sc.classList.contains("scroll")) sc = sc.parentNode;
-    if (sc && sc.classList && sc.classList.contains("scroll") && el.scrollIntoView) { try { el.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e2) { el.scrollIntoView(false); } }
+    if (sc && sc.classList && sc.classList.contains("scroll")) {
+      // only this page scrolls: scrollIntoView also pushed the whole stage up by its bottom margin on the last rows
+      var er = el.getBoundingClientRect(), br = sc.getBoundingClientRect(), to = Math.max(0, sc.scrollTop + (er.top + er.height / 2 - br.top - br.height / 2) / (scaleK || 1));
+      try { sc.scrollTo({ top: to, behavior: "smooth" }); } catch (e2) { sc.scrollTop = to; }
+    }
   }
   function focusFirst(sel) {
     var l = layer(); if (!l) return;
@@ -3817,6 +3944,7 @@
     else if (name === "savekey") { var v = ($("keyinp") || {}).value || ""; v = v.trim(); S.prefs.songsKey = v; savePrefs(); S.songs.all = {}; S.songs.index = null; S.songs.sync = null; if (v) syncSongs(true); else { store.set("songs", null); renderSettings(); } }
     else if (name === "sync") syncSongs(true);
     else if (name === "cycle") cyclePref(arg);
+    else if (name === "settr") { closeMenu(); setTr(arg); }
     else if (name === "welcomed") { S.prefs.welcomed = true; savePrefs(); renderPair(); }
     else if (name === "pin") { pinKey(arg); }
     else if (name === "micnew") { micRoomEnd(true); renderRemote(); toast("Новий код: старі телефони від’єднано"); }
