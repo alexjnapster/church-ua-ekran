@@ -1496,3 +1496,6 @@ body.s-deck .slide, body.s-deck .slide.off { transform: none; }
 body.s-deck .slide.on { transition-delay: 0s; }
 body.s-deck .slide.off { transition: opacity .2s ease .25s; }
 .deck { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: #000 center center no-repeat; background-size: contain; }
+/* the welcome card in portrait takes the full width and wraps: the address was cut at its end */
+.portrait .nw { width: 888px; }
+.portrait .nw .kv b { white-space: normal; overflow: visible; line-height: 1.25; }

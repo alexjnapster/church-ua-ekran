@@ -24,7 +24,7 @@ const UK = [['UBIO', 'Огієнко'], ['UTT', 'Турконяк LXX'], ['UKRK'
     const q = r.request().postDataJSON(); asked.push(q); if (down) return r.fulfill({ status: 503, headers: H, json: { error: 'upstream_unavailable' } });
     return q.translation === 'JNT' && q.book === 'PSA' ? r.fulfill({ status: 404, headers: H, json: {} }) : r.fulfill({ headers: H, json: verses(q.translation, q.chapter, 36) });
   });
-  await tv.route('https://churches.tools/**', r => { const m = /local-kjv\/(\w+)\/(\d+)\.json/.exec(r.request().url()); return m ? r.fulfill({ headers: H, json: verses('KJV', m[2], 36) }) : r.fulfill({ status: 404, headers: H, json: {} }); });
+  await tv.route('https://churches.tools/**', r => { const m = /local-kjv\/(\w+)\/(\d+)\.json/.exec(r.request().url()); return m ? r.fulfill({ headers: H, json: { verses: verses('KJV', m[2], 36).verses.map(v => ({ verse: v.verse, text: v.text + ' {of} old {old: or, past}' })) } }) : r.fulfill({ status: 404, headers: H, json: {} }); });
   await tv.addInitScript(() => { localStorage.setItem('cuk.token', JSON.stringify('tok')); if (!localStorage.getItem('cuk.prefs')) localStorage.setItem('cuk.prefs', JSON.stringify({ welcomed: true })); });
   const srv = http.createServer(async (q, r) => {
     const p = q.url.split('?')[0]; let body = ''; for await (const c of q) body += c;
@@ -50,7 +50,7 @@ const UK = [['UBIO', 'Огієнко'], ['UTT', 'Турконяк LXX'], ['UKRK'
   ok((await ph.$$eval('.trs h3', a => a.map(x => x.textContent))).join() === 'Українською,English,Русский', 'the groups on the phone'); await snap(ph, 'l1-phone');
   await ph.locator('.trs button:has-text("Синодальный")').scrollIntoViewIfNeeded(); await snap(ph, 'l2-phone'); await ph.tap('.trs button:has-text("Синодальный")');
   await on(/22:1.*Синодальный.*\[SYNOD 22\] Господь\s1$/, 'the same psalm in the Synodal edition'); await tv.waitForTimeout(2500); await snap(tv, 'l3-tv');
-  await cmd({ cmd: 'tr', id: 'local-kjv' }); await on(/23:1.*KJV.*\[KJV 23\]/, 'King James from churches.tools'); ok(!/[<>]|\[2\]/.test(await main()), 'marks of an edition on the screen: ' + await main());
+  await cmd({ cmd: 'tr', id: 'local-kjv' }); await on(/23:1.*KJV.*\[KJV 23\]/, 'King James from churches.tools'); ok(!/[<>{}]|\[2\]|or, past/.test(await main()), 'marks of an edition on the screen: ' + await main());
   await cmd({ cmd: 'tr', id: 'GYZ' }); await on(/22:1.*Гижа.*\[GYZ 22\]/, 'a Ukrainian edition Church UA has not stored');
   // an edition that does not answer leaves the words on the screen
   await cmd({ cmd: 'tr', id: 'UBIO' }); await on(/UBIO 23/, 'back to Огієнко'); down = true; await cmd({ cmd: 'tr', id: 'NRT' }); await tv.waitForTimeout(700); s = await st();

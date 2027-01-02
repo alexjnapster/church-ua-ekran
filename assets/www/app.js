@@ -1280,7 +1280,7 @@
   function newcomerHtml(n, f) {
     var rows = [["Адреса", [n.address, n.city].filter(Boolean).join(", ")], ["Що взяти", n.what_to_bring], ["Чого чекати", n.expect], ["Діти", n.children], ["Парковка", n.parking], ["Одяг", n.dress]].filter(function (r) { return r[1]; }).slice(0, 4);
     var url = f.congregation.slug ? ORIGIN + "/c/" + encodeURIComponent(f.congregation.slug) : null;
-    return '<div class="give"><div class="tx"><div class="eyebrow">Вперше в нас?</div><div class="h1">Раді знайомству!</div><div class="glass card" style="margin-top:40px">' + rows.map(function (r) { return '<div class="kv"><span>' + esc(r[0]) + "</span><b>" + esc(r[1]) + "</b></div>"; }).join("") + "</div></div>" + (url ? qrBlock(url, 340) : "") + "</div>";
+    return '<div class="give"><div class="tx"><div class="eyebrow">Вперше в нас?</div><div class="h1">Раді знайомству!</div><div class="glass card nw" style="margin-top:40px">' + rows.map(function (r) { return '<div class="kv"><span>' + esc(r[0]) + "</span><b>" + esc(r[1]) + "</b></div>"; }).join("") + "</div></div>" + (url ? qrBlock(url, 340) : "") + "</div>";
   }
   function itemHtml(it) {
     var p = it.payload;
@@ -2168,7 +2168,17 @@
   function wordRef() { return S.wordRef ? S.wordFrom ? refIn(S.wordRef, S.wordFrom, trId()) : S.wordRef : churchRef(sermonRef(S.feed)); }
   // KIOSK-BIBLE-MARKS-01: some translations (CUV23) carry footnote callers as circled Latin letters (ⓐ ⓑ) beside the verse
   // number, others as [1]; the English Basic Bible puts a psalm's title in < >. Same rule as Church UA src/lib/bible/strip-note-marks.ts; verses saved by older versions are cleaned on start.
-  function verseText(t) { return String(t || "").replace(/[\u24B6-\u24E9<>]|\[\d+\]/g, "").replace(/\s+/g, " ").trim(); }
+  function verseText(t) { return String(t || "").replace(/[\u24B6-\u24E9<>]|\s*\[\d+\]/g, "").replace(/\( /g, "(").replace(/ \)/g, ")").replace(/\s+([,.;:!?])/g, "$1").replace(/\s+/g, " ").trim(); }
+  // the hosted King James ends a verse with margin notes in { }; braces inside it mark supplied words, which stay. Same rule as localKjvForDisplay there
+  function kjvText(t) {
+    t = String(t || "").replace(/ \{in yourselves\.\.\.: or, that ye have in or, for\} yourselves\}$/, "");
+    for (var end = t.length; t.charAt(end - 1) === "}";) {
+      var depth = 1, a = end - 1; while (a > 0 && depth) { var c = t.charAt(--a); if (c === "}") depth++; if (c === "{") depth--; }
+      if (depth || t.charAt(a - 1) !== " " || !/:|\bHeb\.|\bor,|^(?:many ancient copies add |this verse is not found )/.test(t.slice(a + 1, end - 1))) break;
+      end = a - 1;
+    }
+    return t.slice(0, end).replace(/[{}]/g, "");
+  }
   var BIB = store.get("bible") || {}, bibWait = {};
   Object.keys(BIB).forEach(function (k) { if (Array.isArray(BIB[k])) BIB[k] = BIB[k].map(function (v) { return [v[0], verseText(v[1])]; }); });
   function bibKey(r) { return trId() + ":" + r.book + ":" + r.chapter + ":" + r.from + "-" + (r.to || "*"); }
@@ -2241,7 +2251,7 @@
       head["Content-Type"] = "application/json";
       http("POST", SUPA_URL + "/functions/v1/youversion-proxy", head, JSON.stringify({ action: "chapter", translation: id, book: book, chapter: ch })).then(function (x) { back(verses(x)); });
     }
-    if (id === "local-kjv") { http("GET", (location.origin === ORIGIN ? "" : ORIGIN) + "/bible/local-kjv/" + book + "/" + ch + ".json", { Accept: "application/json" }).then(function (x) { back(verses(x)); }); return; }
+    if (id === "local-kjv") { http("GET", (location.origin === ORIGIN ? "" : ORIGIN) + "/bible/local-kjv/" + book + "/" + ch + ".json", { Accept: "application/json" }).then(function (x) { var l = verses(x); back(l && l.map(function (v) { return { verse: v.verse, text: kjvText(v.text) }; })); }); return; }
     if (id === "web" || id === "bbe") { proxy(); return; }
     http("GET", SUPA_URL + "/rest/v1/bible_verses?translation_id=eq." + encodeURIComponent(id) + "&book_code=eq." + book + "&chapter=eq." + ch + "&select=verse,text&order=verse", head).then(function (x) {
       var rows = x.status === 200 ? parse(x) : null;
